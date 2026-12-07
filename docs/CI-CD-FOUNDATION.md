@@ -29,15 +29,16 @@ All versions are explicitly pinned in both workflows:
 - **pnpm:** `12.8.1`
 - **Python:** `3.13.18`
 - **uv:** `0.13.12`
-- **GitHub Actions:** `actions/checkout@v4`, `pnpm/action-setup@v4`, `actions/setup-node@v4`, `astral-sh/setup-uv@v5`
+- **GitHub Actions:** `actions/checkout@v7`, `pnpm/action-setup@v6`, `actions/setup-node@v7`, `astral-sh/setup-uv@v10.4.2` (all running on Node.js 24)
 
 ## 4. Exact Checks Performed
 
 ### Frontend (`web/`)
 1. `pnpm install --frozen-lockfile` — verifies `pnpm-lock.yaml` consistency and installs dependencies reproducibly.
-2. `pnpm exec tsc --noEmit` — TypeScript type checking.
-3. `pnpm lint` — ESLint validation (`eslint-config-next`).
-4. `pnpm build` — Next.js production build.
+2. `pnpm exec next typegen` — generates `.next/types` and `.next/dev/types` (required on clean checkouts for Next.js route/layout types such as `LayoutProps` before running `tsc`).
+3. `pnpm exec tsc --noEmit` — TypeScript type checking.
+4. `pnpm lint` — ESLint validation (`eslint-config-next`).
+5. `pnpm build` — Next.js production build.
 
 ### Backend (`backend/`)
 1. `uv sync --frozen` — verifies `uv.lock` consistency and installs Python dependencies reproducibly.
@@ -68,6 +69,7 @@ All versions are explicitly pinned in both workflows:
 ### Frontend (from `D:\School-ERP\web`)
 ```powershell
 pnpm install --frozen-lockfile
+pnpm exec next typegen
 pnpm exec tsc --noEmit
 pnpm lint
 pnpm build

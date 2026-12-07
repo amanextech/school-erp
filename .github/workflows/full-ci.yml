@@ -25,15 +25,15 @@ jobs:
         working-directory: web
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: "12.8.1"
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "26.14.0"
           cache: "pnpm"
@@ -48,6 +48,10 @@ jobs:
       - name: Install frontend dependencies (frozen lockfile)
         id: fe-install
         run: pnpm install --frozen-lockfile
+
+      - name: Generate Next.js route and layout types
+        id: fe-typegen
+        run: pnpm exec next typegen
 
       - name: Run TypeScript type check
         id: fe-tsc
@@ -82,6 +86,7 @@ jobs:
             echo "| --- | --- |"
             echo "| Toolchain version check | $(format_outcome "${{ steps.fe-toolchain.outcome }}") |"
             echo "| Frozen dependency install (\`pnpm install --frozen-lockfile\`) | $(format_outcome "${{ steps.fe-install.outcome }}") |"
+            echo "| Next.js typegen (\`pnpm exec next typegen\`) | $(format_outcome "${{ steps.fe-typegen.outcome }}") |"
             echo "| TypeScript validation (\`pnpm exec tsc --noEmit\`) | $(format_outcome "${{ steps.fe-tsc.outcome }}") |"
             echo "| ESLint validation (\`pnpm lint\`) | $(format_outcome "${{ steps.fe-lint.outcome }}") |"
             echo "| Next.js production build (\`pnpm build\`) | $(format_outcome "${{ steps.fe-build.outcome }}") |"
@@ -99,10 +104,10 @@ jobs:
         working-directory: backend
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup uv and Python
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.12"
           python-version: "3.13.18"
