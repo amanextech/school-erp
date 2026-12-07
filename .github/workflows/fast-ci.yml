@@ -1,0 +1,292 @@
+name: Fast CI
+
+on:
+  push:
+    branches:
+      - "feature/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  detect-changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      frontend: ${{ steps.filter.outputs.frontend }}
+      backend: ${{ steps.filter.outputs.backend }}
+      reason: ${{ steps.filter.outputs.reason }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine affected areas
+        id: filter
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "Manual trigger detected: running both frontend and backend checks."
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "reason=manual_dispatch" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BEFORE="${{ github.event.before }}"
+          CURRENT="${{ github.sha }}"
+          CHANGED_FILES=""
+
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            echo "Initial feature-branch push detected; comparing against origin/main merge-base."
+            if git fetch --no-tags origin main 2>/dev/null; then
+              BASE=$(git merge-base origin/main "$CURRENT" || true)
+              if [ -n "$BASE" ]; then
+                CHANGED_FILES=$(git diff --name-only "$BASE" "$CURRENT" || true)
+              fi
+            fi
+          elif git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            CHANGED_FILES=$(git diff --name-only "$BEFORE" "$CURRENT" || true)
+          fi
+
+          if [ -z "$CHANGED_FILES" ]; then
+            echo "Unable to determine narrow diff; running both frontend and backend checks as a safe fallback."
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "reason=diff_fallback" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Changed files:"
+          echo "$CHANGED_FILES"
+
+          FRONTEND="false"
+          BACKEND="false"
+          REASON="path_filtered"
+
+          if echo "$CHANGED_FILES" | grep -Eq '^(\.github/|\.gitattributes$|\.gitignore$)'; then
+            echo "Shared CI or repository configuration changed; enabling both frontend and backend."
+            FRONTEND="true"
+            BACKEND="true"
+            REASON="shared_or_ci_config"
+          fi
+
+          if echo "$CHANGED_FILES" | grep -Eq '^web/'; then
+            FRONTEND="true"
+          fi
+
+          if echo "$CHANGED_FILES" | grep -Eq '^backend/'; then
+            BACKEND="true"
+          fi
+
+          if [ "$FRONTEND" = "false" ] && [ "$BACKEND" = "false" ]; then
+            echo "Only non-application files (e.g., docs) changed; skipping frontend and backend builds."
+            REASON="docs_or_non_app_only"
+          fi
+
+          echo "frontend=${FRONTEND}" >> "$GITHUB_OUTPUT"
+          echo "backend=${BACKEND}" >> "$GITHUB_OUTPUT"
+          echo "reason=${REASON}" >> "$GITHUB_OUTPUT"
+
+  frontend:
+    name: Frontend Checks
+    needs: detect-changes
+    if: needs.detect-changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "12.8.1"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26.14.0"
+          cache: "pnpm"
+          cache-dependency-path: "web/pnpm-lock.yaml"
+
+      - name: Verify frontend toolchain versions
+        run: |
+          node --version
+          pnpm --version
+
+      - name: Install frontend dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Run TypeScript type check
+        run: pnpm exec tsc --noEmit
+
+      - name: Run ESLint validation
+        run: pnpm lint
+
+      - name: Run Next.js production build
+        run: pnpm build
+
+  backend:
+    name: Backend Checks
+    needs: detect-changes
+    if: needs.detect-changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup uv and Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.12"
+          python-version: "3.13.18"
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Install backend dependencies (frozen lockfile)
+        run: uv sync --frozen
+
+      - name: Verify Python version
+        run: |
+          uv run --frozen python -c "import sys; print(sys.version); assert sys.version.startswith('3.13.18'), f'Expected Python 3.13.18, got {sys.version}'"
+
+      - name: Verify core backend imports and dependency consistency
+        run: |
+          uv run --frozen python -c "import fastapi, uvicorn, pydantic; print('fastapi:', fastapi.__version__, 'uvicorn:', uvicorn.__version__, 'pydantic:', pydantic.__version__)"
+          uv pip check
+
+      - name: Run backend tests (if test suite exists)
+        run: |
+          if [ -d "tests" ] && find tests -type f \( -name "test_*.py" -o -name "*_test.py" \) | grep -q .; then
+            if ! uv run --frozen python -c "import pytest" 2>/dev/null; then
+              echo "::error::Backend test files were found under backend/tests/, but 'pytest' is not declared and locked in backend/pyproject.toml and backend/uv.lock."
+              exit 1
+            fi
+            uv run --frozen pytest
+          else
+            echo "NOT IMPLEMENTED: No backend test suite exists yet; skipping pytest."
+          fi
+
+  ci-summary:
+    name: Fast CI Outcome
+    needs: [detect-changes, frontend, backend]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Report Fast CI outcome
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          DETECT_RES="${{ needs.detect-changes.result }}"
+          FE_REQ="${{ needs.detect-changes.outputs.frontend }}"
+          BE_REQ="${{ needs.detect-changes.outputs.backend }}"
+          REASON="${{ needs.detect-changes.outputs.reason }}"
+          FE_RES="${{ needs.frontend.result }}"
+          BE_RES="${{ needs.backend.result }}"
+
+          map_job_status() {
+            local req="$1"
+            local res="$2"
+            if [ "$req" = "true" ]; then
+              case "$res" in
+                success) echo "Passed" ;;
+                failure) echo "Failed" ;;
+                cancelled) echo "Cancelled" ;;
+                skipped) echo "Unexpectedly skipped (required check did not run)" ;;
+                *) echo "Inconsistent result ($res)" ;;
+              esac
+            elif [ "$req" = "false" ]; then
+              case "$res" in
+                skipped) echo "Intentionally skipped (no relevant changes)" ;;
+                *) echo "Inconsistent result ($res when not required)" ;;
+              esac
+            else
+              echo "Inconsistent trigger state (required=$req, result=$res)"
+            fi
+          }
+
+          FE_STATUS=$(map_job_status "$FE_REQ" "$FE_RES")
+          BE_STATUS=$(map_job_status "$BE_REQ" "$BE_RES")
+
+          {
+            echo "### Fast CI Outcome"
+            echo ""
+            echo "- **Change detection:** \`${DETECT_RES}\` (reason: \`${REASON:-unknown}\`)"
+            echo ""
+            echo "| Area | Triggered | Outcome |"
+            echo "| --- | --- | --- |"
+            echo "| Frontend (\`web/\`) | \`${FE_REQ:-unknown}\` | ${FE_STATUS} |"
+            echo "| Backend (\`backend/\`) | \`${BE_REQ:-unknown}\` | ${BE_STATUS} |"
+            echo ""
+            if [ "$DETECT_RES" = "success" ] && [ "$FE_REQ" = "false" ] && [ "$BE_REQ" = "false" ]; then
+              echo "> **Note:** Both frontend and backend checks were intentionally skipped because only non-application files changed. Application builds and tests were **not** verified by this run."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          FAILED=0
+
+          if [ "$DETECT_RES" != "success" ]; then
+            echo "::error::Change detection did not succeed (result=$DETECT_RES)."
+            FAILED=1
+          fi
+
+          if [ "$FE_REQ" = "true" ]; then
+            if [ "$FE_RES" != "success" ]; then
+              echo "::error::Required frontend verification did not succeed (result=$FE_RES)."
+              FAILED=1
+            fi
+          elif [ "$FE_REQ" = "false" ]; then
+            if [ "$FE_RES" != "skipped" ]; then
+              echo "::error::Frontend was not required (frontend=false), but reported unexpected result '$FE_RES'."
+              FAILED=1
+            fi
+          else
+            echo "::error::Invalid frontend requirement flag '$FE_REQ'."
+            FAILED=1
+          fi
+
+          if [ "$BE_REQ" = "true" ]; then
+            if [ "$BE_RES" != "success" ]; then
+              echo "::error::Required backend verification did not succeed (result=$BE_RES)."
+              FAILED=1
+            fi
+          elif [ "$BE_REQ" = "false" ]; then
+            if [ "$BE_RES" != "skipped" ]; then
+              echo "::error::Backend was not required (backend=false), but reported unexpected result '$BE_RES'."
+              FAILED=1
+            fi
+          else
+            echo "::error::Invalid backend requirement flag '$BE_REQ'."
+            FAILED=1
+          fi
+
+          if [ "$FAILED" -ne 0 ]; then
+            exit 1
+          fi
