@@ -9,7 +9,7 @@ No automated merging or deployment is configured.
 | --- | --- | --- |
 | Purpose | Rapid feedback on `feature/**` branch pushes | Complete independent verification before merging to `main` |
 | Triggers | `push` to `feature/**`, `workflow_dispatch` | `pull_request` targeting `main`, `workflow_dispatch` |
-| Scope | Path-filtered (`web/**`, `backend/**`); runs both on shared/CI config changes (`.github/**`, `.gitattributes`, `.gitignore`) or manual dispatch; skips application builds on docs-only changes | Always runs both `frontend` and `backend` jobs in parallel regardless of changed paths |
+| Scope | Path-filtered (`web/**`; `backend/**`, `infrastructure/**`, `database/**`); runs both on shared/CI config changes (`.github/**`, `.gitattributes`, `.gitignore`) or manual dispatch; skips application builds on docs-only changes | Always runs both `frontend` and `backend` jobs in parallel regardless of changed paths |
 | Concurrency | `fast-ci-${{ github.ref }}` (`cancel-in-progress: true`) | `full-ci-${{ github.event.pull_request.number \|\| github.ref }}` (`cancel-in-progress: true`) |
 | Reporting | `Fast CI Outcome` summary job distinguishing Passed, Failed, and Intentionally Skipped | Independent job pass/fail + dynamic `$GITHUB_STEP_SUMMARY` tables (`Passed`, `Failed`, `Skipped`, `Not implemented`) |
 
@@ -22,7 +22,7 @@ No automated merging or deployment is configured.
 
 ## 3. Toolchain Versions
 
-All versions are explicitly pinned in both workflows:
+The following versions are recorded in the approved CI foundation documentation. Verify them against the tracked workflow files when making future CI changes:
 
 - **Runner OS:** `ubuntu-latest`
 - **Node.js:** `26.14.0`
@@ -44,12 +44,13 @@ All versions are explicitly pinned in both workflows:
 1. `uv sync --frozen` — verifies `uv.lock` consistency and installs Python dependencies reproducibly.
 2. Python version check — asserts `sys.version.startswith('3.13.18')`.
 3. Core import & dependency check — imports `fastapi`, `uvicorn`, `pydantic` and runs `uv pip check`.
-4. Conditional test suite — when `backend/tests/` contains `test_*.py` or `*_test.py` files, CI verifies `pytest` is explicitly declared and locked in `backend/pyproject.toml` and `backend/uv.lock` (failing clearly if missing) and runs `uv run --frozen pytest`; otherwise reports `Not implemented`.
+4. Conditional test suite — when `backend/tests/` contains `test_*.py` or `*_test.py` files, CI verifies `pytest` is explicitly declared and locked in `backend/pyproject.toml` and `backend/uv.lock` (failing clearly if missing) and runs `uv run --frozen pytest`; otherwise reports `Not implemented`. Database tests are skipped in this step.
+5. MariaDB verification — `infrastructure/verify-environment.ps1` (`pwsh`) starts a disposable `mariadb:11.8.10` container on the runner with run-specific credentials, provisions, migrates, applies grants, confirms there is no network root account, runs **every** test (any skip fails the run), checks model/schema drift, backs up and restores synthetic data, restarts, confirms a damaged backup is rejected, and removes the container. It never connects to a local, staging or production database.
 
 ## 5. Caching Strategy
 
-- **Frontend:** `actions/setup-node@v4` with `cache: 'pnpm'` and `cache-dependency-path: 'web/pnpm-lock.yaml'`.
-- **Backend:** `astral-sh/setup-uv@v5` with `enable-cache: true` and `cache-dependency-glob: 'backend/uv.lock'`.
+- **Frontend:** `actions/setup-node@v7` with `cache: 'pnpm'` and `cache-dependency-path: 'web/pnpm-lock.yaml'`.
+- **Backend:** `astral-sh/setup-uv@v10.4.2` with `enable-cache: true` and `cache-dependency-glob: 'backend/uv.lock'`.
 
 ## 6. GitHub Actions Permissions & Security
 
@@ -62,7 +63,7 @@ All versions are explicitly pinned in both workflows:
 
 - `detect-changes` & `ci-summary` (Fast CI): `5` minutes
 - `frontend`: `15` minutes
-- `backend`: `10` minutes
+- `backend`: `20` minutes
 
 ## 8. Running Equivalent Checks Locally
 
@@ -81,23 +82,45 @@ uv sync --frozen
 uv run --frozen python -c "import sys; print(sys.version); assert sys.version.startswith('3.13.18')"
 uv run --frozen python -c "import fastapi, uvicorn, pydantic; print(fastapi.__version__, uvicorn.__version__, pydantic.__version__)"
 uv pip check
+uv run --frozen pytest
+```
+
+Database verification, from `D:\School-ERP` (needs Docker):
+
+```powershell
+.\infrastructure\verify-environment.ps1
 ```
 
 ## 9. Identifying Failures: Runner vs. Application
 
 - **Runner / Infrastructure Failures:** Errors during `actions/checkout`, `setup-node`, `setup-uv`, cache restore/save, network timeouts fetching from `registry.npmjs.org` or `pypi.org`, or runner setup failures before project commands execute.
-- **Application / Code Failures:** Non-zero exit codes in `pnpm install --frozen-lockfile`, `tsc --noEmit`, `pnpm lint`, `pnpm build`, `uv sync --frozen`, `uv pip check`, missing locked `pytest` when tests exist, or `pytest` test failures.
+- **Application / Code Failures:** Non-zero exit codes in `pnpm install --frozen-lockfile`, `tsc --noEmit`, `pnpm lint`, `pnpm build`, `uv sync --frozen`, `uv pip check`, missing locked `pytest` when tests exist, `pytest` test failures, or a failed MariaDB verification step (which prints the last MariaDB log lines).
 
 ## 10. Known Limitations
 
-- **No backend application entrypoint or test suite yet:** Permanent FastAPI app smoke tests and `pytest` unit/integration tests cannot run until implemented.
+- **No backend application entrypoint yet:** Permanent FastAPI app smoke tests cannot run until one exists.
 - **No frontend unit or E2E test suite yet:** Only type-checking, linting, and production build are executed.
-- **No database migration checks:** MariaDB is not provisioned in CI yet because no schema/migrations exist.
-- **GitHub-hosted execution unverified locally:** Workflows are validated locally with `actionlint` and equivalent local commands, but actual GitHub runner execution can only be verified after an authorized push.
+- **MariaDB verification not yet run on a hosted runner:** the step was added on 2026-12-07 (Foundation 2B), extended by Foundation 2C, and verified only on a Windows developer machine with Windows PowerShell 5.1; `pwsh` on Linux has not been exercised. Hosted execution on Linux is pending Git authorization.
+- **Hosted CI execution evidence:** The Checkpoint 002 record reports six successful checks and PR #1 merged to `main` at `0d21041` on 2026-12-07. This documentation-only update has not independently retrieved GitHub-hosted run logs or rerun CI. Future changes require fresh, run-specific verification.
 
-## 11. GitHub Validation Plan (After Authorized Push)
+## 11. GitHub CI Status and Future Validation
 
-1. **Fast CI on feature-branch push:** After the project owner commits and pushes `feature/ci-cd-foundation`, confirm **Fast CI** triggers automatically on `push` to `feature/**`.
-2. **Full CI via Pull Request:** Open a pull request targeting `main` to test **Full CI**, confirming independent `Frontend Full Verification` and `Backend Full Verification` checks and dynamic `$GITHUB_STEP_SUMMARY` tables.
-3. **Manual `workflow_dispatch` testing:** Once the workflows are present on the default branch (`main`), test manual `workflow_dispatch` execution from the GitHub Actions UI (`Actions -> Fast CI / Full CI -> Run workflow`).
-4. **Governance:** No workflow merges or deploys automatically; branch protection and merges remain under project-owner control.
+**Established foundation:** Checkpoint 002 records PR #1 merged to `main` at `0d21041` on 2026-12-07 and six successful checks. Fast CI and Full CI workflow files were reported tracked locally. These are recorded checkpoint results, not newly executed tests.
+
+**For future authorized changes:**
+
+1. On an authorized push to an approved `feature/**` branch, confirm Fast CI triggers and inspect its outcome, including intentional skips on documentation-only changes.
+2. On an authorized pull request targeting `main`, confirm Full CI executes independent frontend and backend verification jobs, and inspect the actual job logs and summaries.
+3. When needed, verify `workflow_dispatch` from the default branch using the GitHub Actions interface or authorized GitHub CLI commands.
+4. Check actual workflow files before changing pinned action versions, toolchain versions, caching parameters or permissions. This document alone is not proof of the current workflow configuration.
+5. Never equate an earlier successful workflow run with validation of subsequent code changes. No automatic merging or deployment is authorized.
+
+---
+
+## Checkpoint 004-F — Future migration CI acceptance (documentation only)
+
+**Current-state gap reported by independent reviewers:** Fast CI path detection may not include `database/`, and current workflows do not provision MariaDB for migration/integration tests. This note is a **requirement for a future separately authorized CI change**, not evidence that the workflows were modified.
+
+Before accepting M1A migrations, ensure `backend/` and relevant `database/` changes trigger validation, exercise MariaDB 11.8 compatibility, tenant/school composite key constraints, access-denial tests, migration rehearsal and restore/forward-repair procedures. Preserve existing Fast/Full CI obligations; no workflow changes or Git writes are included in this documentation alignment.
+
+**Update, 2026-12-07 (Foundation 2B):** the workflow change described above has been made locally under separate authorization (§4 item 5). It is not committed and has not run on GitHub.

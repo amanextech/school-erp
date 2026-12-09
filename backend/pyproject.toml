@@ -3,5 +3,21 @@ name = "backend"
 version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
+    "alembic>=1.13,<2",
+    "argon2-cffi>=25.1.0",
     "fastapi[standard]>=0.165.2",
+    "pymysql>=1.1,<2",
+    "sqlalchemy>=2.0,<3",
+    "tzdata>=2026.6",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-p no:cacheprovider"
+markers = ["integration: needs the local MariaDB test database"]

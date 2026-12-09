@@ -1,0 +1,246 @@
+# School ERP — Living Roadmap and Checkpoint Status
+
+**As of:** 2026-12-07. Statuses are evidence-based; mark complete only after verified execution and Product Owner acceptance. Version updates are part of approved change requests.
+
+
+## Roadmap Status — Following Checkpoint 003 Approval
+
+### Completed or Established Foundations
+
+| Checkpoint | Status | Evidence |
+|---|---|---|
+| 001 — Local development and Git | Established | Initial repository commit `d661d95`, backend and frontend project files and the previously documented Docker MariaDB development setup. |
+| 002 — CI foundation | Established | PR #1 merge commit `0d21041` and tracked Fast CI and Full CI workflows. The prior checkpoint records six successful checks. This documentation review verified the local merge and workflows without rerunning CI or checking hosted run logs. |
+
+See [CI/CD Foundation](CI-CD-FOUNDATION.md) for workflow details.
+
+### Checkpoint 003 — Product Architecture
+
+**Status: Approved**
+
+Approved coverage:
+
+- 003-A — Organization and Academic Structure
+- 003-B — Roles, Permissions and Delegation
+- 003-C — Admissions, Students and Fees
+- 003-D — Rules and Automation
+- 003-E — Database, Security and Privacy
+- 003-F — Pilot and Release Qualification
+
+The approval establishes the product and architectural requirements.
+
+It does not establish that implementation is complete.
+
+### Checkpoint 004 — Architecture Documentation and Technical Design
+
+**Status: Checkpoint 003 documentation independently reviewed and governance aligned; Checkpoint 004 architectural direction approved (21/21 decisions) on 2026-12-07. Detailed technical specifications and feature implementation remain pending separate authorization.**
+
+Objectives:
+
+1. Consolidate approved architecture documentation (completed).
+2. Complete independent documentation review and align root agent governance (completed).
+3. Define MariaDB conceptual and logical entity relationships.
+4. Define trust and school authorization boundaries.
+5. Define student, admission, GR and enrollment relationships.
+6. Define student fee obligations, payment allocation and audit relationships.
+7. Define configuration, approval and automation contracts.
+8. Define API boundaries between FastAPI and Next.js.
+9. Review unresolved technical choices.
+10. Obtain approval before feature implementation.
+
+Technical design must not silently introduce new business policies.
+
+### Checkpoint 004 — Approved Architecture Decision Register
+
+**Status: 21/21 technical architecture decisions APPROVED on 2026-12-07; detailed specifications and implementation NOT YET COMPLETED.** Decision 004-A-01 was approved separately; all 20 remaining decisions were approved together. The current documents record them; no database schema or application feature was changed as part of the approval.
+
+| Workstream | Approved decision IDs | Summary | Status |
+|---|---|---|---|
+| 004-A — Tenancy and core records | 004-A-01 through 004-A-05 | Shared MariaDB, many-to-many school/campus assignments, tenant-persistent student identity, historical enrollments and transactional numbering | Approved; detailed data model planned |
+| 004-B — Access and audit | 004-B-01 through 004-B-04 | Backend permission enforcement, scoped configurable roles, central secure-cookie sessions with privileged MFA and append-only audit | Approved; security specification planned |
+| 004-C — Student fees | 004-C-01 through 004-C-04 | Authoritative fee ledger, separate payment allocation, immutable financial correction history and versioned obligations | Approved; transaction specification planned |
+| 004-D — Policies and automation | 004-D-01 through 004-D-04 | Typed policy templates, shared approvals, durable MariaDB-backed Python jobs, regulation-first precedence | Approved; worker/rule contract planned |
+| 004-E — Delivery and interfaces | 004-E-01 through 004-E-04 | Versioned REST/OpenAPI, off-database private files, ordered migrations and incremental pilot qualification | Approved; interface/deployment specification planned |
+
+**Next design artifacts (not implementation authorization):**
+
+1. MariaDB conceptual/logical ER model, including organization, school, campus assignments, student, admission, GR and enrollment; model tenant and school scopes explicitly.
+2. Security design covering permission catalog, delegated roles, query authorization, central sessions, secure cookies, CSRF considerations, privileged MFA and append-only audits.
+3. Student fee ledger, verified payments, allocations, policies, reversals/refunds and concurrency/numbering invariants.
+4. Typed policy schema, rule precedence/effective dates, central approval contracts, durable job/event lifecycle and idempotent worker handling.
+5. Versioned FastAPI REST/OpenAPI contracts, Next.js integration conventions and protected document access model.
+6. Migration/recovery strategy and synthetic three-school acceptance tests before separately authorizing code changes.
+
+**Still open:** Physical schema and migration library/ORM, detailed API schemas, GR/readmission legal interpretation, fee penalty legality, session/MFA implementation, job claim and retry mechanics, production hosting, private file storage provider and payment/messaging providers. These items are not silently approved.
+
+## Planned Implementation Sequence
+
+All feature milestones are planned and require separate authorization.
+
+### Milestone 1 — Shared Platform Foundations
+
+- Organization and school entities
+- Authentication and session management
+- Roles and permissions
+- School-scoped authorization
+- User invitations
+- Audit foundation
+
+### Milestone 2 — School Configuration and Approval Foundations
+
+- Academic configuration
+- Reusable policy configuration
+- Approval request models
+- Configurable authority limits
+- Rule versioning
+- Exception handling
+
+### Milestone 3 — Admissions
+
+- Configurable admission workflows
+- Application records
+- Offline examination recording
+- Automatic examination outcomes
+- Admission approvals
+- Admission confirmation
+- Automatic student creation
+
+### Milestone 4 — Student Management
+
+- Student records
+- School Admission Numbers
+- GR Numbers and General Register
+- Academic enrollments
+- Bulk imports
+- Transfers
+- Promotions
+- Withdrawals and LC/TC
+- Readmissions
+
+### Milestone 5 — Student Fee Management
+
+- Fee structures
+- Fee heads
+- Instalments
+- Concessions
+- Late fees
+- Payment collection
+- Receipts
+- Partial payment allocation
+- Refunds and reversals
+- Student fee ledger
+- Opening balances
+
+### Milestone 6 — Automation, Reporting and Pilot Qualification
+
+- Background automation
+- Notification processing
+- Responsive approval inbox
+- Fee reminders
+- Dashboards
+- Report exports
+- Scheduled reports
+- Pilot data generation
+- Integration verification
+- Regression testing
+- Release readiness
+
+Milestone ordering may be refined during technical design to reflect engineering dependencies without changing approved product scope.
+
+## Pilot Qualification
+
+The Release 1 pilot shall exercise at least three differently configured fictional school environments.
+
+Planning distribution:
+
+| Pilot School | Board Template | Approximate Students |
+|---|---|---|
+| School A | GSEB | 1,200 |
+| School B | CBSE | 1,000 |
+| School C | CISCE | 800 |
+
+Total: approximately 3,000 fictional students.
+
+Include:
+
+- Different academic structures
+- Distinct trustee and principal permissions
+- Admission applications
+- Offline entrance examinations
+- Configurable passing thresholds
+- Authorized admission overrides
+- GR Number generation
+- Student transfers
+- Bulk promotions
+- Readmissions
+- Fee concessions
+- Partial payments
+- Penalties
+- Refunds
+- Payment reversals
+- Opening balances
+- Mobile-responsive approvals
+- Scheduled reports
+- Automation retries and failures
+- Teacher/accountant and multi-school principal scope, cross-tenant denials, and secure access to reports and documents
+- Admission conversion without duplicate data entry, exact policy version traceability, and notification provider failures
+
+No real student or guardian information is required for the pilot dataset.
+
+Real communication channels must not accidentally contact actual families from synthetic pilot workflows.
+
+## Release Readiness Gates
+
+Before production go-live, verify:
+
+1. Approved Release 1 functionality passes acceptance tests.
+2. Student and financial records retain historical integrity.
+3. Tenant and school access boundaries are enforced.
+4. Privileged operations are properly authorized and audited.
+5. GR and Admission Number generation prevents duplicates.
+6. Financial calculations and corrections behave correctly.
+7. Automation retries do not duplicate financial or student records.
+8. Payment confirmation is verified.
+9. Private documents cannot be accessed by unauthorized users.
+10. Data migration and recovery procedures are tested.
+11. Backups and restoration are verified.
+12. Applicable regulatory and data-protection requirements are reviewed.
+13. Mobile-responsive approval journeys are validated.
+14. Pilot acceptance is documented.
+15. The Product Owner explicitly authorizes production release.
+
+Architecture approval and test completion do not independently authorize production deployment.
+
+## Collaboration and acceptance workflow — APPROVED
+
+**Agent Responsibilities — Approved Working Arrangement**
+
+- **Claude Desktop (Code):** Responsible for Python/FastAPI backend development, MariaDB integration, database migrations, backend services, API implementation, backend tests and PDF/document-generation functionality when assigned.
+- **Antigravity:** Responsible for the Next.js/React/TypeScript frontend, responsive web interfaces, frontend integrations and frontend tests. Future Android/iOS frontend work may be assigned after mobile development is separately authorized.
+- **Shared responsibility:** Both agents must read and follow `AGENTS.md` and all relevant architecture/governance documents before every assigned task.
+- **Interface coordination:** Backend API contracts and frontend integration expectations must be documented and agreed before dependent implementation work.
+- **Git restrictions:** Neither agent may stage, commit, push, merge, switch branches or otherwise modify Git repository state without explicit Product Owner authorization.
+- **Implementation control:** No application feature implementation is authorized merely by Checkpoint 003 architecture approval.
+
+- Review → controlled implementation on approved `feature/*` branch → local checks → Product Owner authorizes Git commit/push → GitHub Fast CI → Full CI via PR → explicit Product Owner merge authorization → synchronize local `main`.
+- No Git modifications or production deployments by agents without explicit approval. PowerShell with GitHub CLI is the default for checking CI and PR status.
+- Documentation changes follow approved decisions and accompany corresponding implementation changes; they are not independently approved through an agent.
+
+## Update protocol
+When the Product Owner approves a decision: record it in `docs/ARCHITECTURE-DECISIONS.md` or `docs/PRODUCT-SCOPE.md`, update the automation charter if behavior changes, and only then adjust roadmap status after verifying implementation evidence. Preserve prior decision history in Git; never mark planned features as delivered.
+
+## Deferred scope and open dependencies
+
+See [deferred functionality](PRODUCT-SCOPE.md#explicitly-deferred-functionality) and the [open decision register](ARCHITECTURE-DECISIONS.md#open-technical-and-external-decisions). Messaging and payment provider rollout follows F04. Production authorization follows F06.
+
+---
+
+## Checkpoint 004-F — Dependency-aware delivery gate (approved scope; proposed engineering ordering)
+
+The approved Release 1 modules remain **Admissions, Student Management and Student Fees**, with shared foundation. The original milestone labels remain historical references until an implementation-sequence update is separately accepted. Do not claim a renamed milestone is already complete.
+
+**Delivery dependencies to honor before claiming end-to-end acceptance:** (1) tenant/school + role/audit foundation; (2) auth/session security; (3) academic configuration and required shared approval/document/automation primitives; (4) applicant identity, school/student matching, admission/GR register rules, initial enrollment, and pre-admission payment ownership; (5) complete staff-operated admission journey including an optional offline exam, approval, verified payment where configured, confirmation and immutable documents; (6) remaining student and fee journeys; (7) three-school synthetic pilot and release qualification. The capabilities may be delivered in thin vertical slices; these are dependencies, **not automatic replacement of existing numbered milestones**.
+
+**Gate ownership:** M1A requires explicit role scope, platform versus tenant audit, default-deny tenant data access, toolchain/migration conventions and test design. M1B requires invitation/account linking, MFA, session/context switching, CSRF and tenant-safe frontend caching. Admission payment linkage, GR, fee ledger, refunds, and jobs must be closed before their relevant journeys. No DDL, code, CI YAML modifications, Git writes or deployment are authorized by these clarifications.
+
+**Approved decisions added:** 004-F-01–004-F-08; total documented approved decisions becomes 102.

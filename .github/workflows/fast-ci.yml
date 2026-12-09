@@ -86,7 +86,7 @@ jobs:
             FRONTEND="true"
           fi
 
-          if echo "$CHANGED_FILES" | grep -Eq '^backend/'; then
+          if echo "$CHANGED_FILES" | grep -Eq '^(backend|infrastructure|database)/'; then
             BACKEND="true"
           fi
 
@@ -151,7 +151,7 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
     defaults:
@@ -192,6 +192,13 @@ jobs:
           else
             echo "NOT IMPLEMENTED: No backend test suite exists yet; skipping pytest."
           fi
+
+      # A throwaway MariaDB on this runner only: provision, migrate, grant, run every
+      # test (a skip fails the run), back up, restore and restart.
+      - name: Verify MariaDB schema, privileges and authorization
+        shell: pwsh
+        working-directory: ${{ github.workspace }}
+        run: ./infrastructure/verify-environment.ps1
 
   ci-summary:
     name: Fast CI Outcome
@@ -246,7 +253,7 @@ jobs:
             echo "| Area | Triggered | Outcome |"
             echo "| --- | --- | --- |"
             echo "| Frontend (\`web/\`) | \`${FE_REQ:-unknown}\` | ${FE_STATUS} |"
-            echo "| Backend (\`backend/\`) | \`${BE_REQ:-unknown}\` | ${BE_STATUS} |"
+            echo "| Backend (\`backend/\`, \`infrastructure/\`) | \`${BE_REQ:-unknown}\` | ${BE_STATUS} |"
             echo ""
             if [ "$DETECT_RES" = "success" ] && [ "$FE_REQ" = "false" ] && [ "$BE_REQ" = "false" ]; then
               echo "> **Note:** Both frontend and backend checks were intentionally skipped because only non-application files changed. Application builds and tests were **not** verified by this run."

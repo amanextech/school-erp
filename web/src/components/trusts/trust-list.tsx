@@ -1,0 +1,54 @@
+"use client";
+
+import Link from "next/link";
+
+import { ResourceView } from "@/components/api-states";
+import { EmptyState, PageHeader, linkClass } from "@/design-system";
+import { listOrganizations } from "@/lib/api/organizations";
+import { useAccess } from "@/lib/session";
+import { useResource } from "@/lib/use-resource";
+
+import { TrustRecords } from "./trust-records";
+
+export function TrustList() {
+  const { isPlatformOperator } = useAccess();
+  // A platform account holds no Trust membership, and this screen has no support access.
+  if (isPlatformOperator) {
+    return (
+      <EmptyState title="Trust records are private to each Trust">
+        Platform accounts do not open Trust records. Platform owners can{" "}
+        <Link href="/trusts/platform" className={linkClass}>
+          manage Trust status
+        </Link>
+        .
+      </EmptyState>
+    );
+  }
+  return <Records />;
+}
+
+function Records() {
+  const { resource, retry } = useResource(listOrganizations, "organizations");
+
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Trusts" description="Trusts and school organisations you are authorised to see." />
+      <ResourceView resource={resource} onRetry={retry} label="Loading Trusts">
+        {(trusts) =>
+          trusts.length === 0 ? (
+            <EmptyState title="No Trusts to show">
+              Your account has no access to any active Trust. Ask a Trust Super Administrator to
+              give you access.
+            </EmptyState>
+          ) : (
+            <TrustRecords
+              trusts={trusts}
+              hrefFor={(trust) => `/trusts/${trust.id}`}
+              note="Deactivated Trusts are not listed."
+            />
+          )
+        }
+      </ResourceView>
+    </div>
+  );
+}

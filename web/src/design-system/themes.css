@@ -1,0 +1,201 @@
+/*
+ * School ERP design system: theme tokens (Soft Velvet Matte).
+ *
+ * Components use only the semantic names below (bg-surface, text-heading,
+ * bg-action ...). A theme is a set of values for those names, applied to a subtree
+ * with data-theme. Nothing else changes between themes.
+ */
+
+@theme inline {
+  --color-canvas: var(--ds-canvas); /* page background (about 60%) */
+  --color-surface: var(--ds-surface); /* cards, tables, forms, dialogs */
+  --color-surface-muted: var(--ds-surface-muted);
+
+  --color-primary: var(--ds-text);
+  --color-secondary: var(--ds-text-muted);
+  --color-heading: var(--ds-heading);
+  --color-link: var(--ds-link);
+  --color-line: var(--ds-line); /* thin card and table borders */
+  --color-field: var(--ds-field); /* control outlines */
+  --color-indicator: var(--ds-indicator); /* current tab, accent rule */
+
+  --color-nav: var(--ds-nav); /* application bar (about 30% with headings) */
+  --color-nav-text: var(--ds-nav-text);
+  --color-nav-muted: var(--ds-nav-muted);
+  --color-nav-hover: var(--ds-nav-hover);
+  --color-nav-indicator: var(--ds-nav-indicator);
+
+  --color-action: var(--ds-action); /* primary buttons */
+  --color-action-hover: var(--ds-action-hover);
+  --color-on-action: var(--ds-on-action);
+  --color-accent: var(--ds-accent); /* the one action to notice (about 10%) */
+  --color-accent-hover: var(--ds-accent-hover);
+  --color-on-accent: var(--ds-on-accent);
+
+  --color-danger: var(--ds-danger);
+  --color-danger-hover: var(--ds-danger-hover);
+  --color-on-danger: var(--ds-on-danger);
+  --color-danger-text: var(--ds-danger-text); /* danger wording on page or surface */
+  --color-danger-tint: var(--ds-danger-tint);
+  --color-success: var(--ds-success);
+  --color-success-tint: var(--ds-success-tint);
+  --color-warning: var(--ds-warning);
+  --color-warning-tint: var(--ds-warning-tint);
+  --color-neutral-ink: var(--ds-neutral-ink);
+  --color-neutral-tint: var(--ds-neutral-tint);
+  --color-info-ink: var(--ds-info-ink);
+  --color-info-tint: var(--ds-info-tint);
+  --color-scrim: var(--ds-scrim); /* behind dialogs */
+
+  --shadow-soft: var(--ds-shadow-soft);
+  --shadow-lifted: var(--ds-shadow-lifted);
+}
+
+@theme {
+  --radius-control: 0.625rem;
+  --radius-card: 0.875rem;
+}
+
+/* Theme A, Sky / Ocean / Coral. The default. */
+:root,
+[data-theme="sky-ocean"] {
+  --ds-brand-main: #eaf4fb; /* Sky */
+  --ds-brand-secondary: #0b4a6f; /* Ocean */
+  --ds-brand-accent: #ff6b5a; /* Coral */
+
+  --ds-canvas: #eaf4fb;
+  --ds-surface: #fcfeff;
+  --ds-surface-muted: #f3f8fc;
+
+  --ds-text: #17303f;
+  --ds-text-muted: #4a6373;
+  --ds-heading: #0b4a6f;
+  --ds-link: #0b4a6f;
+  --ds-line: #d3e4f0;
+  --ds-field: #7493a8;
+  --ds-indicator: #ff6b5a;
+  --ds-focus: #0b4a6f;
+  --ds-focus-surface: #0b4a6f;
+
+  --ds-nav: #0b4a6f;
+  --ds-nav-text: #ffffff;
+  --ds-nav-muted: #cfe3f1;
+  --ds-nav-hover: #083a58;
+  --ds-nav-indicator: #ff6b5a;
+
+  --ds-action: #0b4a6f;
+  --ds-action-hover: #083a58;
+  --ds-on-action: #ffffff;
+  --ds-accent: #ff6b5a;
+  --ds-accent-hover: #f55d4b;
+  --ds-on-accent: #0a2133; /* white on Coral is not readable */
+
+  --ds-danger: #9e1b32; /* deeper and redder than Coral on purpose */
+  --ds-danger-hover: #831528;
+  --ds-on-danger: #ffffff;
+  --ds-danger-text: #9e1b32;
+  --ds-danger-tint: #fbedef;
+  --ds-success: #1d5c45;
+  --ds-success-tint: #e6f2ec;
+  --ds-warning: #6f4a06;
+  --ds-warning-tint: #fbf1dc;
+  --ds-neutral-ink: #4a6373;
+  --ds-neutral-tint: #e9eef2;
+  --ds-info-ink: #0b4a6f;
+  --ds-info-tint: #eaf4fb;
+  --ds-scrim: rgb(10 33 51 / 0.45);
+
+  --ds-shadow-soft: 0 1px 2px rgb(11 74 111 / 0.05), 0 4px 16px rgb(11 74 111 / 0.05);
+  --ds-shadow-lifted: 0 12px 40px rgb(8 58 88 / 0.14);
+}
+
+/*
+ * Theme B, Raven Teal / Seagrass Grey / Apricot Flare. Under review: used only by
+ * /design-preview/raven-teal.
+ */
+[data-theme="raven-teal"] {
+  --ds-brand-main: #16292b; /* Raven Teal */
+  --ds-brand-secondary: #9fb3ab; /* Seagrass Grey */
+  --ds-brand-accent: #ff8a1f; /* Apricot Flare */
+
+  --ds-canvas: #16292b;
+  --ds-surface: #e9efec; /* light Seagrass, for long working sessions */
+  --ds-surface-muted: #dae4e0;
+
+  /* Values for text that sits directly on the Raven Teal page. */
+  --ds-text: #e8efec;
+  --ds-text-muted: #b9cac3;
+  --ds-heading: #f2f6f4;
+  --ds-link: #c3d6ce;
+  --ds-line: #34504f;
+  --ds-field: #5c7a73;
+  --ds-indicator: #ff8a1f;
+  --ds-focus: #ff8a1f;
+  --ds-focus-surface: #16292b;
+
+  --ds-nav: #9fb3ab;
+  --ds-nav-text: #16292b;
+  --ds-nav-muted: #22393b;
+  --ds-nav-hover: #8fa69d;
+  --ds-nav-indicator: #16292b;
+
+  --ds-action: #ff8a1f;
+  --ds-action-hover: #f57c0a;
+  --ds-on-action: #16292b;
+  --ds-accent: #ff8a1f;
+  --ds-accent-hover: #f57c0a;
+  --ds-on-accent: #16292b;
+
+  --ds-danger: #9e1b32;
+  --ds-danger-hover: #831528;
+  --ds-on-danger: #ffffff;
+  --ds-danger-text: #ffb3bd;
+  --ds-danger-tint: #f6e3e5;
+  --ds-success: #1d5c45;
+  --ds-success-tint: #d5e8de;
+  --ds-warning: #6f4a06;
+  --ds-warning-tint: #f6e8cc;
+  --ds-neutral-ink: #34494a;
+  --ds-neutral-tint: #cfdad5;
+  --ds-info-ink: #1d4a47;
+  --ds-info-tint: #c9dcd6;
+  --ds-scrim: rgb(6 16 17 / 0.62);
+
+  --ds-shadow-soft: 0 1px 2px rgb(0 0 0 / 0.12), 0 4px 16px rgb(0 0 0 / 0.14);
+  --ds-shadow-lifted: 0 12px 40px rgb(0 0 0 / 0.32);
+}
+
+/* Inside a light surface on Raven Teal, the text names switch to dark values. */
+[data-theme="raven-teal"] .on-surface {
+  --ds-text: #16292b;
+  --ds-text-muted: #3f5754;
+  --ds-heading: #16292b;
+  --ds-link: #1d4a47;
+  --ds-line: #c3d3cc;
+  --ds-danger-text: #9e1b32;
+}
+
+@layer base {
+  [data-theme] .on-surface {
+    color: var(--ds-text);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ds-focus);
+    outline-offset: 2px;
+  }
+  .on-surface :focus-visible {
+    outline-color: var(--ds-focus-surface);
+  }
+  .on-nav :focus-visible {
+    outline-color: var(--ds-nav-text);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

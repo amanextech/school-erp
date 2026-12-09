@@ -1,0 +1,4965 @@
+{
+ "components": {
+  "schemas": {
+   "AuthCallbackIn": {
+    "additionalProperties": false,
+    "properties": {
+     "credential": {
+      "minLength": 1,
+      "title": "Credential",
+      "type": "string"
+     },
+     "next": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next"
+     }
+    },
+    "required": [
+     "credential"
+    ],
+    "title": "AuthCallbackIn",
+    "type": "object"
+   },
+   "AuthMeMembershipOut": {
+    "properties": {
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "legal_name": {
+      "title": "Legal Name",
+      "type": "string"
+     },
+     "membership_id": {
+      "title": "Membership Id",
+      "type": "integer"
+     },
+     "membership_status": {
+      "title": "Membership Status",
+      "type": "string"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "organization_status": {
+      "title": "Organization Status",
+      "type": "string"
+     },
+     "school_permissions": {
+      "additionalProperties": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "title": "School Permissions",
+      "type": "object"
+     },
+     "tenant_permissions": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Tenant Permissions",
+      "type": "array"
+     }
+    },
+    "required": [
+     "organization_id",
+     "legal_name",
+     "display_name",
+     "organization_status",
+     "membership_id",
+     "membership_status",
+     "tenant_permissions",
+     "school_permissions"
+    ],
+    "title": "AuthMeMembershipOut",
+    "type": "object"
+   },
+   "AuthMeOut": {
+    "properties": {
+     "is_platform_operator": {
+      "title": "Is Platform Operator",
+      "type": "boolean"
+     },
+     "memberships": {
+      "items": {
+       "$ref": "#/components/schemas/AuthMeMembershipOut"
+      },
+      "title": "Memberships",
+      "type": "array"
+     },
+     "platform_roles": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Platform Roles",
+      "type": "array"
+     },
+     "session": {
+      "$ref": "#/components/schemas/AuthSessionOut"
+     },
+     "user": {
+      "$ref": "#/components/schemas/AuthUserOut"
+     }
+    },
+    "required": [
+     "user",
+     "session",
+     "is_platform_operator",
+     "platform_roles",
+     "memberships"
+    ],
+    "title": "AuthMeOut",
+    "type": "object"
+   },
+   "AuthSessionOut": {
+    "properties": {
+     "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "idle_expires_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Idle Expires At"
+     },
+     "issued_at": {
+      "format": "date-time",
+      "title": "Issued At",
+      "type": "string"
+     },
+     "last_activity_at": {
+      "format": "date-time",
+      "title": "Last Activity At",
+      "type": "string"
+     },
+     "mfa_verified": {
+      "title": "Mfa Verified",
+      "type": "boolean"
+     },
+     "redirect_to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Redirect To"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "status",
+     "issued_at",
+     "last_activity_at",
+     "expires_at",
+     "mfa_verified"
+    ],
+    "title": "AuthSessionOut",
+    "type": "object"
+   },
+   "AuthUserOut": {
+    "properties": {
+     "account_status": {
+      "title": "Account Status",
+      "type": "string"
+     },
+     "email_verified": {
+      "title": "Email Verified",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "login_email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Login Email"
+     }
+    },
+    "required": [
+     "id",
+     "email_verified",
+     "account_status"
+    ],
+    "title": "AuthUserOut",
+    "type": "object"
+   },
+   "CsrfTokenOut": {
+    "properties": {
+     "csrf_token": {
+      "title": "Csrf Token",
+      "type": "string"
+     },
+     "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+     },
+     "header_name": {
+      "title": "Header Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "csrf_token",
+     "header_name",
+     "expires_at"
+    ],
+    "title": "CsrfTokenOut",
+    "type": "object"
+   },
+   "ErrorResponse": {
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "correlation_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Correlation Id"
+     },
+     "details": {
+      "anyOf": [
+       {},
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Details"
+     },
+     "message": {
+      "title": "Message",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "message"
+    ],
+    "title": "ErrorResponse",
+    "type": "object"
+   },
+   "FirstSuperAdminIn": {
+    "additionalProperties": false,
+    "properties": {
+     "login_email": {
+      "title": "Login Email",
+      "type": "string"
+     }
+    },
+    "required": [
+     "login_email"
+    ],
+    "title": "FirstSuperAdminIn",
+    "type": "object"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "title": "Detail",
+      "type": "array"
+     }
+    },
+    "title": "HTTPValidationError",
+    "type": "object"
+   },
+   "InvitationAcceptOut": {
+    "properties": {
+     "membership_id": {
+      "title": "Membership Id",
+      "type": "integer"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "redirect_to": {
+      "title": "Redirect To",
+      "type": "string"
+     },
+     "role_assignment_id": {
+      "title": "Role Assignment Id",
+      "type": "integer"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "title": "Scope Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "organization_id",
+     "membership_id",
+     "role_assignment_id",
+     "scope_type",
+     "redirect_to"
+    ],
+    "title": "InvitationAcceptOut",
+    "type": "object"
+   },
+   "InvitationCheckOut": {
+    "properties": {
+     "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+     },
+     "is_super_admin": {
+      "title": "Is Super Admin",
+      "type": "boolean"
+     },
+     "masked_email": {
+      "title": "Masked Email",
+      "type": "string"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "organization_name": {
+      "title": "Organization Name",
+      "type": "string"
+     },
+     "role_code": {
+      "title": "Role Code",
+      "type": "string"
+     },
+     "role_name": {
+      "title": "Role Name",
+      "type": "string"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "valid": {
+      "title": "Valid",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "valid",
+     "organization_id",
+     "organization_name",
+     "role_code",
+     "role_name",
+     "is_super_admin",
+     "scope_type",
+     "expires_at",
+     "masked_email"
+    ],
+    "title": "InvitationCheckOut",
+    "type": "object"
+   },
+   "InvitationTokenIn": {
+    "additionalProperties": false,
+    "properties": {
+     "token": {
+      "minLength": 1,
+      "title": "Token",
+      "type": "string"
+     }
+    },
+    "required": [
+     "token"
+    ],
+    "title": "InvitationTokenIn",
+    "type": "object"
+   },
+   "LogoutOut": {
+    "properties": {
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "title": "LogoutOut",
+    "type": "object"
+   },
+   "MemberInviteIn": {
+    "additionalProperties": false,
+    "properties": {
+     "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+     },
+     "invited_email": {
+      "title": "Invited Email",
+      "type": "string"
+     },
+     "role_id": {
+      "minimum": 1.0,
+      "title": "Role Id",
+      "type": "integer"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "default": "TENANT",
+      "enum": [
+       "TENANT",
+       "SCHOOL"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "invited_email",
+     "role_id",
+     "expires_at"
+    ],
+    "title": "MemberInviteIn",
+    "type": "object"
+   },
+   "MemberListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/MemberOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "limit": {
+      "title": "Limit",
+      "type": "integer"
+     },
+     "offset": {
+      "title": "Offset",
+      "type": "integer"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total",
+     "limit",
+     "offset"
+    ],
+    "title": "MemberListOut",
+    "type": "object"
+   },
+   "MemberOut": {
+    "properties": {
+     "account_status": {
+      "title": "Account Status",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "joined_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Joined At"
+     },
+     "login_email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Login Email"
+     },
+     "membership_id": {
+      "title": "Membership Id",
+      "type": "integer"
+     },
+     "membership_status": {
+      "title": "Membership Status",
+      "type": "string"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "revoked_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revoked At"
+     },
+     "row_version": {
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "user_id": {
+      "title": "User Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "membership_id",
+     "organization_id",
+     "user_id",
+     "membership_status",
+     "account_status",
+     "created_at",
+     "updated_at",
+     "row_version"
+    ],
+    "title": "MemberOut",
+    "type": "object"
+   },
+   "MemberRevokeIn": {
+    "additionalProperties": false,
+    "properties": {
+     "expected_row_version": {
+      "minimum": 1.0,
+      "title": "Expected Row Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "expected_row_version"
+    ],
+    "title": "MemberRevokeIn",
+    "type": "object"
+   },
+   "OrganizationCreateIn": {
+    "properties": {
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "legal_name": {
+      "title": "Legal Name",
+      "type": "string"
+     },
+     "timezone": {
+      "title": "Timezone",
+      "type": "string"
+     }
+    },
+    "required": [
+     "legal_name",
+     "display_name",
+     "timezone"
+    ],
+    "title": "OrganizationCreateIn",
+    "type": "object"
+   },
+   "OrganizationLifecycleIn": {
+    "additionalProperties": false,
+    "properties": {
+     "expected_row_version": {
+      "minimum": 1.0,
+      "title": "Expected Row Version",
+      "type": "integer"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "expected_row_version",
+     "reason"
+    ],
+    "title": "OrganizationLifecycleIn",
+    "type": "object"
+   },
+   "OrganizationListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/OrganizationOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "limit": {
+      "title": "Limit",
+      "type": "integer"
+     },
+     "offset": {
+      "title": "Offset",
+      "type": "integer"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total",
+     "limit",
+     "offset"
+    ],
+    "title": "OrganizationListOut",
+    "type": "object"
+   },
+   "OrganizationOut": {
+    "properties": {
+     "contact_address": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Contact Address"
+     },
+     "contact_email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Contact Email"
+     },
+     "contact_phone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Contact Phone"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "legal_name": {
+      "title": "Legal Name",
+      "type": "string"
+     },
+     "row_version": {
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "timezone": {
+      "title": "Timezone",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "legal_name",
+     "display_name",
+     "timezone",
+     "status",
+     "created_at",
+     "updated_at",
+     "row_version"
+    ],
+    "title": "OrganizationOut",
+    "type": "object"
+   },
+   "OrganizationUpdateIn": {
+    "additionalProperties": false,
+    "properties": {
+     "contact_address": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Contact Address"
+     },
+     "contact_email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Contact Email"
+     },
+     "contact_phone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Contact Phone"
+     },
+     "display_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Display Name"
+     },
+     "expected_row_version": {
+      "minimum": 1.0,
+      "title": "Expected Row Version",
+      "type": "integer"
+     },
+     "legal_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Legal Name"
+     },
+     "timezone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Timezone"
+     }
+    },
+    "required": [
+     "expected_row_version"
+    ],
+    "title": "OrganizationUpdateIn",
+    "type": "object"
+   },
+   "PermissionListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PermissionOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "PermissionListOut",
+    "type": "object"
+   },
+   "PermissionOut": {
+    "properties": {
+     "action": {
+      "title": "Action",
+      "type": "string"
+     },
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "resource": {
+      "title": "Resource",
+      "type": "string"
+     },
+     "school_applicable": {
+      "title": "School Applicable",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "code",
+     "resource",
+     "action",
+     "description",
+     "school_applicable"
+    ],
+    "title": "PermissionOut",
+    "type": "object"
+   },
+   "RoleAssignmentCreateIn": {
+    "additionalProperties": false,
+    "properties": {
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "membership_id": {
+      "minimum": 1.0,
+      "title": "Membership Id",
+      "type": "integer"
+     },
+     "role_id": {
+      "minimum": 1.0,
+      "title": "Role Id",
+      "type": "integer"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "default": "TENANT",
+      "enum": [
+       "TENANT",
+       "SCHOOL"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "starts_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Starts At"
+     }
+    },
+    "required": [
+     "membership_id",
+     "role_id"
+    ],
+    "title": "RoleAssignmentCreateIn",
+    "type": "object"
+   },
+   "RoleAssignmentListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/RoleAssignmentOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "limit": {
+      "title": "Limit",
+      "type": "integer"
+     },
+     "offset": {
+      "title": "Offset",
+      "type": "integer"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total",
+     "limit",
+     "offset"
+    ],
+    "title": "RoleAssignmentListOut",
+    "type": "object"
+   },
+   "RoleAssignmentOut": {
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "membership_id": {
+      "title": "Membership Id",
+      "type": "integer"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "role_id": {
+      "title": "Role Id",
+      "type": "integer"
+     },
+     "row_version": {
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "starts_at": {
+      "format": "date-time",
+      "title": "Starts At",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "organization_id",
+     "membership_id",
+     "role_id",
+     "scope_type",
+     "starts_at",
+     "status",
+     "created_at",
+     "updated_at",
+     "row_version"
+    ],
+    "title": "RoleAssignmentOut",
+    "type": "object"
+   },
+   "RoleAssignmentRevokeIn": {
+    "additionalProperties": false,
+    "properties": {
+     "expected_row_version": {
+      "minimum": 1.0,
+      "title": "Expected Row Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "expected_row_version"
+    ],
+    "title": "RoleAssignmentRevokeIn",
+    "type": "object"
+   },
+   "RoleCreateIn": {
+    "additionalProperties": false,
+    "properties": {
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "permissions": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Permissions",
+      "type": "array"
+     },
+     "role_code": {
+      "title": "Role Code",
+      "type": "string"
+     }
+    },
+    "required": [
+     "role_code",
+     "display_name",
+     "permissions"
+    ],
+    "title": "RoleCreateIn",
+    "type": "object"
+   },
+   "RoleListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/RoleOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "limit": {
+      "title": "Limit",
+      "type": "integer"
+     },
+     "offset": {
+      "title": "Offset",
+      "type": "integer"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total",
+     "limit",
+     "offset"
+    ],
+    "title": "RoleListOut",
+    "type": "object"
+   },
+   "RoleOut": {
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "is_system_role": {
+      "title": "Is System Role",
+      "type": "boolean"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "permissions": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Permissions",
+      "type": "array"
+     },
+     "role_code": {
+      "title": "Role Code",
+      "type": "string"
+     },
+     "row_version": {
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "template_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Template Code"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "organization_id",
+     "role_code",
+     "display_name",
+     "is_system_role",
+     "status",
+     "permissions",
+     "created_at",
+     "updated_at",
+     "row_version"
+    ],
+    "title": "RoleOut",
+    "type": "object"
+   },
+   "RoleUpdateIn": {
+    "additionalProperties": false,
+    "properties": {
+     "display_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Display Name"
+     },
+     "expected_row_version": {
+      "minimum": 1.0,
+      "title": "Expected Row Version",
+      "type": "integer"
+     },
+     "permissions": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Permissions"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     }
+    },
+    "required": [
+     "expected_row_version"
+    ],
+    "title": "RoleUpdateIn",
+    "type": "object"
+   },
+   "SuperAdminInvitationListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SuperAdminInvitationOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "SuperAdminInvitationListOut",
+    "type": "object"
+   },
+   "SuperAdminInvitationOut": {
+    "properties": {
+     "accepted_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Accepted At"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "invited_email": {
+      "title": "Invited Email",
+      "type": "string"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "revoked_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revoked At"
+     },
+     "role_id": {
+      "title": "Role Id",
+      "type": "integer"
+     },
+     "scope_type": {
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "organization_id",
+     "invited_email",
+     "role_id",
+     "scope_type",
+     "status",
+     "expires_at",
+     "created_at"
+    ],
+    "title": "SuperAdminInvitationOut",
+    "type": "object"
+   },
+   "SuperAdminInviteIn": {
+    "additionalProperties": false,
+    "properties": {
+     "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+     },
+     "invited_email": {
+      "title": "Invited Email",
+      "type": "string"
+     }
+    },
+    "required": [
+     "invited_email",
+     "expires_at"
+    ],
+    "title": "SuperAdminInviteIn",
+    "type": "object"
+   },
+   "SuperAdminListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SuperAdminOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "SuperAdminListOut",
+    "type": "object"
+   },
+   "SuperAdminOut": {
+    "properties": {
+     "account_status": {
+      "title": "Account Status",
+      "type": "string"
+     },
+     "assignment_id": {
+      "title": "Assignment Id",
+      "type": "integer"
+     },
+     "assignment_status": {
+      "title": "Assignment Status",
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "login_email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Login Email"
+     },
+     "membership_id": {
+      "title": "Membership Id",
+      "type": "integer"
+     },
+     "membership_status": {
+      "title": "Membership Status",
+      "type": "string"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "row_version": {
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "starts_at": {
+      "format": "date-time",
+      "title": "Starts At",
+      "type": "string"
+     },
+     "user_id": {
+      "title": "User Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "assignment_id",
+     "organization_id",
+     "membership_id",
+     "user_id",
+     "assignment_status",
+     "membership_status",
+     "account_status",
+     "starts_at",
+     "created_at",
+     "row_version"
+    ],
+    "title": "SuperAdminOut",
+    "type": "object"
+   },
+   "SuperAdminRevokeIn": {
+    "additionalProperties": false,
+    "properties": {
+     "expected_row_version": {
+      "minimum": 1.0,
+      "title": "Expected Row Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "expected_row_version"
+    ],
+    "title": "SuperAdminRevokeIn",
+    "type": "object"
+   },
+   "ValidationError": {
+    "properties": {
+     "ctx": {
+      "title": "Context",
+      "type": "object"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "title": "Location",
+      "type": "array"
+     },
+     "msg": {
+      "title": "Message",
+      "type": "string"
+     },
+     "type": {
+      "title": "Error Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError",
+    "type": "object"
+   }
+  }
+ },
+ "info": {
+  "title": "School Management ERP API",
+  "version": "0.1.0"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/api/v1/auth/callback": {
+   "post": {
+    "description": "Verify external provider credential and issue an HttpOnly same-origin session cookie.",
+    "operationId": "complete_login_api_v1_auth_callback_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AuthCallbackIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AuthSessionOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "No external identity provider configured"
+     }
+    },
+    "summary": "Complete Login",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/csrf": {
+   "get": {
+    "description": "Issue a fresh session-bound CSRF token for cookie-authenticated mutations.",
+    "operationId": "get_csrf_token_api_v1_auth_csrf_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CsrfTokenOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Csrf Token",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/login": {
+   "get": {
+    "description": "Initiate external identity-provider sign-in when an approved provider is configured.",
+    "operationId": "start_login_api_v1_auth_login_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "next",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Next"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "302": {
+      "description": "Redirect to configured external identity provider"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "No external identity provider configured"
+     }
+    },
+    "summary": "Start Login",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/logout": {
+   "post": {
+    "description": "Revoke the active server-side session and clear the session cookie.",
+    "operationId": "logout_api_v1_auth_logout_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LogoutOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Logout",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/me": {
+   "get": {
+    "description": "Return authenticated user profile, platform roles, and DB-calculated permissions.",
+    "operationId": "get_current_user_api_v1_auth_me_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AuthMeOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Current User",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/session": {
+   "get": {
+    "description": "Return the active authentication session status and expiration metadata.",
+    "operationId": "get_current_session_api_v1_auth_session_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AuthSessionOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Current Session",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/health": {
+   "get": {
+    "operationId": "health_api_v1_health_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response Health Api V1 Health Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Health",
+    "tags": [
+     "health"
+    ]
+   }
+  },
+  "/api/v1/invitations/accept": {
+   "post": {
+    "description": "Accept a valid invitation for the authenticated, email-verified user.",
+    "operationId": "accept_invitation_endpoint_api_v1_invitations_accept_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/InvitationTokenIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/InvitationAcceptOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Accept Invitation Endpoint",
+    "tags": [
+     "invitations"
+    ]
+   }
+  },
+  "/api/v1/invitations/check": {
+   "post": {
+    "description": "Validate an invitation token and return safe metadata without exposing secrets.",
+    "operationId": "check_invitation_api_v1_invitations_check_post",
+    "parameters": [
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/InvitationTokenIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/InvitationCheckOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Check Invitation",
+    "tags": [
+     "invitations"
+    ]
+   }
+  },
+  "/api/v1/organizations": {
+   "get": {
+    "operationId": "list_organizations_api_v1_organizations_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OrganizationListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Organizations",
+    "tags": [
+     "organizations"
+    ]
+   },
+   "post": {
+    "operationId": "register_organization_api_v1_organizations_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OrganizationCreateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OrganizationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Register Organization",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}": {
+   "get": {
+    "operationId": "read_organization_api_v1_organizations__organization_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Support-Grant-Id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Support-Grant-Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OrganizationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Read Organization",
+    "tags": [
+     "organizations"
+    ]
+   },
+   "patch": {
+    "operationId": "update_organization_profile_api_v1_organizations__organization_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OrganizationUpdateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OrganizationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Organization Profile",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/activate": {
+   "post": {
+    "operationId": "activate_organization_endpoint_api_v1_organizations__organization_id__activate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OrganizationLifecycleIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OrganizationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Activate Organization Endpoint",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/deactivate": {
+   "post": {
+    "operationId": "deactivate_organization_endpoint_api_v1_organizations__organization_id__deactivate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OrganizationLifecycleIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OrganizationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Deactivate Organization Endpoint",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/members": {
+   "get": {
+    "operationId": "list_members_api_v1_organizations__organization_id__members_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MemberListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Members",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/members/invitations": {
+   "get": {
+    "operationId": "list_member_invitations_api_v1_organizations__organization_id__members_invitations_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SuperAdminInvitationListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Member Invitations",
+    "tags": [
+     "organizations"
+    ]
+   },
+   "post": {
+    "operationId": "invite_member_api_v1_organizations__organization_id__members_invitations_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MemberInviteIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SuperAdminInvitationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Invite Member",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/members/invitations/{invitation_id}/revoke": {
+   "post": {
+    "operationId": "revoke_member_invitation_api_v1_organizations__organization_id__members_invitations__invitation_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "invitation_id",
+      "required": true,
+      "schema": {
+       "title": "Invitation Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SuperAdminInvitationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Revoke Member Invitation",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/members/{membership_id}": {
+   "get": {
+    "operationId": "get_member_api_v1_organizations__organization_id__members__membership_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "membership_id",
+      "required": true,
+      "schema": {
+       "title": "Membership Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MemberOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Member",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/members/{membership_id}/revoke": {
+   "post": {
+    "operationId": "revoke_member_api_v1_organizations__organization_id__members__membership_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "membership_id",
+      "required": true,
+      "schema": {
+       "title": "Membership Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MemberRevokeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MemberOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Revoke Member",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/permissions": {
+   "get": {
+    "operationId": "list_permissions_api_v1_organizations__organization_id__permissions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PermissionListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Permissions",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/role-assignments": {
+   "get": {
+    "operationId": "list_role_assignments_api_v1_organizations__organization_id__role_assignments_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "membership_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Membership Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "role_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Role Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RoleAssignmentListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Role Assignments",
+    "tags": [
+     "organizations"
+    ]
+   },
+   "post": {
+    "operationId": "assign_role_api_v1_organizations__organization_id__role_assignments_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RoleAssignmentCreateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RoleAssignmentOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Assign Role",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/role-assignments/{assignment_id}/revoke": {
+   "post": {
+    "operationId": "revoke_role_assignment_api_v1_organizations__organization_id__role_assignments__assignment_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "assignment_id",
+      "required": true,
+      "schema": {
+       "title": "Assignment Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RoleAssignmentRevokeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RoleAssignmentOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Revoke Role Assignment",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/roles": {
+   "get": {
+    "operationId": "list_roles_api_v1_organizations__organization_id__roles_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RoleListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Roles",
+    "tags": [
+     "organizations"
+    ]
+   },
+   "post": {
+    "operationId": "create_role_api_v1_organizations__organization_id__roles_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RoleCreateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RoleOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Role",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/roles/{role_id}": {
+   "get": {
+    "operationId": "get_role_api_v1_organizations__organization_id__roles__role_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "role_id",
+      "required": true,
+      "schema": {
+       "title": "Role Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RoleOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Role",
+    "tags": [
+     "organizations"
+    ]
+   },
+   "patch": {
+    "operationId": "update_role_api_v1_organizations__organization_id__roles__role_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "role_id",
+      "required": true,
+      "schema": {
+       "title": "Role Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RoleUpdateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RoleOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Role",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/super-admins": {
+   "get": {
+    "operationId": "list_super_admins_api_v1_organizations__organization_id__super_admins_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SuperAdminListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Super Admins",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/super-admins/first": {
+   "post": {
+    "operationId": "appoint_first_super_admin_api_v1_organizations__organization_id__super_admins_first_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FirstSuperAdminIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SuperAdminOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Appoint First Super Admin",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/super-admins/invitations": {
+   "get": {
+    "operationId": "list_super_admin_invitations_api_v1_organizations__organization_id__super_admins_invitations_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SuperAdminInvitationListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Super Admin Invitations",
+    "tags": [
+     "organizations"
+    ]
+   },
+   "post": {
+    "operationId": "invite_super_admin_api_v1_organizations__organization_id__super_admins_invitations_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SuperAdminInviteIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SuperAdminInvitationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Invite Super Admin",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/super-admins/invitations/{invitation_id}/revoke": {
+   "post": {
+    "operationId": "revoke_super_admin_invitation_api_v1_organizations__organization_id__super_admins_invitations__invitation_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "invitation_id",
+      "required": true,
+      "schema": {
+       "title": "Invitation Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SuperAdminInvitationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Revoke Super Admin Invitation",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/super-admins/{assignment_id}/revoke": {
+   "post": {
+    "operationId": "revoke_super_admin_api_v1_organizations__organization_id__super_admins__assignment_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "assignment_id",
+      "required": true,
+      "schema": {
+       "title": "Assignment Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SuperAdminRevokeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SuperAdminOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Revoke Super Admin",
+    "tags": [
+     "organizations"
+    ]
+   }
+  }
+ }
+}

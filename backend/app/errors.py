@@ -1,0 +1,46 @@
+"""Failures callers are expected to handle."""
+
+
+class ServiceError(Exception):
+    """``reason`` is a short, safe classification recorded with a refusal."""
+
+    default_reason = "REFUSED"
+
+    def __init__(self, message: str = "", *, reason: str | None = None):
+        super().__init__(message)
+        self.reason = reason or self.default_reason
+
+
+class AccessDenied(ServiceError):
+    """The context is missing, of the wrong kind, or not allowed to do this."""
+
+    default_reason = "NOT_PERMITTED"
+
+
+class NotFound(ServiceError):
+    """No such record within the caller's scope.
+
+    Deliberately the same answer for "does not exist" and "belongs to someone else".
+    """
+
+    default_reason = "NOT_FOUND_IN_SCOPE"
+
+
+class InvalidInput(ServiceError):
+    default_reason = "INVALID_INPUT"
+
+
+class Conflict(ServiceError):
+    """A duplicate, an overlap, or a disallowed state change."""
+
+    default_reason = "CONFLICT"
+
+
+class LastAdministrator(Conflict):
+    """The change would leave an organization or the platform without an administrator."""
+
+    default_reason = "LAST_ADMINISTRATOR"
+
+
+class ConcurrentUpdate(Conflict):
+    """Someone else changed the data first. Reload and try again."""

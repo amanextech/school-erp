@@ -1,0 +1,49 @@
+# School ERP local development database. Not for production.
+#
+# The data volume is external on purpose: `docker compose down -v` cannot delete it.
+# First-time setup on a new machine is described in backend/README.md.
+name: school-erp
+
+services:
+  mariadb:
+    image: mariadb:11.8.10
+    container_name: school-erp-mariadb
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --character-set-collations=utf8mb4=utf8mb4_unicode_ci
+      - --default-time-zone=+00:00
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mariadb-root-password
+      # No root login over the network. Applies when a volume is first initialised;
+      # administration is `docker exec` into the container (see backend/README.md).
+      MARIADB_ROOT_HOST: localhost
+    ports:
+      # Loopback only. Containers on the network below use mariadb:3306 instead.
+      - "127.0.0.1:${SCHOOL_ERP_DB_PORT:-3306}:3306"
+    volumes:
+      - mariadb-data:/var/lib/mysql
+      - type: bind
+        source: ${SCHOOL_ERP_SECRETS_DIR:-${LOCALAPPDATA}/SchoolERP/secrets}
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+networks:
+  database:
+    name: school-erp-network
+
+volumes:
+  mariadb-data:
+    name: school-erp-mariadb-data
+    external: true

@@ -1,0 +1,204 @@
+# Creates the School ERP development and test databases and their three accounts
+# in the local school-erp-mariadb container, and sets each account's privileges to
+# exactly what is listed here. Safe to run again, and must be run again after a
+# migration adds a table.
+#
+# Passwords are generated once into %LOCALAPPDATA%\SchoolERP (outside the
+# repository) and reused afterwards. They are never printed.
+#
+# Accounts:
+#   school_erp_migrator   schema changes and data, in the two School ERP databases only
+#   school_erp_app        ordinary application work: schools, campuses, organization
+#                         details, and adding audit and security records
+#   school_erp_authority  the only account that can change who may do what: users,
+#                         memberships, roles, support grants, organization status
+#                         and emergency suspensions
+#
+# The app and authority accounts have SELECT on both databases and are otherwise
+# granted table by table, identically in both, because MariaDB cannot revoke a
+# database-wide grant for a single table. Neither has DELETE. UPDATE lists columns:
+# ids and organization_id are fixed. Audit and security tables get INSERT on named
+# columns only (not id or occurred_at, so records cannot be edited or back-dated);
+# suspension reviews likewise.
+# Platform operator tables and the permission catalogue are written by the migrator
+# alone. In the test database only, the app has row access to the disposable
+# _t_scratch table.
+#
+# Order on a new database: run this, run the migrations, run this again.
+#
+# A disposable environment may point elsewhere with SCHOOL_ERP_CONTAINER,
+# SCHOOL_ERP_HOME and SCHOOL_ERP_DB_PORT; without them the local developer one is used.
+
+$ErrorActionPreference = 'Stop'
+
+$container = if ($env:SCHOOL_ERP_CONTAINER) { $env:SCHOOL_ERP_CONTAINER } else { 'school-erp-mariadb' }
+$root = if ($env:SCHOOL_ERP_HOME) { $env:SCHOOL_ERP_HOME } else { Join-Path $env:LOCALAPPDATA 'SchoolERP' }
+$port = if ($env:SCHOOL_ERP_DB_PORT) { $env:SCHOOL_ERP_DB_PORT } else { '3306' }
+$appFile = Join-Path $root 'app.env'
+$migratorFile = Join-Path $root 'migrator.env'
+$authorityFile = Join-Path $root 'authority.env'
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+# Audit and security tables: the columns a writer may supply.
+$events = [ordered]@{
+    audit_event             = 'organization_id, school_id, actor_type, actor_id, support_grant_id, action_code, subject_kind, subject_id, outcome, changes_json, policy_version_id, correlation_id'
+    security_event          = 'organization_id, school_id, category, reason_code, actor_type, actor_id, support_grant_id, suppressed_before, action_code, outcome, correlation_id'
+    platform_audit_event    = 'actor_type, actor_id, organization_id, action_code, subject_kind, subject_id, outcome, changes_json, correlation_id'
+    platform_security_event = 'category, reason_code, actor_type, actor_id, support_grant_id, suppressed_before, requested_organization_id, action_code, outcome, correlation_id'
+}
+
+# Table -> INSERT ('*' every column, '' none, or a column list) and the columns that
+# may be UPDATEd ('' none). Anything not listed is read-only to that account.
+$appWrites = [ordered]@{
+    organization             = '', 'legal_name, display_name, timezone, contact_email, contact_phone, contact_address, updated_at, row_version'
+    school                   = '*', 'school_code, legal_name, display_name, status, contact_email, contact_phone, contact_address, updated_at, row_version'
+    campus                   = '*', 'campus_code, name, address_json, status, updated_at, row_version'
+    school_campus_assignment = '*', 'ends_on, status, updated_at, row_version'
+    audit_event              = $events.audit_event, ''
+    security_event           = $events.security_event, ''
+    platform_security_event  = $events.platform_security_event, ''
+}
+$authorityWrites = [ordered]@{
+    organization                = '*', 'status, updated_at, row_version'
+    user_account                = '*', 'account_status, username, first_name, last_name, updated_at, row_version'
+    organization_membership     = '*', 'membership_status, revoked_at, updated_at, row_version'
+    role                        = '*', 'display_name, status, updated_at, row_version'
+    role_permission             = '*', 'grant_status, updated_at, row_version'
+    role_assignment             = '*', 'status, updated_at, row_version'
+    support_access_grant        = '*', 'status, revoked_at, revoked_by_membership_id, updated_at, row_version'
+    support_access_grant_action = '*', ''
+    delegation_source           = '*', ''
+    emergency_suspension        = '*', 'status, released_at, released_by_operator_id, review_note, release_review_id, updated_at, row_version'
+    suspension_review           = 'emergency_suspension_id, suspended_by_operator_id, reviewer_operator_id, outcome, reason, correlation_id', ''
+    recovery_case               = '*', 'status, decided_by_operator_id, decided_at, decision_reason, updated_at, row_version'
+    notification_obligation     = '*', ''
+    external_identity           = '*', 'status, revoked_at, revocation_reason, updated_at, row_version'
+    auth_session                = '*', 'status, last_activity_at, revoked_at, revocation_reason, updated_at, row_version'
+    user_invitation             = '*', 'status, revoked_at, revoked_by_user_id, accepted_at, accepted_by_user_id, updated_at, row_version'
+    password_credential         = '*', 'password_hash, algorithm, password_updated_at, updated_at, row_version'
+    audit_event                 = $events.audit_event, ''
+    security_event              = $events.security_event, ''
+    platform_audit_event        = $events.platform_audit_event, ''
+    platform_security_event     = $events.platform_security_event, ''
+}
+$writers = [ordered]@{ school_erp_app = $appWrites; school_erp_authority = $authorityWrites }
+
+function New-DbPassword {
+    $bytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    -join ($bytes | ForEach-Object { $_.ToString('x2') })
+}
+
+function Get-OrCreatePassword([string]$Path, [string]$Variable, [string[]]$Lines) {
+    if (-not (Test-Path $Path)) {
+        $content = ($Lines + "$Variable=$(New-DbPassword)") -join "`n"
+        [System.IO.File]::WriteAllText($Path, "$content`n", $utf8NoBom)
+        Write-Host "Created $Path"
+    }
+    $match = Select-String -Path $Path -Pattern "^$Variable=([0-9a-f]{64})$" | Select-Object -First 1
+    if (-not $match) { throw "$Path has no usable $Variable. Remove the file to generate a new password." }
+    $match.Matches[0].Groups[1].Value
+}
+
+if ((docker inspect --format '{{.State.Health.Status}}' $container) -ne 'healthy') {
+    throw "$container is not healthy."
+}
+New-Item -ItemType Directory -Force $root | Out-Null
+
+$appPassword = Get-OrCreatePassword $appFile 'SCHOOL_ERP_DB_APP_PASSWORD' @(
+    'SCHOOL_ERP_DB_HOST=127.0.0.1'
+    "SCHOOL_ERP_DB_PORT=$port"
+    'SCHOOL_ERP_DB_NAME=school_erp_dev'
+    'SCHOOL_ERP_DB_APP_USER=school_erp_app'
+)
+$migratorPassword = Get-OrCreatePassword $migratorFile 'SCHOOL_ERP_DB_MIGRATOR_PASSWORD' @(
+    'SCHOOL_ERP_DB_MIGRATOR_USER=school_erp_migrator'
+)
+$authorityPassword = Get-OrCreatePassword $authorityFile 'SCHOOL_ERP_DB_AUTHORITY_PASSWORD' @(
+    'SCHOOL_ERP_DB_AUTHORITY_USER=school_erp_authority'
+)
+
+# `_` is a wildcard in a database-level GRANT, so it is escaped as `\_`.
+$sql = @"
+CREATE DATABASE IF NOT EXISTS school_erp_dev CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE IF NOT EXISTS school_erp_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+CREATE USER IF NOT EXISTS 'school_erp_migrator'@'%' IDENTIFIED BY '$migratorPassword';
+CREATE USER IF NOT EXISTS 'school_erp_app'@'%' IDENTIFIED BY '$appPassword';
+CREATE USER IF NOT EXISTS 'school_erp_authority'@'%' IDENTIFIED BY '$authorityPassword';
+ALTER USER 'school_erp_migrator'@'%' IDENTIFIED BY '$migratorPassword';
+ALTER USER 'school_erp_app'@'%' IDENTIFIED BY '$appPassword';
+ALTER USER 'school_erp_authority'@'%' IDENTIFIED BY '$authorityPassword';
+
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES
+  ON ``school\_erp\_dev``.* TO 'school_erp_migrator'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES
+  ON ``school\_erp\_test``.* TO 'school_erp_migrator'@'%';
+CREATE TABLE IF NOT EXISTS school_erp_test._t_scratch (id INT PRIMARY KEY, note VARCHAR(100)) ENGINE=InnoDB;
+"@
+
+# The SQL goes through standard input so passwords never appear in a command line.
+# The root password is read inside the container from its mounted secret file.
+$OutputEncoding = New-Object System.Text.ASCIIEncoding
+$shell = 'MYSQL_PWD=$(cat $MARIADB_ROOT_PASSWORD_FILE) exec mariadb -uroot'
+$sql | docker exec -i $container sh -c $shell
+if ($LASTEXITCODE -ne 0) { throw 'Provisioning failed.' }
+Write-Host 'School ERP databases and accounts are in place.'
+
+# Table privileges can only be granted once the migrations have created the tables.
+$query = "SELECT CONCAT(table_schema, '.', table_name) FROM information_schema.tables " +
+    "WHERE table_schema IN ('school_erp_dev', 'school_erp_test');"
+$existing = @($query | docker exec -i $container sh -c "$shell -N")
+if ($LASTEXITCODE -ne 0) { throw 'Could not list tables.' }
+$query = "SELECT CONCAT(table_schema, '.', table_name, '.', column_name) FROM information_schema.columns " +
+    "WHERE table_schema IN ('school_erp_dev', 'school_erp_test');"
+$columns = @($query | docker exec -i $container sh -c "$shell -N")
+if ($LASTEXITCODE -ne 0) { throw 'Could not list columns.' }
+
+# The app and authority accounts are reset and re-granted in one batch, so privileges
+# removed from the lists above are really removed. A failure leaves them with fewer
+# privileges, never more.
+$grants = @()
+foreach ($user in $writers.Keys) {
+    $grants += "REVOKE ALL PRIVILEGES, GRANT OPTION FROM '$user'@'%';"
+    foreach ($database in 'school_erp_dev', 'school_erp_test') {
+        $grants += "GRANT SELECT ON ``$($database.Replace('_', '\_'))``.* TO '$user'@'%';"
+    }
+}
+$grants += "GRANT INSERT, UPDATE, DELETE ON school_erp_test._t_scratch TO 'school_erp_app'@'%';"
+
+$missing = @()
+$count = 0
+foreach ($user in $writers.Keys) {
+    foreach ($database in 'school_erp_dev', 'school_erp_test') {
+        foreach ($table in $writers[$user].Keys) {
+            if ($existing -notcontains "$database.$table") {
+                $missing += "$database.$table"
+                continue
+            }
+            $insert, $update = $writers[$user][$table]
+            $privileges = @()
+            foreach ($pair in @(@('INSERT', $insert), @('UPDATE', $update))) {
+                $verb, $list = $pair
+                if ($list -eq '*') { $privileges += $verb; continue }
+                if (-not $list) { continue }
+                # A column added by a migration not yet applied is granted next time.
+                $names = $list -split ', '
+                $present = @($names | Where-Object { $columns -contains "$database.$table.$_" })
+                $missing += @($names | Where-Object { $present -notcontains $_ } |
+                    ForEach-Object { "$database.$table.$_" })
+                if ($present) { $privileges += "$verb ($($present -join ', '))" }
+            }
+            if (-not $privileges) { continue }
+            $grants += "GRANT $($privileges -join ', ') ON $database.$table TO '$user'@'%';"
+            $count++
+        }
+    }
+}
+$grants -join "`n" | docker exec -i $container sh -c $shell
+if ($LASTEXITCODE -ne 0) { throw 'Granting privileges failed.' }
+Write-Host "Set application and authority privileges ($count table grants)."
+if ($missing) {
+    Write-Warning "Not migrated yet: $(($missing | Sort-Object -Unique) -join ', '). Run the migrations, then this script again."
+}

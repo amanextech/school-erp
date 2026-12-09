@@ -1,0 +1,196 @@
+"""Fail-closed behaviour that needs no database: refused before any query."""
+
+import inspect
+from dataclasses import fields
+from pathlib import Path
+
+import pytest
+
+from app.audit import repository as audit_repository
+from app.authz import repository as access_repository
+from app.authz import service as access_service
+from app.authz.context import AuthContext, PlatformContext, ScopeType, SupportContext
+from app.errors import AccessDenied
+from app.organizations import repository, service
+from app.platform import emergency, recovery, support
+from app.platform import service as platform_service
+
+APP = Path(__file__).resolve().parents[1] / "app"
+
+PLATFORM = PlatformContext(actor_user_id=1)
+SUPPORT = SupportContext(actor_user_id=1, organization_id=1, grant_id=1)
+
+MODULES = (
+    repository,
+    service,
+    access_repository,
+    access_service,
+    audit_repository,
+    platform_service,
+    support,
+    emergency,
+    recovery,
+)
+
+
+class NoDatabase:
+    """Any attribute access means a query was about to happen."""
+
+    def __getattr__(self, name: str):
+        raise AssertionError(f"database used before authorization: {name}")
+
+
+def _operations(*modules) -> list:
+    """Every public function acting for someone: ``(session, context, ...)``."""
+    found = []
+    for module in modules:
+        for name, function in inspect.getmembers(module, inspect.isfunction):
+            parameters = list(inspect.signature(function).parameters)
+            if (
+                function.__module__ == module.__name__
+                and not name.startswith("_")
+                and parameters[1:2] in (["context"], ["platform"])
+            ):
+                found.append(function)
+    return found
+
+
+def _name(function) -> str:
+    return f"{function.__module__.removeprefix('app.')}.{function.__name__}"
+
+
+def _call(function, context) -> None:
+    signature = inspect.signature(function)
+    # Dummy values for everything after (session, context).
+    arguments = {
+        name: "ACTIVE" if name == "status" else 1
+        for name, parameter in list(signature.parameters.items())[2:]
+        if parameter.default is inspect.Parameter.empty
+        and parameter.kind is not inspect.Parameter.VAR_POSITIONAL
+    }
+    function(NoDatabase(), context, **arguments)
+
+
+def test_the_operations_under_test_are_all_found() -> None:
+    assert len(_operations(*MODULES)) >= 30
+
+
+@pytest.mark.parametrize("function", _operations(*MODULES), ids=_name)
+@pytest.mark.parametrize("context", [None, 1, {"organization_id": 1}], ids=["none", "int", "dict"])
+def test_every_operation_refuses_a_missing_or_forged_context(function, context) -> None:
+    with pytest.raises(AccessDenied):
+        _call(function, context)
+
+
+@pytest.mark.parametrize("function", _operations(repository, access_repository), ids=_name)
+def test_platform_authority_reads_no_tenant_data(function) -> None:
+    with pytest.raises(AccessDenied):
+        _call(function, PLATFORM)
+
+
+@pytest.mark.parametrize(
+    "function",
+    _operations(access_service, support, emergency, recovery, audit_repository),
+    ids=_name,
+)
+def test_support_access_cannot_administer_access(function) -> None:
+    with pytest.raises(AccessDenied):
+        _call(function, SUPPORT)
+
+
+@pytest.mark.parametrize("function", _operations(platform_service), ids=_name)
+def test_a_tenant_user_has_no_platform_operations(function) -> None:
+    context = AuthContext(actor_user_id=1, organization_id=1, scope=ScopeType.TENANT)
+    with pytest.raises(AccessDenied):
+        _call(function, context)
+
+
+@pytest.mark.parametrize("kind", [AuthContext, PlatformContext, SupportContext])
+def test_no_context_carries_a_permission(kind) -> None:
+    names = {field.name for field in fields(kind)}
+    assert not names & {"permissions", "role", "roles", "is_admin", "superuser"}
+    assert not issubclass(PlatformContext, AuthContext)
+
+
+@pytest.mark.parametrize("value", [0, -1, "1", True, None])
+def test_platform_context_needs_a_real_user_id(value) -> None:
+    with pytest.raises(ValueError):
+        PlatformContext(actor_user_id=value)
+
+
+def test_application_exposes_only_authenticated_read_routes() -> None:
+    """Only app/main.py and app/api/ define routes, and all tenant routes are read-only + authenticated."""
+    from fastapi.routing import APIRoute
+
+    from app.api.dependencies import require_authenticated_session
+    from app.main import create_app
+
+    for path in APP.rglob("*.py"):
+        if path.name == "main.py" or "api" in path.parts:
+            continue
+        source = path.read_text(encoding="utf-8")
+        for marker in ("APIRouter", "FastAPI(", "@app.", "@router."):
+            assert marker not in source, f"{path.name} defines a route"
+
+    def _iter_routes(container):
+        for route in getattr(container, "routes", ()):
+            if isinstance(route, APIRoute):
+                yield route
+            else:
+                yield from _iter_routes(route)
+
+    app = create_app()
+    openapi_paths = {
+        (path, frozenset(m.upper() for m in ops))
+        for path, ops in app.openapi()["paths"].items()
+    }
+    assert openapi_paths == {
+        ("/api/v1/health", frozenset({"GET"})),
+        ("/api/v1/auth/login", frozenset({"GET"})),
+        ("/api/v1/auth/login/csrf", frozenset({"GET"})),
+        ("/api/v1/auth/login/username", frozenset({"POST"})),
+        ("/api/v1/auth/callback", frozenset({"POST"})),
+        ("/api/v1/auth/session", frozenset({"GET"})),
+        ("/api/v1/auth/csrf", frozenset({"GET"})),
+        ("/api/v1/auth/me", frozenset({"GET"})),
+        ("/api/v1/auth/logout", frozenset({"POST"})),
+        ("/api/v1/auth/username-availability", frozenset({"POST"})),
+        ("/api/v1/auth/register/username", frozenset({"POST"})),
+        ("/api/v1/invitations/check", frozenset({"POST"})),
+        ("/api/v1/invitations/accept", frozenset({"POST"})),
+        ("/api/v1/organizations", frozenset({"GET", "POST"})),
+        ("/api/v1/organizations/{organization_id}", frozenset({"GET", "PATCH"})),
+        ("/api/v1/organizations/{organization_id}/deactivate", frozenset({"POST"})),
+        ("/api/v1/organizations/{organization_id}/activate", frozenset({"POST"})),
+        ("/api/v1/organizations/{organization_id}/super-admins", frozenset({"GET"})),
+        ("/api/v1/organizations/{organization_id}/super-admins/first", frozenset({"POST"})),
+        ("/api/v1/organizations/{organization_id}/super-admins/invitations", frozenset({"GET", "POST"})),
+        (
+            "/api/v1/organizations/{organization_id}/super-admins/invitations/{invitation_id}/revoke",
+            frozenset({"POST"}),
+        ),
+        (
+            "/api/v1/organizations/{organization_id}/super-admins/{assignment_id}/revoke",
+            frozenset({"POST"}),
+        ),
+        ("/api/v1/organizations/{organization_id}/members", frozenset({"GET"})),
+        ("/api/v1/organizations/{organization_id}/members/invitations", frozenset({"GET", "POST"})),
+        (
+            "/api/v1/organizations/{organization_id}/members/invitations/{invitation_id}/revoke",
+            frozenset({"POST"}),
+        ),
+        ("/api/v1/organizations/{organization_id}/members/{membership_id}", frozenset({"GET"})),
+        ("/api/v1/organizations/{organization_id}/members/{membership_id}/revoke", frozenset({"POST"})),
+        ("/api/v1/organizations/{organization_id}/permissions", frozenset({"GET"})),
+        ("/api/v1/organizations/{organization_id}/roles", frozenset({"GET", "POST"})),
+        ("/api/v1/organizations/{organization_id}/roles/{role_id}", frozenset({"GET", "PATCH"})),
+        ("/api/v1/organizations/{organization_id}/role-assignments", frozenset({"GET", "POST"})),
+        (
+            "/api/v1/organizations/{organization_id}/role-assignments/{assignment_id}/revoke",
+            frozenset({"POST"}),
+        ),
+    }
+    for route in _iter_routes(app):
+        if route.path.endswith("/organizations") or "{organization_id}" in route.path:
+            deps = {dep.call for dep in route.dependant.dependencies}
+            assert require_authenticated_session in deps

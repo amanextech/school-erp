@@ -1,0 +1,245 @@
+"""Identity, membership, roles and role assignments.
+
+``user_account`` is global and confers nothing. Everything that grants access to a
+tenant carries ``organization_id`` and links through composite keys.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Computed,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.mysql import TINYINT
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base
+from app.db.columns import ID, INSTANT, STATUS, TABLE_OPTIONS, Created, Tracked
+
+
+def _creator() -> Mapped[int | None]:
+    # NULL for records made by migration or provisioning rather than a tenant user.
+    return mapped_column(ID, ForeignKey("user_account.id"))
+
+
+class UserAccount(Tracked, Base):
+    """A person's identity anchor. Credentials and verification are Milestone 1B."""
+
+    __tablename__ = "user_account"
+    __table_args__ = (
+        # Only a verified address is unique, so nobody can squat on someone's email.
+        UniqueConstraint("verified_email", name="uq_user_account_verified_email"),
+        UniqueConstraint("username", name="uq_user_account_username"),
+        CheckConstraint("account_status IN ('ACTIVE', 'INACTIVE')", name="status"),
+        CheckConstraint(
+            "username IS NULL OR (CHAR_LENGTH(username) BETWEEN 3 AND 32 AND username = LOWER(username))",
+            name="username_format",
+        ),
+        CheckConstraint(
+            "first_name IS NULL OR CHAR_LENGTH(TRIM(first_name)) > 0",
+            name="first_name_not_blank",
+        ),
+        CheckConstraint(
+            "last_name IS NULL OR CHAR_LENGTH(TRIM(last_name)) > 0",
+            name="last_name_not_blank",
+        ),
+        TABLE_OPTIONS,
+    )
+
+    login_email: Mapped[str | None] = mapped_column(String(254))
+    username: Mapped[str | None] = mapped_column(String(32))
+    first_name: Mapped[str | None] = mapped_column(String(100))
+    last_name: Mapped[str | None] = mapped_column(String(100))
+    email_verified_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    account_status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
+    verified_email: Mapped[str | None] = mapped_column(
+        String(254),
+        Computed("IF(email_verified_at IS NULL, NULL, login_email)", persisted=True),
+    )
+
+
+class OrganizationMembership(Tracked, Base):
+    """ACTIVE or SUSPENDED, or REVOKED for good; rejoining makes a new row."""
+
+    __tablename__ = "organization_membership"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "id"),
+        UniqueConstraint(
+            "organization_id", "user_id", "live_marker", name="uq_organization_membership_live"
+        ),
+        CheckConstraint(
+            "membership_status IN ('ACTIVE', 'SUSPENDED', 'REVOKED')", name="status"
+        ),
+        CheckConstraint(
+            "(membership_status = 'REVOKED') = (revoked_at IS NOT NULL)", name="revoked"
+        ),
+        Index("ix_organization_membership_user", "user_id"),
+        TABLE_OPTIONS,
+    )
+
+    organization_id: Mapped[int] = mapped_column(ID, ForeignKey("organization.id"))
+    user_id: Mapped[int] = mapped_column(ID, ForeignKey("user_account.id"))
+    membership_status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
+    joined_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    revoked_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    created_by_user_id: Mapped[int | None] = _creator()
+    live_marker: Mapped[int | None] = mapped_column(
+        TINYINT,
+        Computed("IF(membership_status = 'REVOKED', NULL, 1)", persisted=True),
+    )
+
+
+class Permission(Created, Base):
+    __tablename__ = "permission"
+    __table_args__ = (UniqueConstraint("code"), TABLE_OPTIONS)
+
+    code: Mapped[str] = mapped_column(String(120))
+    resource: Mapped[str] = mapped_column(String(80))
+    action: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str] = mapped_column(String(240))
+
+
+class Role(Tracked, Base):
+    __tablename__ = "role"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "role_code"),
+        UniqueConstraint("organization_id", "id"),
+        CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="status"),
+        CheckConstraint("is_system_role = 0 OR status = 'ACTIVE'", name="system_active"),
+        CheckConstraint(
+            "CHAR_LENGTH(TRIM(role_code)) > 0 AND CHAR_LENGTH(TRIM(display_name)) > 0",
+            name="not_blank",
+        ),
+        TABLE_OPTIONS,
+    )
+
+    organization_id: Mapped[int] = mapped_column(ID, ForeignKey("organization.id"))
+    role_code: Mapped[str] = mapped_column(String(64))
+    display_name: Mapped[str] = mapped_column(String(120))
+    is_system_role: Mapped[bool] = mapped_column(Boolean(create_constraint=False), default=False)
+    status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
+    template_code: Mapped[str | None] = mapped_column(String(64))
+    created_by_user_id: Mapped[int | None] = _creator()
+
+
+class RolePermission(Tracked, Base):
+    __tablename__ = "role_permission"
+    __table_args__ = (
+        ForeignKeyConstraint(["organization_id", "role_id"], ["role.organization_id", "role.id"]),
+        UniqueConstraint("organization_id", "role_id", "permission_id"),
+        CheckConstraint("grant_status IN ('ACTIVE', 'REVOKED')", name="status"),
+        TABLE_OPTIONS,
+    )
+
+    organization_id: Mapped[int] = mapped_column(ID)
+    role_id: Mapped[int] = mapped_column(ID)
+    permission_id: Mapped[int] = mapped_column(ID, ForeignKey("permission.id"))
+    grant_status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
+    created_by_user_id: Mapped[int | None] = _creator()
+
+
+class RoleAssignment(Tracked, Base):
+    """A role held by a member, organization-wide or at one school (004-F-01)."""
+
+    __tablename__ = "role_assignment"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "membership_id"],
+            ["organization_membership.organization_id", "organization_membership.id"],
+            name="fk_role_assignment_membership",
+        ),
+        ForeignKeyConstraint(["organization_id", "role_id"], ["role.organization_id", "role.id"]),
+        ForeignKeyConstraint(
+            ["organization_id", "school_id"], ["school.organization_id", "school.id"]
+        ),
+        UniqueConstraint(
+            "organization_id",
+            "membership_id",
+            "role_id",
+            "live_key",
+            name="uq_role_assignment_live",
+        ),
+        UniqueConstraint("organization_id", "id"),
+        CheckConstraint(
+            "(scope_type = 'TENANT' AND school_id IS NULL)"
+            " OR (scope_type = 'SCHOOL' AND school_id IS NOT NULL)",
+            name="scope",
+        ),
+        CheckConstraint("status IN ('ACTIVE', 'REVOKED')", name="status"),
+        CheckConstraint("ends_at IS NULL OR ends_at > starts_at", name="period"),
+        Index("ix_role_assignment_role", "organization_id", "role_id"),
+        Index("ix_role_assignment_school", "organization_id", "school_id"),
+        TABLE_OPTIONS,
+    )
+
+    organization_id: Mapped[int] = mapped_column(ID)
+    membership_id: Mapped[int] = mapped_column(ID)
+    role_id: Mapped[int] = mapped_column(ID)
+    scope_type: Mapped[str] = mapped_column(STATUS)
+    school_id: Mapped[int | None] = mapped_column(ID)
+    starts_at: Mapped[datetime] = mapped_column(INSTANT)
+    ends_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
+    created_by_user_id: Mapped[int | None] = _creator()
+    # 0 for organization-wide, else the school; NULL (ignored) once revoked.
+    live_key: Mapped[int | None] = mapped_column(
+        ID, Computed("IF(status = 'ACTIVE', IFNULL(school_id, 0), NULL)", persisted=True)
+    )
+
+
+class DelegationSource(Created, Base):
+    """Which role assignments a piece of delegated authority was derived from.
+
+    The dependent is a role assignment made by someone relying on time-limited
+    authority, or a support grant. It works only while every source still does.
+    """
+
+    __tablename__ = "delegation_source"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "source_assignment_id"],
+            ["role_assignment.organization_id", "role_assignment.id"],
+            name="fk_delegation_source_source",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "dependent_assignment_id"],
+            ["role_assignment.organization_id", "role_assignment.id"],
+            name="fk_delegation_source_assignment",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "dependent_grant_id"],
+            ["support_access_grant.organization_id", "support_access_grant.id"],
+            name="fk_delegation_source_grant",
+        ),
+        UniqueConstraint(
+            "organization_id",
+            "dependent_assignment_id",
+            "source_assignment_id",
+            name="uq_delegation_source_assignment",
+        ),
+        UniqueConstraint(
+            "organization_id",
+            "dependent_grant_id",
+            "source_assignment_id",
+            name="uq_delegation_source_grant",
+        ),
+        CheckConstraint(
+            "(dependent_assignment_id IS NULL) <> (dependent_grant_id IS NULL)",
+            name="one_dependent",
+        ),
+        Index("ix_delegation_source_source", "organization_id", "source_assignment_id"),
+        TABLE_OPTIONS,
+    )
+
+    organization_id: Mapped[int] = mapped_column(ID)
+    source_assignment_id: Mapped[int] = mapped_column(ID)
+    dependent_assignment_id: Mapped[int | None] = mapped_column(ID)
+    dependent_grant_id: Mapped[int | None] = mapped_column(ID)

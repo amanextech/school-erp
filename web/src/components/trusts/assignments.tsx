@@ -1,0 +1,128 @@
+"use client";
+
+import { useState } from "react";
+
+import { ResourceView } from "@/components/api-states";
+import { Button, FormField, Notice, Section, Select } from "@/design-system";
+import { listMembers, listRoleAssignments } from "@/lib/api/organizations";
+import { useAccess } from "@/lib/session";
+import { useResource } from "@/lib/use-resource";
+
+import { AssignRoleDialog, assignableRoles } from "./access-forms";
+import { AssignmentTable } from "./assignment-table";
+import { loadRoleChoices } from "./staff";
+import { useTrust } from "./trust-shell";
+
+export function Assignments() {
+  const { trust } = useTrust();
+  const { can, membership, schoolsWith } = useAccess(trust.id);
+  const canAssign = can("role.assign") || schoolsWith("role.assign").length > 0;
+  const data = useResource(async () => {
+    const [assignments, choices, members] = await Promise.all([
+      listRoleAssignments(trust.id),
+      loadRoleChoices(trust.id),
+      listMembers(trust.id),
+    ]);
+    if (!assignments.ok) return assignments;
+    if (!choices.ok) return choices;
+    // Without access to members, assignments still show, by member number.
+    return {
+      ok: true,
+      data: {
+        assignments: assignments.data,
+        ...choices.data,
+        members: members.ok ? members.data : [],
+        membersFailure: members.ok || members.kind === "forbidden" ? null : members.message,
+      },
+    };
+  }, `assignments-${trust.id}`);
+
+  const [roleId, setRoleId] = useState("");
+  const [status, setStatus] = useState("ACTIVE");
+  const [assigning, setAssigning] = useState(false);
+  const [message, setMessage] = useState("");
+  const ready = data.resource.state === "ready" ? data.resource.data : null;
+  const canOffer = !!ready && ready.members.length > 0 && assignableRoles(ready.roles).length > 0;
+
+  return (
+    <Section
+      title="Role assignments"
+      description="Who holds which role, and where it applies."
+      actions={
+        canAssign ? (
+          <Button variant="primary" disabled={!canOffer} onClick={() => setAssigning(true)}>
+            Assign role
+          </Button>
+        ) : undefined
+      }
+    >
+      {message && <Notice tone="success">{message}</Notice>}
+      {ready?.membersFailure && (
+        <Notice tone="warning">
+          Staff names could not be loaded, so members are shown by number. {ready.membersFailure}
+        </Notice>
+      )}
+      {canAssign && ready && !canOffer && (
+        <Notice>Assigning needs at least one visible staff member and one active custom role.</Notice>
+      )}
+      <ResourceView resource={data.resource} onRetry={data.retry}>
+        {(loaded) => (
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:max-w-xl">
+              <FormField label="Role">
+                {(props) => (
+                  <Select {...props} value={roleId} onChange={(e) => setRoleId(e.target.value)}>
+                    <option value="">All roles</option>
+                    {loaded.roles.map((role) => (
+                      <option key={role.id} value={role.id}>
+                        {role.display_name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </FormField>
+              <FormField label="Status">
+                {(props) => (
+                  <Select {...props} value={status} onChange={(e) => setStatus(e.target.value)}>
+                    <option value="">All, including history</option>
+                    <option value="ACTIVE">Not withdrawn</option>
+                    <option value="REVOKED">Withdrawn</option>
+                  </Select>
+                )}
+              </FormField>
+            </div>
+            <AssignmentTable
+              trustId={trust.id}
+              assignments={loaded.assignments.filter(
+                (item) =>
+                  (!roleId || item.role_id === Number(roleId)) &&
+                  (!status || item.status === status),
+              )}
+              roles={loaded.roles}
+              members={loaded.members}
+              onChanged={() => void data.reload()}
+            />
+          </div>
+        )}
+      </ResourceView>
+
+      {assigning && ready && (
+        <AssignRoleDialog
+          organizationId={trust.id}
+          // The server never lets people give themselves a role.
+          members={ready.members.filter(
+            (member) => member.membership_id !== membership?.membership_id,
+          )}
+          roles={ready.roles}
+          permissions={ready.permissions}
+          onClose={() => setAssigning(false)}
+          onDone={() => {
+            setAssigning(false);
+            setMessage("Role assigned.");
+            void data.reload();
+          }}
+        />
+      )}
+    </Section>
+  );
+}

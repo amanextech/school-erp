@@ -1,0 +1,385 @@
+"""Trust staff membership administration services (TRUST-006).
+
+Reuses OrganizationMembership, UserAccount, UserInvitation, RoleAssignment,
+and existing authz/authn transaction and auditing foundations.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import and_, func, select
+from sqlalchemy.orm import Session
+
+from app.audit.denials import record_refusal
+from app.authn import service as authn_service
+from app.authn.models import UserInvitation
+from app.authz import service as authz_service
+from app.authz.access import resolve
+from app.authz.context import ScopeType
+from app.authz.models import OrganizationMembership, Role, RoleAssignment, UserAccount
+from app.db.columns import UTC_NOW
+from app.db.transaction import authority_operation
+from app.errors import AccessDenied, Conflict, InvalidInput, NotFound
+from app.organizations._guards import require_active_tenant_user
+from app.organizations.models import ACTIVE
+from app.validation import email_value, instant_value
+
+MEMBERSHIP_STATUSES = frozenset({"ACTIVE", "SUSPENDED", "REVOKED"})
+
+
+def _member_row(membership: OrganizationMembership, user: UserAccount) -> dict[str, Any]:
+    return {
+        "membership_id": membership.id,
+        "organization_id": membership.organization_id,
+        "user_id": user.id,
+        "login_email": user.login_email,
+        "membership_status": membership.membership_status,
+        "account_status": user.account_status,
+        "joined_at": membership.joined_at,
+        "revoked_at": membership.revoked_at,
+        "created_at": membership.created_at,
+        "updated_at": membership.updated_at,
+        "row_version": membership.row_version,
+    }
+
+
+def _require_tenant_user(
+    session: Session,
+    user_id: int,
+    organization_id: int,
+    *,
+    action_code: str,
+    correlation_id: str | None = None,
+):
+    return require_active_tenant_user(
+        session,
+        user_id,
+        organization_id,
+        action_code=action_code,
+        platform_message="Platform operators cannot manage tenant staff memberships.",
+        correlation_id=correlation_id,
+    )
+
+
+def list_members_for_user(
+    session: Session,
+    user_id: int,
+    organization_id: int,
+    *,
+    status: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+    correlation_id: str | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """List Trust staff memberships for an authorized TENANT-scoped viewer."""
+    if status is not None and status not in MEMBERSHIP_STATUSES:
+        raise InvalidInput("status must be ACTIVE, SUSPENDED, or REVOKED.")
+    ctx = _require_tenant_user(
+        session,
+        user_id,
+        organization_id,
+        action_code="member.list",
+        correlation_id=correlation_id,
+    )
+    with session.begin():
+        access = resolve(session, ctx)
+        allowed = access.allows("membership.view")
+        if allowed:
+            query = (
+                select(OrganizationMembership, UserAccount)
+                .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
+                .where(OrganizationMembership.organization_id == organization_id)
+            )
+            if status is not None:
+                query = query.where(OrganizationMembership.membership_status == status)
+            rows = list(session.execute(query.order_by(OrganizationMembership.id)).all())
+    if not allowed:
+        record_refusal(session, ctx, "member.list", "NOT_PERMITTED")
+        raise AccessDenied("Not permitted.")
+    total = len(rows)
+    page = rows[offset : offset + limit]
+    return [_member_row(membership, user) for membership, user in page], total
+
+
+def get_member_for_user(
+    session: Session,
+    user_id: int,
+    organization_id: int,
+    membership_id: int,
+    *,
+    correlation_id: str | None = None,
+) -> dict[str, Any]:
+    """Retrieve a single Trust staff membership for an authorized TENANT-scoped viewer."""
+    ctx = _require_tenant_user(
+        session,
+        user_id,
+        organization_id,
+        action_code="member.get",
+        correlation_id=correlation_id,
+    )
+    with session.begin():
+        access = resolve(session, ctx)
+        allowed = access.allows("membership.view")
+        row = None
+        if allowed:
+            row = session.execute(
+                select(OrganizationMembership, UserAccount)
+                .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
+                .where(
+                    OrganizationMembership.organization_id == organization_id,
+                    OrganizationMembership.id == membership_id,
+                )
+            ).one_or_none()
+    if not allowed:
+        record_refusal(session, ctx, "member.get", "NOT_PERMITTED")
+        raise AccessDenied("Not permitted.")
+    if row is None:
+        raise NotFound("Membership not found.")
+    return _member_row(*row)
+
+
+def list_member_invitations_for_user(
+    session: Session,
+    user_id: int,
+    organization_id: int,
+    *,
+    correlation_id: str | None = None,
+) -> list[UserInvitation]:
+    """List non-Super-Admin staff invitations for an authorized TENANT-scoped viewer."""
+    ctx = _require_tenant_user(
+        session,
+        user_id,
+        organization_id,
+        action_code="member.invitation.list",
+        correlation_id=correlation_id,
+    )
+    with session.begin():
+        access = resolve(session, ctx)
+        allowed = access.allows("membership.view")
+        if allowed:
+            invitations = list(
+                session.scalars(
+                    select(UserInvitation)
+                    .join(
+                        Role,
+                        and_(
+                            Role.organization_id == UserInvitation.organization_id,
+                            Role.id == UserInvitation.role_id,
+                        ),
+                    )
+                    .where(
+                        UserInvitation.organization_id == organization_id,
+                        ~Role.is_system_role,
+                    )
+                    .order_by(UserInvitation.id)
+                )
+            )
+    if not allowed:
+        record_refusal(session, ctx, "member.invitation.list", "NOT_PERMITTED")
+        raise AccessDenied("Not permitted.")
+    return invitations
+
+
+@authority_operation
+def invite_member_for_user(
+    session: Session,
+    *,
+    actor_user_id: int,
+    organization_id: int,
+    invited_email: str,
+    role_id: int,
+    scope_type: ScopeType,
+    school_id: int | None,
+    expires_at: datetime,
+    correlation_id: str | None = None,
+) -> tuple[UserInvitation, str]:
+    """Invite a Trust staff member with an explicit non-Super-Admin role."""
+    normalized_email = email_value(invited_email).lower()
+    instant_value(expires_at, "expires_at")
+    ctx = _require_tenant_user(
+        session,
+        actor_user_id,
+        organization_id,
+        action_code="member.invite",
+        correlation_id=correlation_id,
+    )
+    with session.begin():
+        access = resolve(session, ctx)
+        allowed = access.allows("membership.manage") and access.allows(
+            "role.assign", school_id if scope_type is ScopeType.SCHOOL else None
+        )
+        role = session.scalar(
+            select(Role).where(
+                Role.organization_id == organization_id,
+                Role.id == role_id,
+            )
+        )
+        now = session.scalar(select(UTC_NOW))
+        existing_member = (
+            session.scalar(
+                select(OrganizationMembership.id)
+                .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
+                .where(
+                    OrganizationMembership.organization_id == organization_id,
+                    OrganizationMembership.membership_status != "REVOKED",
+                    func.lower(UserAccount.login_email) == normalized_email,
+                )
+                .limit(1)
+            )
+            is not None
+        )
+        pending_invite = (
+            session.scalar(
+                select(UserInvitation.id)
+                .where(
+                    UserInvitation.organization_id == organization_id,
+                    UserInvitation.status == authn_service.PENDING,
+                    UserInvitation.expires_at > now,
+                    func.lower(UserInvitation.invited_email) == normalized_email,
+                )
+                .limit(1)
+            )
+            is not None
+        )
+    if not allowed:
+        record_refusal(session, ctx, "member.invite", "NOT_PERMITTED")
+        raise AccessDenied("Not permitted.")
+    if role is None:
+        raise NotFound("Role not found.")
+    if role.is_system_role:
+        raise Conflict("Super Administrator invitations must use the super-admins endpoint.")
+    if existing_member:
+        raise Conflict("An active or suspended membership already exists for this email.")
+    if pending_invite:
+        raise Conflict("A pending invitation already exists for this email.")
+
+    return authn_service.create_invitation(
+        session,
+        ctx,
+        invited_email=normalized_email,
+        role_id=role_id,
+        scope_type=scope_type,
+        school_id=school_id,
+        expires_at=expires_at,
+    )
+
+
+@authority_operation
+def revoke_member_invitation_for_user(
+    session: Session,
+    *,
+    actor_user_id: int,
+    organization_id: int,
+    invitation_id: int,
+    correlation_id: str | None = None,
+) -> UserInvitation:
+    """Revoke a pending non-Super-Admin staff invitation."""
+    ctx = _require_tenant_user(
+        session,
+        actor_user_id,
+        organization_id,
+        action_code="member.invitation.revoke",
+        correlation_id=correlation_id,
+    )
+    with session.begin():
+        access = resolve(session, ctx)
+        allowed = access.allows("membership.manage")
+        row = session.execute(
+            select(UserInvitation, Role.is_system_role)
+            .join(
+                Role,
+                and_(
+                    Role.organization_id == UserInvitation.organization_id,
+                    Role.id == UserInvitation.role_id,
+                ),
+            )
+            .where(
+                UserInvitation.organization_id == organization_id,
+                UserInvitation.id == invitation_id,
+            )
+        ).one_or_none()
+    if not allowed:
+        record_refusal(session, ctx, "member.invitation.revoke", "NOT_PERMITTED")
+        raise AccessDenied("Not permitted.")
+    if row is None:
+        raise NotFound("Invitation not found.")
+    if row[1]:
+        raise Conflict("Super Administrator invitations must use the super-admins endpoint.")
+    return authn_service.revoke_invitation(session, ctx, invitation_id=invitation_id)
+
+
+@authority_operation
+def revoke_member_for_user(
+    session: Session,
+    *,
+    actor_user_id: int,
+    organization_id: int,
+    membership_id: int,
+    expected_row_version: int,
+    correlation_id: str | None = None,
+) -> dict[str, Any]:
+    """Revoke a Trust staff membership without deleting the global UserAccount."""
+    if (
+        not isinstance(expected_row_version, int)
+        or isinstance(expected_row_version, bool)
+        or expected_row_version < 1
+    ):
+        raise InvalidInput("expected_row_version must be a positive integer.")
+    ctx = _require_tenant_user(
+        session,
+        actor_user_id,
+        organization_id,
+        action_code="member.revoke",
+        correlation_id=correlation_id,
+    )
+    with session.begin():
+        access = resolve(session, ctx)
+        allowed = access.allows("membership.manage")
+        target = session.scalar(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == organization_id,
+                OrganizationMembership.id == membership_id,
+            )
+        )
+        holds_super_admin = (
+            session.scalar(
+                select(RoleAssignment.id)
+                .join(
+                    Role,
+                    and_(
+                        Role.organization_id == RoleAssignment.organization_id,
+                        Role.id == RoleAssignment.role_id,
+                    ),
+                )
+                .where(
+                    RoleAssignment.organization_id == organization_id,
+                    RoleAssignment.membership_id == membership_id,
+                    RoleAssignment.status == ACTIVE,
+                    Role.is_system_role,
+                )
+                .limit(1)
+            )
+            is not None
+        )
+    if not allowed:
+        record_refusal(session, ctx, "member.revoke", "NOT_PERMITTED")
+        raise AccessDenied("Not permitted.")
+    if target is None:
+        raise NotFound("Membership not found.")
+    if holds_super_admin:
+        raise Conflict(
+            "Super Administrator memberships must have their Super Administrator role revoked first."
+        )
+
+    revoked = authz_service.set_membership_status(
+        session,
+        ctx,
+        membership_id=membership_id,
+        status="REVOKED",
+        expected_row_version=expected_row_version,
+    )
+    with session.begin():
+        user = session.get(UserAccount, revoked.user_id)
+    return _member_row(revoked, user)

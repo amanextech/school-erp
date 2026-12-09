@@ -96,7 +96,7 @@ jobs:
   backend:
     name: Backend Full Verification
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
     defaults:
@@ -144,6 +144,14 @@ jobs:
             echo "suite_present=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # A throwaway MariaDB on this runner only: provision, migrate, grant, run every
+      # test (a skip fails the run), back up, restore and restart.
+      - name: Verify MariaDB schema, privileges and authorization
+        id: be-database
+        shell: pwsh
+        working-directory: ${{ github.workspace }}
+        run: ./infrastructure/verify-environment.ps1
+
       - name: Report backend verification scope
         if: always()
         shell: bash
@@ -178,5 +186,5 @@ jobs:
             echo "| Core package import & \`uv pip check\` | $(format_outcome "${{ steps.be-imports.outcome }}") |"
             echo "| Backend unit / integration tests | ${TEST_STATUS} |"
             echo "| FastAPI application entrypoint & health check | Not implemented (permanent entrypoint does not exist yet) |"
-            echo "| MariaDB schema / migration checks | Not implemented (no database migrations exist yet) |"
+            echo "| MariaDB provision, migrations, tests, restore (disposable server) | $(format_outcome "${{ steps.be-database.outcome }}") |"
           } >> "$GITHUB_STEP_SUMMARY"

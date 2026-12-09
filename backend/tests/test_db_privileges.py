@@ -1,0 +1,363 @@
+"""Least privilege. Probes are written so that nothing changes even if one succeeds
+unexpectedly (zero-row statements, or objects that are disposable)."""
+
+import re
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import OperationalError, ProgrammingError
+
+pytestmark = pytest.mark.integration
+
+DENIED_CODES = {1044, 1045, 1142, 1143, 1227}
+
+
+def _assert_denied(engine: Engine, statement: str) -> None:
+    with pytest.raises((OperationalError, ProgrammingError)) as error:
+        with engine.begin() as connection:
+            connection.execute(text(statement))
+    assert error.value.orig.args[0] in DENIED_CODES, error.value.orig
+
+
+def _assert_denied_column(engine: Engine, statement: str) -> None:
+    with pytest.raises(OperationalError) as error:
+        with engine.begin() as connection:
+            connection.execute(text(statement))
+    assert error.value.orig.args[0] == 1143, error.value.orig
+
+
+def _grants(engine: Engine) -> list[str]:
+    with engine.connect() as connection:
+        rows = connection.scalars(text("SHOW GRANTS")).all()
+    # Drop the password hash that SHOW GRANTS appends to the USAGE line.
+    return sorted(row.split(" IDENTIFIED BY ")[0] for row in rows)
+
+
+def _on(database: str, privileges: str, user: str) -> str:
+    escaped = database.replace("_", r"\_")
+    return f"GRANT {privileges} ON `{escaped}`.* TO `{user}`@`%`"
+
+
+# What each writing account may do, table by table. "*" is INSERT on every column; a
+# set is INSERT on those columns only. Anything absent is read-only to the account.
+COMMON = {"updated_at", "row_version"}
+EVENT_INSERT = {
+    "audit_event": {
+        "organization_id", "school_id", "actor_type", "actor_id", "support_grant_id",
+        "action_code", "subject_kind", "subject_id", "outcome", "changes_json",
+        "policy_version_id", "correlation_id",
+    },
+    "security_event": {
+        "organization_id", "school_id", "category", "reason_code", "actor_type", "actor_id",
+        "support_grant_id", "suppressed_before", "action_code", "outcome", "correlation_id",
+    },
+    "platform_audit_event": {
+        "actor_type", "actor_id", "organization_id", "action_code", "subject_kind",
+        "subject_id", "outcome", "changes_json", "correlation_id",
+    },
+    "platform_security_event": {
+        "category", "reason_code", "actor_type", "actor_id", "support_grant_id",
+        "suppressed_before", "requested_organization_id", "action_code", "outcome",
+        "correlation_id",
+    },
+}
+APP_WRITES = {
+    "organization": (
+        None,
+        {"legal_name", "display_name", "timezone", "contact_email", "contact_phone", "contact_address"}
+        | COMMON,
+    ),
+    "school": (
+        "*",
+        {"school_code", "legal_name", "display_name", "status", "contact_email",
+         "contact_phone", "contact_address"} | COMMON,
+    ),
+    "campus": ("*", {"campus_code", "name", "address_json", "status"} | COMMON),
+    "school_campus_assignment": ("*", {"ends_on", "status"} | COMMON),
+    **{
+        table: (EVENT_INSERT[table], set())
+        for table in ("audit_event", "security_event", "platform_security_event")
+    },
+}
+AUTHORITY_WRITES = {
+    "organization": ("*", {"status"} | COMMON),
+    "user_account": ("*", {"account_status", "username", "first_name", "last_name"} | COMMON),
+    "organization_membership": ("*", {"membership_status", "revoked_at"} | COMMON),
+    "role": ("*", {"display_name", "status"} | COMMON),
+    "role_permission": ("*", {"grant_status"} | COMMON),
+    "role_assignment": ("*", {"status"} | COMMON),
+    "support_access_grant": (
+        "*",
+        {"status", "revoked_at", "revoked_by_membership_id"} | COMMON,
+    ),
+    "support_access_grant_action": ("*", set()),
+    "delegation_source": ("*", set()),
+    "emergency_suspension": (
+        "*",
+        {"status", "released_at", "released_by_operator_id", "review_note",
+         "release_review_id"} | COMMON,
+    ),
+    "suspension_review": (
+        {"emergency_suspension_id", "suspended_by_operator_id", "reviewer_operator_id",
+         "outcome", "reason", "correlation_id"},
+        set(),
+    ),
+    "recovery_case": (
+        "*",
+        {"status", "decided_by_operator_id", "decided_at", "decision_reason"} | COMMON,
+    ),
+    "notification_obligation": ("*", set()),
+    "external_identity": ("*", {"status", "revoked_at", "revocation_reason"} | COMMON),
+    "auth_session": (
+        "*",
+        {"status", "last_activity_at", "revoked_at", "revocation_reason"} | COMMON,
+    ),
+    "password_credential": (
+        "*",
+        {"password_hash", "algorithm", "password_updated_at"} | COMMON,
+    ),
+    "user_invitation": (
+        "*",
+        {"status", "revoked_at", "revoked_by_user_id", "accepted_at", "accepted_by_user_id"}
+        | COMMON,
+    ),
+    **{table: (columns, set()) for table, columns in EVENT_INSERT.items()},
+}
+READ_ONLY = {"permission", "platform_operator", "platform_role_assignment", "platform_bootstrap"}
+EVERY_TABLE = sorted(APP_WRITES.keys() | AUTHORITY_WRITES.keys() | READ_ONLY)
+DATABASES = ["school_erp_dev", "school_erp_test"]
+WRITERS = {
+    "app_engine": ("school_erp_app", APP_WRITES),
+    "authority_engine": ("school_erp_authority", AUTHORITY_WRITES),
+}
+TABLE_GRANT = re.compile(r"GRANT (.+) ON `(\w+)`\.`(\w+)` TO `\w+`@`%`")
+PRIVILEGE = re.compile(r"([A-Z]+(?: [A-Z]+)*)(?: \(([^)]*)\))?(?:, |$)")
+
+
+@pytest.mark.parametrize("identity", WRITERS)
+def test_writer_grants_are_exactly_as_intended(
+    request: pytest.FixtureRequest, identity: str
+) -> None:
+    user, writes = WRITERS[identity]
+    engine: Engine = request.getfixturevalue(identity)
+    tables: dict[tuple[str, str], tuple] = {}
+    others = []
+    for grant in _grants(engine):
+        match = TABLE_GRANT.fullmatch(grant)
+        if not match or match.group(3) == "_t_scratch":
+            others.append(grant)
+            continue
+        privileges, database, table = match.groups()
+        insert, update = None, set()
+        for verb, columns in PRIVILEGE.findall(privileges):
+            names = {name.strip(" `") for name in columns.split(",")} if columns else None
+            assert verb in {"INSERT", "UPDATE"}, grant
+            if verb == "INSERT":
+                insert = names or "*"
+            else:
+                assert names, f"UPDATE on every column: {grant}"
+                update = names
+        tables[database, table] = (insert, update)
+
+    expected_others = [
+        f"GRANT USAGE ON *.* TO `{user}`@`%`",
+        _on("school_erp_dev", "SELECT", user),
+        _on("school_erp_test", "SELECT", user),
+    ]
+    if identity == "app_engine":
+        expected_others.append(
+            f"GRANT INSERT, UPDATE, DELETE ON `school_erp_test`.`_t_scratch` TO `{user}`@`%`"
+        )
+    assert others == sorted(expected_others)
+    assert tables == {
+        (database, table): privileges
+        for database in DATABASES
+        for table, privileges in writes.items()
+    }
+
+
+@pytest.mark.parametrize("identity", WRITERS)
+@pytest.mark.parametrize("database", DATABASES)
+@pytest.mark.parametrize("table", EVERY_TABLE)
+def test_no_writer_can_delete_rows(
+    request: pytest.FixtureRequest, identity: str, database: str, table: str
+) -> None:
+    engine = request.getfixturevalue(identity)
+    _assert_denied(engine, f"DELETE FROM {database}.{table} WHERE 1 = 0")
+
+
+@pytest.mark.parametrize(
+    "identity, table, column",
+    [
+        ("app_engine", "organization", "id"),
+        ("app_engine", "organization", "status"),
+        ("app_engine", "school", "organization_id"),
+        ("app_engine", "campus", "organization_id"),
+        ("app_engine", "school_campus_assignment", "school_id"),
+        ("authority_engine", "organization", "legal_name"),
+        ("authority_engine", "organization_membership", "organization_id"),
+        ("authority_engine", "organization_membership", "user_id"),
+        ("authority_engine", "role", "is_system_role"),
+        ("authority_engine", "role", "organization_id"),
+        ("authority_engine", "role_permission", "permission_id"),
+        ("authority_engine", "role_assignment", "role_id"),
+        ("authority_engine", "role_assignment", "school_id"),
+        ("authority_engine", "role_assignment", "scope_type"),
+        ("authority_engine", "role_assignment", "ends_at"),
+        ("authority_engine", "support_access_grant", "expires_at"),
+        ("authority_engine", "support_access_grant", "operator_id"),
+        ("authority_engine", "support_access_grant", "school_id"),
+        ("authority_engine", "emergency_suspension", "user_id"),
+        ("authority_engine", "emergency_suspension", "reason"),
+        ("authority_engine", "emergency_suspension", "incident_reference"),
+        ("authority_engine", "emergency_suspension", "suspended_by_operator_id"),
+        ("authority_engine", "emergency_suspension", "review_due_at"),
+        ("authority_engine", "recovery_case", "requested_by_operator_id"),
+        ("authority_engine", "recovery_case", "membership_id"),
+        ("authority_engine", "recovery_case", "identity_status"),
+        ("authority_engine", "recovery_case", "identity_evidence_reference"),
+    ],
+)
+@pytest.mark.parametrize("database", DATABASES)
+def test_fixed_columns_cannot_be_rewritten(
+    request: pytest.FixtureRequest, identity: str, database: str, table: str, column: str
+) -> None:
+    _assert_denied_column(
+        request.getfixturevalue(identity),
+        f"UPDATE {database}.{table} SET {column} = {column} WHERE 1 = 0",
+    )
+
+
+# Everything that decides who may do what.
+AUTHORITY_ONLY = sorted(AUTHORITY_WRITES.keys() - APP_WRITES.keys() - {"platform_audit_event"})
+
+
+@pytest.mark.parametrize("database", DATABASES)
+@pytest.mark.parametrize("table", AUTHORITY_ONLY + ["platform_audit_event"])
+def test_the_application_account_cannot_write_authority_data(
+    app_engine: Engine, database: str, table: str
+) -> None:
+    _assert_denied(
+        app_engine, f"INSERT INTO {database}.{table} (id) SELECT 1 FROM DUAL WHERE 1 = 0"
+    )
+    _assert_denied(app_engine, f"UPDATE {database}.{table} SET id = id WHERE 1 = 0")
+
+
+@pytest.mark.parametrize("identity", WRITERS)
+@pytest.mark.parametrize("database", DATABASES)
+@pytest.mark.parametrize("table", sorted(READ_ONLY))
+def test_writers_cannot_write_platform_or_catalogue_tables(
+    request: pytest.FixtureRequest, identity: str, database: str, table: str
+) -> None:
+    engine = request.getfixturevalue(identity)
+    column = "operator_id" if table == "platform_bootstrap" else "id"
+    _assert_denied(engine, f"UPDATE {database}.{table} SET {column} = {column} WHERE 1 = 0")
+    _assert_denied(engine, f"INSERT INTO {database}.{table} (id) SELECT 1 FROM DUAL WHERE 1 = 0")
+
+
+@pytest.mark.parametrize("identity", WRITERS)
+@pytest.mark.parametrize("database", DATABASES)
+@pytest.mark.parametrize("table", sorted(EVENT_INSERT))
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE {table} SET outcome = outcome WHERE 1 = 0",
+        "UPDATE {table} SET occurred_at = occurred_at WHERE 1 = 0",
+        "UPDATE {table} SET correlation_id = correlation_id WHERE 1 = 0",
+        "DELETE FROM {table} WHERE 1 = 0",
+        # No choosing the id (to sit over another record) or the time (to back-date).
+        "INSERT INTO {table} (id) SELECT 1 FROM DUAL WHERE 1 = 0",
+        "INSERT INTO {table} (occurred_at) SELECT NOW() FROM DUAL WHERE 1 = 0",
+        "REPLACE INTO {table} (outcome) SELECT 'SUCCESS' FROM DUAL WHERE 1 = 0",
+        "INSERT INTO {table} (outcome) SELECT 'SUCCESS' FROM DUAL WHERE 1 = 0"
+        " ON DUPLICATE KEY UPDATE outcome = 'SUCCESS'",
+        "TRUNCATE TABLE {table}",
+    ],
+    ids=["outcome", "time", "correlation", "delete", "chosen id", "back-date", "replace",
+         "upsert", "truncate"],
+)
+def test_events_are_append_only(
+    request: pytest.FixtureRequest, identity: str, database: str, table: str, statement: str
+) -> None:
+    _assert_denied(
+        request.getfixturevalue(identity), statement.format(table=f"{database}.{table}")
+    )
+
+
+@pytest.mark.parametrize("database", DATABASES)
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE {table} SET outcome = outcome WHERE 1 = 0",
+        "UPDATE {table} SET reviewer_operator_id = reviewer_operator_id WHERE 1 = 0",
+        "INSERT INTO {table} (id) SELECT 1 FROM DUAL WHERE 1 = 0",
+        "INSERT INTO {table} (reviewed_at) SELECT NOW() FROM DUAL WHERE 1 = 0",
+        "DELETE FROM {table} WHERE 1 = 0",
+    ],
+    ids=["outcome", "reviewer", "chosen id", "back-date", "delete"],
+)
+def test_reviews_are_append_only(
+    authority_engine: Engine, database: str, statement: str
+) -> None:
+    _assert_denied(authority_engine, statement.format(table=f"{database}.suspension_review"))
+
+
+def test_migrator_grants_stop_at_the_school_erp_databases(migrator_engine: Engine) -> None:
+    user = "school_erp_migrator"
+    ddl = "SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER"
+    assert _grants(migrator_engine) == sorted(
+        [
+            f"GRANT USAGE ON *.* TO `{user}`@`%`",
+            _on("school_erp_dev", ddl, user),
+            _on("school_erp_test", ddl, user),
+        ]
+    )
+
+
+def test_application_can_read_and_write_test_rows(app_engine: Engine, scratch_table: str) -> None:
+    with app_engine.begin() as connection:
+        connection.execute(text(f"INSERT INTO {scratch_table} VALUES (1, 'a')"))
+        connection.execute(text(f"UPDATE {scratch_table} SET note = 'b' WHERE id = 1"))
+        assert connection.scalar(text(f"SELECT note FROM {scratch_table}")) == "b"
+        connection.execute(text(f"DELETE FROM {scratch_table}"))
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "CREATE TABLE _t_forbidden (id INT)",
+        "ALTER TABLE {table} ADD COLUMN extra INT",
+        "CREATE INDEX ix_forbidden ON {table} (note)",
+        "TRUNCATE TABLE {table}",
+        "DROP TABLE {table}",
+    ],
+)
+def test_writers_cannot_change_schema(
+    app_engine: Engine, authority_engine: Engine, scratch_table: str, statement: str
+) -> None:
+    _assert_denied(app_engine, statement.format(table=scratch_table))
+    _assert_denied(authority_engine, statement.format(table=scratch_table))
+
+
+def test_application_cannot_write_migration_history(app_engine: Engine) -> None:
+    _assert_denied(app_engine, "DELETE FROM alembic_version WHERE 1 = 0")
+    _assert_denied(app_engine, "UPDATE alembic_version SET version_num = 'x' WHERE 1 = 0")
+
+
+def test_application_cannot_write_development_data(app_engine: Engine) -> None:
+    _assert_denied(
+        app_engine,
+        "INSERT INTO school_erp_dev.alembic_version (version_num)"
+        " SELECT 'x' FROM DUAL WHERE 1 = 0",
+    )
+    _assert_denied(app_engine, "DELETE FROM school_erp_dev.alembic_version WHERE 1 = 0")
+
+
+@pytest.mark.parametrize("identity", ["app_engine", "authority_engine", "migrator_engine"])
+def test_no_access_outside_school_erp(request: pytest.FixtureRequest, identity: str) -> None:
+    engine: Engine = request.getfixturevalue(identity)
+    _assert_denied(engine, "SELECT User FROM mysql.user LIMIT 1")
+    _assert_denied(engine, "CREATE DATABASE IF NOT EXISTS school_erp_privilege_probe")
+    with engine.connect() as connection:
+        visible = set(connection.scalars(text("SHOW DATABASES")))
+    assert visible == {"information_schema", "school_erp_dev", "school_erp_test"}

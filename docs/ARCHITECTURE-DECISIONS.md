@@ -1,0 +1,401 @@
+# School ERP — Architecture Decision Register
+
+**Status:** Approved baseline as of 2026-12-07: ADR-001 through ADR-014 (14), Checkpoint 003-A through 003-F (59), Checkpoint 004-A through 004-E (21), and Checkpoint 004-F (8) — **102 approved decision records total**. See the [roadmap](IMPLEMENTATION-ROADMAP.md) for verified foundation status.
+
+## Existing architecture decisions
+
+| ID | Status | Decision / constraint | Consequence |
+|---|---|---|---|
+| ADR-001 | APPROVED | One customer/tenant has a top-level organization (trust, society, school group or standalone school entity). | Support both groups and standalone schools; do not require trust terminology. |
+| ADR-002 | APPROVED | Organization can manage multiple schools; each school can have different departments. Users can manage several schools. | Flexible, permission-aware hierarchy editor; no fixed school count. |
+| ADR-003 | APPROVED | Customers control supported organizational structures and operating rules via UI. | Vendor support not required for routine changes; audit and guardrails. |
+| ADR-004 | APPROVED | Business Rules/Policy Engine and Automation Engine are separate cooperating capabilities. | Rules determine decisions; scheduler/events/workers execute actions. |
+| ADR-005 | APPROVED | Human-by-exception with sensitive-action approvals and audit. | Automatic when safe; discretionary/regulated actions remain controlled. |
+| ADR-006 | APPROVED | Release 1 business modules are Admissions, Student Management, Student Fee Management. | Do not implement full accounting or unrelated modules. |
+| ADR-007 | APPROVED | Web MVP first; mobile Android/iOS apps later. | Responsive web approvals are in scope. Native apps are deferred. |
+| ADR-008 | APPROVED | English UI, Unicode student/guardian/school data (English/Gujarati/Hindi). | Forms, storage, search and documents must handle Unicode. |
+| ADR-009 | APPROVED | FastAPI/Python backend; Next.js/React/TypeScript frontend; Docker MariaDB locally; uv and pnpm lockfiles. | Preserve established technology baseline unless approved. |
+| ADR-010 | APPROVED | Single Git repo, no worktrees, controlled feature branches; `main` for approved integrated code. | Agents never commit/push/merge without explicit authorization. |
+| ADR-011 | APPROVED | Fast CI and Full CI on GitHub Actions; verify via Windows PowerShell CLI; no automatic production deployment. | Maintain checks, caching and explicit release gate. |
+| ADR-012 | APPROVED | Synthetic 3-school/3,000-student pilot environment. | Strict production/test data isolation. |
+| ADR-013 | APPROVED | Regulatory changes apply to institutions within the regulation's actual scope, not automatically all customers. | Separate central product capability releases from institution-level effective policy configuration. |
+| ADR-014 | APPROVED | Finance Release 1 = student fees only. | Student fee ledger is in scope. General Ledger, payroll and vendor expenses are deferred. |
+
+## Checkpoint 003-A and 003-B — Organization and permissions
+
+### 003-A — Organization and academic structure
+
+| ID | Decision | Requirements and constraints |
+|---|---|---|
+| 003-A-01 | Multi-tenant organization | A tenant represents a standalone school or an organization operating multiple schools. Enforce tenant isolation while allowing different structures. |
+| 003-A-02 | School and campus identity | Give the school a stable identity distinct from its physical campus and management structure. Multiple schools may share a campus. |
+| 003-A-03 | Academic hierarchy | Configure academic levels, departments, classes, sections, streams and progression paths by school. Board affiliation alone determines no class-to-stage mapping. |
+| 003-A-04 | Editable board templates | Provide editable CBSE, CISCE and GSEB starting templates. Schools may rename, reorder and modify supported units. |
+| 003-A-05 | Historical academics | Preserve effective-dated enrollments and historical structure references when units change. |
+
+### 003-B — Roles and delegated administration
+
+| ID | Decision | Requirements and constraints |
+|---|---|---|
+| 003-B-01 | Super Admin authority | Trustees typically hold trust-wide Super Admin authority subject to tenant, statutory and security safeguards. AMANEX platform operations have separate authority and no routine access bypass. |
+| 003-B-02 | School-scoped Admin | Principals typically have broad operational authority only in their assigned schools. Sensitive operations follow configured approval rules. |
+| 003-B-03 | Designation and role | Job title grants no technical permissions. A principal can receive Super Admin authority only through explicit authorized assignment. |
+| 003-B-04 | Roles and delegation | Authorized administrators configure supported roles, permissions and delegation. The approximate 95%/5% authority philosophy guides design without hardcoded permission proportions. |
+| 003-B-05 | Controlled invitations and privilege changes | Authorized invitations specify role and access scope. Authenticate, authorize and audit elevation. Enforce separation of duties and block unauthorized self-elevation. |
+
+## Checkpoint 003-C — Release 1 modules
+
+See [Product Scope](PRODUCT-SCOPE.md) for the full functional requirements. Keep student identity, application, school admission, academic enrollment, GR Number, obligation, payment, receipt, refund, approval and audit entry conceptually distinct. Final entity relationships are part of technical design.
+
+### Admissions
+
+| ID | Decision | Requirements and constraints |
+|---|---|---|
+| 003-C-ADM-01 | Configurable admission stages | Configure stages, fields, documentation, checks and other supported requirements by school. |
+| 003-C-ADM-02 | Offline examination | Track whether required, scheduled date/time, completion and marks. Use configured reminders for scheduled examinations. |
+| 003-C-ADM-03 | Performance bands | Configure total and passing marks, ranges, labels and text colors. Reject gaps, overlaps and invalid boundaries. Display labels as well as color. |
+| 003-C-ADM-04 | Calculated outcomes | Derive results from marks and published configuration. Labels and colors cannot change the passing threshold. |
+| 003-C-ADM-05 | Examination override | Authorized Principal/Admin records mandatory remarks to approve the admission exception while preserving marks and calculated result. |
+| 003-C-ADM-06 | Admission approval | Use school-configured automatic or manual approval. Route exceptions to an authorized human approver. |
+| 003-C-ADM-07 | Admission confirmation | Automatically confirm once all applicable configured conditions, including verified payment where required, are met. |
+| 003-C-ADM-08 | Student creation | Reuse application data to create the student and enrollment after confirmation. Route potential duplicates for review before creating or linking identities. |
+
+### Student Management
+
+| ID | Decision | Requirements and constraints |
+|---|---|---|
+| 003-C-STU-01 | Persistent Student ID | Preserve an immutable internal identity within the organization, separate from school admissions and enrollments. |
+| 003-C-STU-02 | Admission Number | Generate with school-configured format and sequence. Issued numbers remain unchanged and are never reused. |
+| 003-C-STU-03 | General Register | Each confirmed school admission has a General Register entry and a distinct GR Number, separate from Admission Number and internal Student ID. |
+| 003-C-STU-04 | Alphanumeric GR Number | Store full numbers as text, generate new ones from school formats, preserve imports, enforce uniqueness within the register and prevent reuse for another student. |
+| 003-C-STU-05 | Excel/CSV migration | Support reusable configurable mappings, validation, preview, approval, error reporting and audit. |
+| 003-C-STU-06 | Same-trust transfer | Keep internal identity and prior school records. Create destination admission, GR and enrollment records. Previous fee liabilities remain with the originating school unless separately resolved. |
+| 003-C-STU-07 | Bulk promotion | Prepare next-year enrollments using configured progression. Review and handle individual exceptions before applying promotions in bulk. |
+| 003-C-STU-08 | Withdrawal and LC/TC | Use configurable checks, approvals and certificate layouts. Generate documents from existing records and retain history. |
+| 003-C-STU-09 | Readmission | Reuse internal Student ID and create appropriate admission/enrollment records. Verify applicable GR requirements before defining reuse or issuance semantics. |
+
+### Student Fee Management
+
+| ID | Decision | Requirements and constraints |
+|---|---|---|
+| 003-C-FEE-01 | Fee structures | Configure by school, year, class, category and other supported criteria. Assign automatically with authorized student-specific exceptions. |
+| 003-C-FEE-02 | Instalments | Configure due dates and amounts for standard and custom schedules. |
+| 003-C-FEE-03 | Fee heads | Create, rename, update and deactivate permitted heads while retaining issued records' historical meaning. |
+| 003-C-FEE-04 | Concessions | Calculate fixed or percentage concessions from eligibility and enforce role, amount, percentage and category limits. Partial payment leaves a balance unless a concession is authorized. |
+| 003-C-FEE-05 | Late fees | Calculate permitted fixed, daily, percentage or other supported penalties, subject to effective rules, grace periods, caps, waivers, approvals and applicable regulations. |
+| 003-C-FEE-06 | Verified collections | Enable permitted cash, cheque, bank transfer, UPI and gateway methods by school. Require method-appropriate confirmation. F04 governs activation. |
+| 003-C-FEE-07 | Fee receipts | Generate PDFs upon verified confirmation with school-configurable numbering and layouts. Preserve issued originals and audit corrections. |
+| 003-C-FEE-08 | Partial payment allocation | Automatically allocate using configured priorities and allow authorized, auditable adjustments. |
+| 003-C-FEE-09 | Refunds and reversals | Apply eligibility, calculation, permitted disbursement and approval rules. Verify disbursement before completing refunds and preserve originals. |
+| 003-C-FEE-10 | Multilingual reminders | Use configured recipients, schedules and channels plus English, Gujarati and Hindi templates. Recheck current payment status. |
+| 003-C-FEE-11 | Dashboards and reports | Provide scoped school and consolidated views, filters and PDF/Excel exports. |
+| 003-C-FEE-12 | Scheduled reporting | Configure report type, frequency, recipients and secure delivery. Enforce current recipient access. |
+| 003-C-FEE-13 | Student fee ledger | Record obligations, payments, concessions, penalties, waivers, adjustments, refunds, reversals and opening balances chronologically and derive outstanding balances. A full General Ledger is deferred. |
+| 003-C-FEE-14 | Opening balances | Migrate with validation, preview, approval and audit history. |
+
+## Checkpoint 003-D — Rules, approvals and automation
+
+See the [automation charter](AUTOMATION-PRINCIPLES.md) for execution safeguards.
+
+### D01 — School-Configurable Rules
+
+**Decision:** Supported admission, student and fee rules shall be configurable through authorized frontend interfaces without developer intervention for ordinary policy changes.
+
+**Implications:** Configuration models, validations, permission checks and clear administrator-facing controls are required.
+
+### D02 — Automatic Execution
+
+**Decision:** Approved rules shall execute automatically through event-based or scheduled mechanisms as appropriate.
+
+**Implications:** Reliable background execution, safe retries, idempotency, duplicate prevention and observable job history are required.
+
+### D03 — Configurable Approval Workflows
+
+**Decision:** Schools shall configure approval conditions, approver authority, limits, escalation and supported multi-level workflows.
+
+**Constraints:** Unauthorized self-approval, privilege escalation and bypass of mandatory controls are prohibited.
+
+### D04 — Mobile and Desktop Approvals
+
+**Decision:** A common approval service and mobile-responsive web approval inbox shall support authorized decisions from smartphones, tablets and desktop computers.
+
+**Implications:** Approval records are centralized and workflows continue automatically following valid authorization.
+
+**Deferred:** Native mobile applications and associated native push-notification capabilities.
+
+### D05 — Exceptions and Overrides
+
+**Decision:** Legitimate exceptional operations may proceed through authorized, auditable exception workflows where permitted.
+
+**Implications:** Capture reasons, original values, requesters, approvers, timestamps and affected records.
+
+### D06 — Rule Changes and Historical Versions
+
+**Decision:** Supported rule changes shall support controlled publication, effective dates, approval where required and preservation of previous versions.
+
+**Constraints:** Historical financial and academic records must not be silently rewritten when future policies change.
+
+## Checkpoint 003-E — Data, security and privacy
+
+### E01 — Trust and School Data Separation
+
+Strict tenant isolation and school-scoped authorization shall apply across backend APIs, queries, documents, reports, exports and automation.
+
+### E02 — Database Design
+
+The approved MariaDB technology shall support immutable internal identifiers, separate business identifiers, historical records, tenancy boundaries and transactional integrity.
+
+Physical schema, ORM and final entity relationships remain subject to Checkpoint 004 technical design.
+
+### E03 — Login and Account Security
+
+Secure authentication, password recovery, session management, privileged-user MFA and suitable verification of sensitive changes are required.
+
+### E04 — Student Data Protection
+
+The architecture shall support appropriate personal-data protection controls, including minimization, access restrictions, retention, notices, consent where applicable and relevant Indian privacy obligations.
+
+Exact statutory interpretations require verification before production use.
+
+### E05 — Documents, Backups and Recovery
+
+Student documents shall be privately stored and accessed through authorization controls.
+
+Backup protection, recovery procedures and restore testing are required.
+
+Production storage provider and infrastructure details remain separately decidable.
+
+### E06 — Audit and Compliance Safeguards
+
+Sensitive operations, approvals, financial changes, role changes and automation effects shall be auditable.
+
+Mandatory statutory and platform security requirements cannot be bypassed through ordinary administrative approval.
+
+Validate tenancy and permissions server-side for interactive operations and workers. Test cross-tenant and cross-school denials. Separate credentials and data across demo, development, staging and production. Sensitive student and guardian data require access minimization.
+
+## Checkpoint 003-F — Pilot and release
+
+### F01 — Release 1 Scope
+
+Admissions, Student Management and Student Fee Management are the only primary Release 1 functional modules, together with their essential shared capabilities.
+
+### F02 — Three-School Pilot
+
+Test with three differently configured fictional schools representing GSEB, CBSE and CISCE, using approximately 3,000 fictional students.
+
+### F03 — Automation and Regression Testing
+
+Test successful workflows, failures, retries, duplicate prevention, financial correctness, tenant isolation, approvals and historical integrity.
+
+### F04 — External Service Rollout
+
+Messaging and payment integrations shall be designed for controlled activation.
+
+Provider selection and activation require separate configuration, verification and approval.
+
+Unverified payment events must not be treated as confirmed collections.
+
+### F05 — Mobile and Language Scope
+
+Release 1 shall provide a responsive English-language web interface and support English, Gujarati and Hindi data/templates.
+
+Native Android and iOS applications are deferred.
+
+### F06 — Go-Live Controls
+
+Production deployment requires explicit owner authorization after acceptance, security, migration, backup/recovery, integration and operational readiness checks.
+
+## Checkpoint 004 — Approved Technical Architecture Baseline
+
+**Approval status:** All 21 decisions below are **APPROVED** by the Product Owner on 2026-12-07. They establish architectural direction; schema migrations, application code, external provider selection, deployment and Git operations are **not authorized** by this approval. Decisions 004-A-01 through 004-E-04 supplement, and do not supersede, the Checkpoint 003 business requirements and ADR-001 through ADR-014.
+
+### 004-A — Tenancy, Organization and Student Data Model
+
+| ID | Status | Approved decision | Constraints and implementation implications |
+|---|---|---|---|
+| **004-A-01** | APPROVED | One shared MariaDB database with strict tenant-scoped data and school-level backend authorization. | Tenant-owned data has an enforceable organization scope; school-specific data has applicable school scope. Cross-tenant and unauthorized cross-school access must be denied by the backend, including jobs, exports, files and reports. Physical schema and query enforcement implementation remain for detailed design. |
+| **004-A-02** | APPROVED | Schools and campuses have a **many-to-many** relationship: schools may use multiple campuses and campuses may serve multiple schools. | Model separately identified schools, campuses and tenant-scoped assignments; preserve assignment history and effective dates. Shared physical location must not confer user/data access between schools or tenants. Do not assume a school has only one campus. |
+| **004-A-03** | APPROVED | Each student has one persistent internal identity **within a tenant**, associated with separate school admissions and academic enrollments. | School transfer/readmission retains internal identity and all historic admissions, GR references and fees. Possible duplicate student matches require authorized verification; do not automatically merge. There is no approved cross-tenant universal student identity. |
+| **004-A-04** | APPROVED | Each academic-year enrollment is an independent historic record with school, class, section and applicable dates. | Preserve previous enrollments through promotion, transfer, withdrawal and readmission. Do not represent history solely by overwriting current-class fields. Exact allowed overlap and transition rules remain for design. |
+| **004-A-05** | APPROVED | Maintain **separate school-scoped numbering registers** for Admission Numbers, GR Numbers and Fee Receipt Numbers, with transactional allocation, uniqueness and non-reuse safeguards. | Keep business identifiers separate from immutable database keys; honor individually configured prefix/suffix/sequence/width and historical imported GR values. Handle concurrency, retries and abandoned allocations safely; exact readmission GR rules require regulatory verification. |
+
+### 004-B — Authorization, Authentication and Audit
+
+| ID | Status | Approved decision | Constraints and implementation implications |
+|---|---|---|---|
+| **004-B-01** | APPROVED | Every relevant backend data operation enforces tenant scope, assigned-school scope and action-specific permissions. | Applies to reads, writes, background workers, files, reports, bulk actions and exports; frontend filtering alone is never security. Reject unauthorized scopes and test tenant/school isolation. |
+| **004-B-02** | APPROVED | Roles contain configurable permissions; user-role assignments are explicitly scoped to tenant and relevant school(s). | Preserve distinction between job designation and ERP role; trustee Super Admin is tenant-wide, principal Admin normally school-scoped; prevent self-elevation and unauthorized privilege grants. Exact permission catalog and delegation rules remain for design. |
+| **004-B-03** | APPROVED | Central authentication and session management with secure cookies, server-side access checks and MFA for privileged users. | Define secure session expiry, invalidation and recovery. Identity provider, MFA method, session persistence and browser/API topology remain open; do not imply that cookie security alone replaces CSRF defenses or authorization. |
+| **004-B-04** | APPROVED | Sensitive audit events are **append-only** and capture actor, action, organization/school scope, timestamp, applicable policy version and relevant before/after context. | Protect audit records from ordinary edits/deletion; minimize sensitive payloads; support service actors, failures and correlation. Retention and tamper-evidence details remain for design/legal verification. |
+
+### 004-C — Fee Ledger and Financial Integrity
+
+| ID | Status | Approved decision | Constraints and implementation implications |
+|---|---|---|---|
+| **004-C-01** | APPROVED | An auditable student-fee transaction ledger is the financial source of truth; reports/balances derive from it or from verifiably reconciled projections. | Never treat an editable current-balance field as authoritative. Full General Ledger remains out of MVP. Ledger tracks assessed obligations, payments, concessions, penalties, adjustments, refunds and opening balances. |
+| **004-C-02** | APPROVED | Model verified payments separately from their allocations to fee obligations, including partial and split allocations. | An accepted partial payment does not imply a concession. Prevent duplicate confirmation/allocations; ensure allocation totals do not exceed available verified payment value and follow authorized school policy. |
+| **004-C-03** | APPROVED | Corrections use recorded adjustments, reversals and refunds while preserving original financial transactions. | Do not overwrite issued receipts or historical source transactions. Refund completion requires confirmed disbursement; authorized approval and reason trails are retained. |
+| **004-C-04** | APPROVED | Fee policies are effective-dated and versioned; already assessed obligations preserve the applied policy basis unless an authorized adjustment is recorded. | Future rule edits must not silently recalculate historic fees. Store/reference relevant policy version and adjustment lineage; exact recalculation cases are a design question. |
+
+### 004-D — Configurable Policies, Approvals and Automation
+
+| ID | Status | Approved decision | Constraints and implementation implications |
+|---|---|---|---|
+| **004-D-01** | APPROVED | Use structured, typed, validated school policy templates with tenant, school, academic-year and effective-date applicability. | Support school self-service without arbitrary user-supplied executable code. Validation, preview, versioning and authorization are required. |
+| **004-D-02** | APPROVED | One centralized approval model and Operations Inbox manages authorization, escalation, mandatory remarks when applicable, decision history and workflow continuation. | Reuse across Admissions, Student Management and Fees; one decision must not be applied twice across devices; separation of duties and statutory safeguards persist. |
+| **004-D-03** | APPROVED | Initial automation uses durable **MariaDB-backed events/jobs**, a **Python worker and scheduler**, with retries, idempotency, observability and failure escalation. | Persist job state; prevent duplicate fee/receipt/admission effects on retries; validate tenant and school scope for workers. Specific tables, locking, scheduling libraries and deployment details remain for design. This supersedes only the previous *proposed* automation implementation mechanism, not business policy. |
+| **004-D-04** | APPROVED | Mandatory applicable regulations take precedence; valid school-specific policies override broader approved defaults under explicit conflict/precedence rules. | Verify legal applicability by institution/board/region/effective date. A school cannot override mandatory law or security requirements. Detailed precedence and collisions remain for technical design. |
+
+### 004-E — APIs, Documents, Migrations and Delivery
+
+| ID | Status | Approved decision | Constraints and implementation implications |
+|---|---|---|---|
+| **004-E-01** | APPROVED | Next.js and FastAPI communicate through **versioned REST APIs** with published **OpenAPI contracts**, consistent validation, authorization and error formats. | Backend remains authoritative for permissions and rules. API shapes, versioning scheme, pagination, schema/client generation and error codes remain for design. |
+| **004-E-02** | APPROVED | MariaDB stores document metadata, ownership/scope and access references; private file bytes are stored **outside the database**, subject to backend authorization. | Apply tenant/school/document-level access on uploads and downloads; avoid public unrestricted links. Production storage provider, encryption/key and retention details remain open. |
+| **004-E-03** | APPROVED | Database changes use ordered, version-controlled migrations with deployment verification and rollback/recovery planning. | No manual ad hoc production schema edits. Not every MariaDB DDL migration is transactionally reversible: verify backups and a safe forward/restore strategy before deployment. No migrations are authorized now. |
+| **004-E-04** | APPROVED | Implement in controlled increments, validate with synthetic multi-school pilot data, and require explicit Product Owner acceptance before release. | Maintain CI and governance gates; architecture approval is not implementation or production authorization. No feature expansion or Git writes implied. |
+
+### Checkpoint 004 — Unresolved design and verification matters
+
+The following remain **OPEN**, despite approval of the above direction. Document solutions during subsequent technical specification and seek authorization for consequential or production-impacting choices:
+
+- **Data model:** entity/table names, FK/index designs, tenant-scoped uniqueness, transaction boundaries, campus assignment constraints, academic enrollment overlaps, identity-matching rules and numbering concurrency/sequence gaps.
+- **Fees:** ledger entry/obligation semantics, allocation transaction isolation, correction lineage, reconciliation strategy, historical recalculation cases and calculation rounding/edge cases.
+- **Security:** authentication provider/library, session persistence, secure cookie and CSRF model, MFA implementation, policy/role delegation matrix, audit retention and tamper resistance.
+- **Automation:** job schema, claim/lock semantics, retry/backoff limits, scheduler/tooling, error ownership, policy precedence conflict cases and cross-module event contracts.
+- **Integration:** endpoint request/response schemas and OpenAPI version policy, API deployment topology, private document storage provider, payment/messaging providers and external activation.
+- **Compliance:** applicable school GR/readmission rules, permitted fee penalties, children's data protection and retention requirements; confirm with appropriate authoritative sources before production.
+
+**Approval boundary:** No application code, schema migrations, infrastructure/provider commitments, deployment or Git operations are authorized by these records. See [Product Scope](PRODUCT-SCOPE.md), [Automation Principles](AUTOMATION-PRINCIPLES.md) and [Implementation Roadmap](IMPLEMENTATION-ROADMAP.md).
+
+## Technology baseline (locally confirmed)
+- Root: `D:\School-ERP`.
+- Frontend `web/`: Next.js 16.5.0, React 19.3.1, TypeScript 5.9.3, Tailwind CSS 4.3.3, pnpm 12.8.1; use `next typegen` before clean-state TypeScript CI.
+- Backend `backend/`: Python 3.13.18, FastAPI 0.165.2, Uvicorn 0.55.0, uv-managed.
+- Local Docker MariaDB 11.8.10 `school-erp-mariadb`, persistent named volume; do not modify without specific authorization.
+- CI baseline merged to `main` at merge commit `0d21041` via PR #1 on 2026-12-07; Prior checkpoint records report success for Fast CI and Full CI. This consolidation verified the merge and tracked workflows locally. No deployment automation or hosting decision approved here.
+
+## Regulatory rule deployment distinction
+Changes that existing templates support are configured by properly authorized customers, with effective dates and applicability. Regulatory changes requiring new code are implemented and tested in one shared product release, then activated only for legally applicable institution scopes. Do not assume all Indian schools are under identical rules.
+
+## Open Technical and External Decisions
+
+The following items are not finalized merely by approval of Checkpoint 003:
+
+- Detailed MariaDB physical schema
+- ORM/database access library
+- Final API shapes
+- Tenant authorization implementation details
+- Production hosting provider and deployment topology
+- Production private document storage provider
+- Payment provider and commercial terms
+- SMS/WhatsApp provider selection
+- Exact statutory and board compliance implementation
+- Regulatory record-retention schedules
+- Detailed backup and disaster-recovery design
+
+These must be resolved during technical design or later approved implementation activities.
+
+Do not treat open technical details as permission to reopen already approved product requirements.
+
+- **Technical design:** hierarchy depth and moves/merges, optional campus-at-placement details (campus many-to-many cardinality approved by 004-A-02), school codes and branches, role and approval matrix, rule precedence and inheritance, fee calculation edge cases, event/job/notification contracts, migrations, and release topology.
+- **Regulatory verification:** school/board register and readmission requirements, permissible penalties, legal basis for student data, notices, consent, privacy controls and retention. Verify applicable obligations before using real records.
+- **External rollout:** commercial and technical integration choices, environment setup and actual pilot onboarding dates. F04 governs activation.
+
+---
+
+## Checkpoint 004-F — Approved independent-review follow-up (7 December 2026)
+
+**Authority:** Product Owner explicitly selected Option A for each of D01–D08. The following eight approved records supplement, and do not supersede or renumber, the existing 94 records. **Total approved decision records: 102.** Physical table design, API implementation, provider selection and Git operations remain separately gated.
+
+| ID | Status | Binding product decision | Consequences / limitations |
+|---|---|---|---|
+| 004-F-01 | APPROVED | Release 1 staff role assignment is at organization and school scope; department/class-specific access grants are deferred. | Preserve a future extension path; school permission does not override action-level privacy restrictions. |
+| 004-F-02 | APPROVED | AMANEX support access to customer data is exceptional: specifically authorized, scoped, time-limited, reasoned, revocable, fully audited and customer-visible. | Platform provisioning identity never silently grants school record access; support grant mechanism remains to be technically designed. |
+| 004-F-03 | APPROVED | Release 1 admission applications are created and managed by authorized school staff. | Public parent submissions, parent portal and parent self-service online payment are deferred; staff may record supported verified payment methods. |
+| 004-F-04 | APPROVED | Admission/application-related fee refund or retention is school-configurable only within applicable law. | Support money received before permanent student identity/confirmed admission; preserve original financial history and pending disposition. |
+| 004-F-05 | APPROVED | Student/guardian identities may be tenant-wide, but school record visibility is restricted. | Duplicate searches reveal only minimized/masked matches; detailed linking or transfer requires authorized workflow. |
+| 004-F-06 | APPROVED | Sensitive approvals escalate to an appropriately authorized Trustee/Super Admin, with a separately approved fallback for each action when necessary. | No general self-approval or silent override; reason, actor, time and decision remain auditable. |
+| 004-F-07 | APPROVED | Campus attribution for student/enrollment placement is supported but optional. | Validate that referenced campus belongs to a dated school-campus assignment; do not infer wider access from campus. |
+| 004-F-08 | APPROVED | Concession authority is assessed against cumulative concession effects within the applicable school/year/obligation policy scope. | Splitting requests cannot bypass approval authority; stacking, assessment base, and reversal calculations remain for the fee design gate. |
+
+**Preservation rule:** The earlier 94 approved IDs remain immutable. These additions do not approve any physical schema, provider, delivery, migration or financial posting matrix.
+
+---
+
+## Milestone 1A — Accepted Technical Decisions & Minimum API Conventions
+
+**Status:** `ACCEPTED — ENGINEERING BASELINE FOR M1A` (Product Owner, 7 December 2026, with the Foundation 2A authorization `SCHOOL-ERP-M1A-FOUNDATION-2A-001`). These are engineering acceptances, not new product decisions: they implement, and do not modify or renumber, the **102 approved decision records** above. Acceptance is not implementation: each foundation needs its own authorization, and this section authorizes no work, CI YAML change or Git write. Milestone 1B (including `G09`) and financial decisions remain open.
+
+| Decision Area | Accepted Technical Choice | Status | Mandatory Verification / Gate |
+|---|---|---|---|
+| **G11 — DB Access & Migrations** | **SQLAlchemy 2.x** (typed models) + **Alembic** (ordered migrations) + **PyMySQL**, initially **synchronous** on Python 3.13 / MariaDB 11.8. Surrogate `BIGINT UNSIGNED` PKs; `DATETIME(6)` UTC; `utf8mb4` / `utf8mb4_unicode_ci`; `DECIMAL(18,2)` + `CHAR(3)` for future money; service-layer `commit()`/`rollback()`; separate `migrator` (DDL) vs `app` (DML, no audit `UPDATE`/`DELETE`) DB privileges; forward-fix + backup recovery. | ACCEPTED (engineering baseline) | Verify SQLAlchemy 2.x + Alembic + PyMySQL against local Docker MariaDB 11.8.10; test `migrator` vs `app` privileges and recovery. |
+| **G15 (M1A) — Tenant & School Isolation** | Every tenant table carries `organization_id NOT NULL`; school tables carry `school_id NOT NULL`. Composite parent keys `(organization_id, id)` and `(organization_id, school_id, id)` enforce structural tenant/school equality in MariaDB. Server-side `AuthContext` (never client-trusted) is mandatory on all repository/service calls; missing context fails closed. Cross-tenant denials log redacted events without disclosing target existence. | ACCEPTED (engineering baseline) | Verify MariaDB 11.8.10 composite FK behavior and run negative cross-tenant/cross-school isolation tests. |
+| **M1A — Roles & Scope (`004-F-01`)** | Single `role_assignment` table with `scope_type` (`TENANT` \| `SCHOOL`) and `CHECK ((scope_type = 'TENANT' AND school_id IS NULL) OR (scope_type = 'SCHOOL' AND school_id IS NOT NULL))`. Drop `school_access_assignment` and `role.is_super_admin` shortcut; use `role_permission` + protected system role. Block school-admin edits to tenant roles, delegation above assigner ceiling, self-elevation, and removing the last active Tenant Super Admin. | ACCEPTED (engineering baseline) | Test `CHECK` constraint, ceiling enforcement, self-elevation denial, and last-admin protection. |
+| **M1A — Platform Owner, Support & Bootstrap (`004-F-02`)** | Separate `platform_operator` / `platform_role_assignment` from tenant `organization_membership`. Platform identity has zero default tenant data access. Exceptional support uses `support_access_grant` (customer-authorized, scoped, reasoned, time-limited, revocable, customer-visible, audited). Bootstrap via CLI/single-use hashed token (no hardcoded/default passwords) to create initial Platform Owner, who provisions orgs and invites first Trust Super Admin. | ACCEPTED (engineering baseline) | Verify zero default tenant access, grant expiry/revocation fail-closed, and credential-free bootstrap. |
+| **M1A — Audit Ownership (`004-B-04`)** | **Option A: Separate `platform_audit_event` / `platform_security_event`** from tenant-scoped `audit_event` / `security_event` (`organization_id NOT NULL`). Capture `actor_type`, `actor_id`, `action_code`, `subject_kind`, `subject_id`, `occurred_at` (UTC), `correlation_id`, redacted `before_after_json`, and `policy_version_id`. Consequential mutations roll back if audit write fails; `app` DB role has `INSERT`/`SELECT` only. | ACCEPTED (engineering baseline) | Verify `app` DB role cannot `UPDATE`/`DELETE` audit rows and platform events never leak into tenant queries. |
+| **M1A — Minimum Shared API Conventions (`004-E-01`)** | `/api/v1/...` versioned REST; FastAPI OpenAPI 3.1 as contract source of truth; explicit server-validated org/school context; standard envelope `{ code, message, details, correlation_id }` (`400`/`422`, `401`, `403`, `404`, `409`); bounded `limit`/`offset` pagination `{ items, total, limit, offset }`; `Idempotency-Key` on retryable mutations; ISO-8601 UTC timestamps (`Z`); stringified `DECIMAL` for future money. | ACCEPTED (engineering baseline) | Lock OpenAPI conventions before M1A/M1B endpoint implementation; M1B cookies/CSRF/MFA remain gated on `G09`. |
+
+---
+
+## Milestone 1A — Product Owner follow-up decisions on Foundation 2B (7 December 2026)
+
+**Authority:** Product Owner, with authorization `SCHOOL-ERP-M1A-FOUNDATION-2C-001`. Numbered `M1A-PO-01`–`05` (answers to review questions F2B-Q1–Q5). They are separate from 004-F and do not renumber or change the **102 approved decision records** above.
+
+| ID | Status | Binding decision |
+|---|---|---|
+| M1A-PO-01 (F2B-Q1) | APPROVED | A support grant lasts at most 7 days and may be shorter. It expires automatically. An expired grant is never reactivated by changing its expiry: renewal is a fresh decision and a new record, which may refer to the earlier one. Revocation is immediate. Changes to and use of support access are audited. |
+| M1A-PO-02 (F2B-Q2) | APPROVED | School administrators may change school names (where delegated), school contact details and other explicitly delegated school settings. School codes, status, creating or removing schools, campus structure, school–campus links and cross-school relations stay at organization level. Explicit permissions and scope decide, never role names. |
+| M1A-PO-03 (F2B-Q3) | APPROVED | The platform has no ordinary authority to deactivate customer accounts. Only a narrow emergency security suspension exists: genuine emergency, explicit platform emergency permission, justification, stable incident reference, operator and time, defined affected customer and user, durable audit, customer notification or a durable obligation to notify, controlled review and release, no deletion of identity or memberships, no tenant access or impersonation, visible to authorized customer administrators subject to narrow confidentiality. It fails if it cannot be audited. |
+| M1A-PO-04 (F2B-Q4) | APPROVED | Delegated authority cannot outlive its source. Temporary support access creates no lasting permission; a temporary permission cannot be made permanent through role editing; a temporary delegate cannot grant beyond their own authority, period or scope. **Clarified the same day:** this applies to time-limited delegators and support grants. A permanent appointment made by a permanent administrator survives that administrator. |
+| M1A-PO-05 (F2B-Q5) | APPROVED | Remove `root@'%'` only after compatibility, an alternative administration and recovery path, a fresh protected backup, a disposable rehearsal, and working application and migrator access are all verified. |
+
+### How they were implemented (engineering choices, not Product Owner decisions)
+
+Status: implemented and tested on a local MariaDB 11.8.10 (migration `0004`). Not committed, not run on hosted CI, and not reachable over HTTP.
+
+- Three database accounts: `school_erp_app` (ordinary data), `school_erp_authority` (the only application writer of users, memberships, roles, grants and suspensions), `school_erp_migrator` (schema and platform tooling).
+- Event tables accept `INSERT` on named columns only, so no application account can edit, delete or back-date a record.
+- Derived authority is recorded in `delegation_source` and re-evaluated on every operation. A grant must also expire within 7 days of the decision, so grants dated ahead cannot be stacked. Support grants made before `0004` give no access.
+- Creating or widening roles and adding or restoring members requires authority without an end date.
+- Emergency suspension needs the `PLATFORM_SECURITY` role, which a Platform Owner does not hold by default. It is not blocked by the last-administrator rule. `confidential` withholds the reason from the customer, never the fact.
+- `audit.view` may be held organization-wide or per school and is not available to support grants.
+
+### PROPOSED / OPEN
+
+*The first, third and fourth items were decided later: see `M1A-CLOSE-01`–`04` below.*
+
+- Whether releasing a suspension must be done by a second operator, and whether a suspension needs a review deadline.
+- Notification delivery and recipients (Milestone 1B). Obligations are recorded as `PENDING`; nothing is sent.
+- Audit retention, archival and tamper evidence against database administrators.
+- How an organization recovers if its only administrator is suspended.
+
+---
+
+## Milestone 1A — Closure decisions (8 December 2026)
+
+**Authority:** Product Owner, with authorization `SCHOOL-ERP-M1A-CLOSURE-001`. Numbered `M1A-CLOSE-01`–`04`. They do not renumber or change the **102 approved decision records** or `M1A-PO-01`–`05`.
+
+### Approved policy
+
+| ID | Status | Binding decision |
+|---|---|---|
+| M1A-CLOSE-01 | APPROVED | Releasing an emergency suspension needs a **different** authorized, active platform operator, with a recorded reason and time. An initial review is due within 24 hours; the review may decide that the suspension continues. A missed deadline becomes overdue and escalated, and releases nothing. Suspension and release are durably audited. No unauthenticated release endpoint. |
+| M1A-CLOSE-02 | APPROVED | If the only Trustee/Tenant Super Admin is suspended, recovery is a controlled exception needing independent authorization, identity verification, a case reference, justification, separation of duties, platform and tenant audit and customer notification. No automatic replacement administrator, no unrestricted AMANEX permissions, no silent takeover, not usable for ordinary account administration; membership and assignment history are preserved. |
+| M1A-CLOSE-03 | APPROVED (provisional period) | Plan to keep consequential business and security audit records for **seven years**. This is a planning period, **not** a verified legal mandate: Indian law including DPDP, other statutory periods, record category, data minimisation, legal holds and approved policies govern. No automated deletion or purging is implemented. |
+| M1A-CLOSE-04 | APPROVED | A suspended authority source pauses dependent access. It resumes only if the original authority is still valid, unexpired and unrevoked, without longer duration or wider permissions or scope. Revocation and expiry are permanent. Permanent appointments by permanent administrators have their own life. |
+
+### Implemented technical behaviour (engineering choices; migration `0005`)
+
+Local only: not committed, not run on hosted CI, not reachable over HTTP.
+
+- **01:** `review_due_at` is fixed at suspension plus 24 hours. `emergency.review` records an append-only `suspension_review` with `CONTINUE` or `RELEASE`; the operator who suspended can do neither, and database constraints refuse a release without an independent review. Overdue is derived when read (`emergency.list_overdue`, readable by `PLATFORM_SECURITY` and `PLATFORM_OWNER`); nothing is scheduled or sent.
+- **02:** A release that would leave an organization with no administrator is **refused**, also when all its administrators are suspended. `recovery_case` records a request and an independent decision (neither the requester nor the suspending operator), with audit and pending notices. Approval changes nothing. The database allows only `NOT_VERIFIED` identity and no executed state.
+- **03:** `app/audit/retention.py` maps each of the four event tables to a category and picks the policy version (`PROVISIONAL-2026-12`) from `occurred_at`. No schema change.
+- **04:** Pause and resume follow from checking sources on every operation. In addition, delegated authority now counts only permissions whose grant has not changed since the delegation, so removing and re-adding one does not restore it, and a delegation stops if its source loses `role.assign` (support grants already required `support_grant.authorize`). No schema change.
+
+### Deferred, and open
+
+- **M1B, before recovery can be completed:** authenticated operators; identity verification by someone other than the requester; the execution step itself; notice delivery to a contact that does not depend on the suspended administrator. **Until then an organization's only administrator cannot be restored through the application.**
+- **Release readiness:** legal verification of retention periods; finer retention categories, legal holds and any retention automation; tamper evidence against database administrators.
+- **OPEN:** what recovery should do if the suspended person can never be restored (appointing a successor is **not** approved).

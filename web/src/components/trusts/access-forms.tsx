@@ -1,0 +1,378 @@
+"use client";
+
+import { useState } from "react";
+
+import { ActionError, useAction } from "@/components/api-states";
+import { FormDialog, FormField, Input, Select } from "@/design-system";
+import type { ApiResult } from "@/lib/api/client";
+import {
+  assignRole,
+  inviteMember,
+  inviteSuperAdmin,
+  type Invitation,
+  type Member,
+  type Permission,
+  type Role,
+  type RoleAssignment,
+  type ScopeType,
+} from "@/lib/api/organizations";
+import { daysFromNow, emailError } from "@/lib/format";
+import { useAccess } from "@/lib/session";
+
+/** Protected and inactive roles cannot be given through ordinary workflows. */
+export const assignableRoles = (roles: Role[]) =>
+  roles.filter((role) => !role.is_system_role && role.status === "ACTIVE");
+
+/** A role with a Trust-wide permission cannot be held for a single school. */
+export function canBeSchoolRole(role: Role, permissions: Permission[]) {
+  const schoolWide = new Set(permissions.filter((p) => p.school_applicable).map((p) => p.code));
+  return role.permissions.every((code) => schoolWide.has(code));
+}
+
+/**
+ * Where the signed-in user may give this role: they need role.assign there and every
+ * permission the role carries. The server checks this again.
+ */
+export function useGrantScopes(organizationId: number, permissions: Permission[]) {
+  const { can, holds, schoolsWith } = useAccess(organizationId);
+  return (role: Role) => {
+    const tenant = can("role.assign") && holds(role.permissions);
+    const schoolRole = canBeSchoolRole(role, permissions);
+    // With Trust-wide authority any school may be named; otherwise only these.
+    const schools =
+      schoolRole && !tenant
+        ? schoolsWith("role.assign").filter((id) => holds(role.permissions, id))
+        : [];
+    return { tenant, school: schoolRole && (tenant || schools.length > 0), schools };
+  };
+}
+
+type Scope = { type: ScopeType; schoolId: string };
+type Allowed = { tenant: boolean; school: boolean; schools: number[] };
+
+const NOWHERE: Allowed = { tenant: true, school: false, schools: [] };
+
+const scopeType = (scope: Scope, allowed: Allowed): ScopeType =>
+  !allowed.school ? "TENANT" : !allowed.tenant ? "SCHOOL" : scope.type;
+
+function ScopeFields({
+  scope,
+  onChange,
+  allowed,
+  error,
+}: {
+  scope: Scope;
+  onChange: (scope: Scope) => void;
+  allowed: Allowed;
+  error?: string;
+}) {
+  const type = scopeType(scope, allowed);
+  const setSchool = (schoolId: string) => onChange({ ...scope, schoolId });
+  return (
+    <>
+      <FormField
+        label="Applies to"
+        hint={
+          !allowed.school
+            ? "This role has Trust-wide permissions."
+            : !allowed.tenant
+              ? "You can give this role only for your own schools."
+              : undefined
+        }
+      >
+        {(props) => (
+          <Select
+            {...props}
+            value={type}
+            onChange={(event) => onChange({ ...scope, type: event.target.value as ScopeType })}
+          >
+            <option value="TENANT" disabled={!allowed.tenant}>
+              Whole Trust
+            </option>
+            <option value="SCHOOL" disabled={!allowed.school}>
+              One school
+            </option>
+          </Select>
+        )}
+      </FormField>
+      {type === "SCHOOL" && (
+        <FormField label="School ID" error={error} hint="School names will appear with School Management.">
+          {(props) =>
+            allowed.tenant ? (
+              <Input
+                {...props}
+                inputMode="numeric"
+                value={scope.schoolId}
+                onChange={(event) => setSchool(event.target.value)}
+              />
+            ) : (
+              <Select {...props} value={scope.schoolId} onChange={(e) => setSchool(e.target.value)}>
+                <option value="">Choose a school</option>
+                {allowed.schools.map((id) => (
+                  <option key={id} value={id}>
+                    School {id}
+                  </option>
+                ))}
+              </Select>
+            )
+          }
+        </FormField>
+      )}
+    </>
+  );
+}
+
+function RoleSelect({
+  roles,
+  value,
+  onChange,
+  error,
+}: {
+  roles: Role[];
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+}) {
+  return (
+    <FormField label="Role" error={error}>
+      {(props) => (
+        <Select {...props} value={value} onChange={(event) => onChange(event.target.value)}>
+          <option value="">Choose a role</option>
+          {roles.map((role) => (
+            <option key={role.id} value={role.id}>
+              {role.display_name}
+            </option>
+          ))}
+        </Select>
+      )}
+    </FormField>
+  );
+}
+
+function resolveScope(scope: Scope, allowed: Allowed) {
+  if (scopeType(scope, allowed) === "TENANT") {
+    return { scope_type: "TENANT" as const, school_id: null };
+  }
+  return /^[1-9]\d*$/.test(scope.schoolId.trim())
+    ? { scope_type: "SCHOOL" as const, school_id: Number(scope.schoolId) }
+    : null;
+}
+
+/** Invite a staff member, or (with no `staff` option) another Super Administrator. */
+export function InviteDialog({
+  organizationId,
+  staff,
+  onDone,
+  onClose,
+}: {
+  organizationId: number;
+  staff?: { roles: Role[]; permissions: Permission[] };
+  onDone: (invitation: Invitation) => void;
+  onClose: () => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [days, setDays] = useState("7");
+  const [roleId, setRoleId] = useState("");
+  const [scope, setScope] = useState<Scope>({ type: "TENANT", schoolId: "" });
+  const [errors, setErrors] = useState<{ email?: string; role?: string; school?: string }>({});
+  const { pending, failure, run } = useAction();
+
+  const grantScopes = useGrantScopes(organizationId, staff?.permissions ?? []);
+  const role = staff?.roles.find((item) => item.id === Number(roleId));
+  const allowed = role ? grantScopes(role) : NOWHERE;
+
+  async function submit() {
+    const target = resolveScope(scope, allowed);
+    const problems = {
+      email: emailError(email),
+      role: staff && !role ? "Choose a role." : undefined,
+      school: target ? undefined : "Enter the school ID as a number.",
+    };
+    setErrors(problems);
+    if (problems.email || problems.role || !target) return;
+
+    const invited_email = email.trim();
+    const expires_at = daysFromNow(Number(days));
+    const result: ApiResult<Invitation> | null = await run(() =>
+      staff
+        ? inviteMember(organizationId, {
+            invited_email,
+            role_id: Number(roleId),
+            ...target,
+            expires_at,
+          })
+        : inviteSuperAdmin(organizationId, { invited_email, expires_at }),
+    );
+    if (result?.ok) onDone(result.data);
+  }
+
+  return (
+    <FormDialog
+      title={staff ? "Invite a staff member" : "Invite a Super Administrator"}
+      submitLabel="Create invitation"
+      pending={pending}
+      onSubmit={() => void submit()}
+      onClose={onClose}
+    >
+      {!staff && (
+        <p className="text-sm text-secondary">
+          A Super Administrator has full authority over this Trust and all its schools.
+        </p>
+      )}
+      <FormField label="Email" error={errors.email}>
+        {(props) => (
+          <Input
+            {...props}
+            type="email"
+            autoComplete="off"
+            maxLength={254}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        )}
+      </FormField>
+      {staff && (
+        <>
+          <RoleSelect roles={staff.roles} value={roleId} onChange={setRoleId} error={errors.role} />
+          <ScopeFields
+            scope={scope}
+            onChange={setScope}
+            allowed={allowed}
+            error={errors.school}
+          />
+        </>
+      )}
+      <FormField label="Invitation valid for">
+        {(props) => (
+          <Select {...props} value={days} onChange={(event) => setDays(event.target.value)}>
+            <option value="3">3 days</option>
+            <option value="7">7 days</option>
+            <option value="14">14 days</option>
+            <option value="30">30 days</option>
+          </Select>
+        )}
+      </FormField>
+      <ActionError
+        failure={failure}
+        forbidden={
+          staff
+            ? "You don’t have permission to invite staff with this role. You cannot give permissions you do not hold yourself."
+            : "Only an active Super Administrator of this Trust can invite another."
+        }
+      />
+    </FormDialog>
+  );
+}
+
+export function AssignRoleDialog({
+  organizationId,
+  members,
+  fixed,
+  roles,
+  permissions,
+  onDone,
+  onClose,
+}: {
+  organizationId: number;
+  /** One member when opened from their page; otherwise the member is chosen. */
+  members: Member[];
+  /** The one member in `members` is not a choice. */
+  fixed?: boolean;
+  roles: Role[];
+  permissions: Permission[];
+  onDone: (assignment: RoleAssignment) => void;
+  onClose: () => void;
+}) {
+  const eligible = members.filter(
+    (member) => member.membership_status === "ACTIVE" && member.account_status === "ACTIVE",
+  );
+  const [memberId, setMemberId] = useState(
+    fixed ? String(members[0].membership_id) : "",
+  );
+  const [roleId, setRoleId] = useState("");
+  const [scope, setScope] = useState<Scope>({ type: "TENANT", schoolId: "" });
+  const [endDate, setEndDate] = useState("");
+  const [errors, setErrors] = useState<{
+    member?: string;
+    role?: string;
+    school?: string;
+    end?: string;
+  }>({});
+  const { pending, failure, run } = useAction();
+
+  const grantScopes = useGrantScopes(organizationId, permissions);
+  const choices = assignableRoles(roles).filter((item) => {
+    const where = grantScopes(item);
+    return where.tenant || where.school;
+  });
+  const role = choices.find((item) => item.id === Number(roleId));
+  const allowed = role ? grantScopes(role) : NOWHERE;
+
+  async function submit() {
+    const target = resolveScope(scope, allowed);
+    const end = endDate ? new Date(`${endDate}T23:59:59`) : null;
+    const problems = {
+      member: memberId ? undefined : "Choose a staff member.",
+      role: role ? undefined : "Choose a role.",
+      school: target ? undefined : "Enter the school ID as a number.",
+      end: end && !(end.getTime() > Date.now()) ? "Choose today or a later date." : undefined,
+    };
+    setErrors(problems);
+    if (problems.member || problems.role || problems.end || !target) return;
+
+    const result = await run(() =>
+      assignRole(organizationId, {
+        membership_id: Number(memberId),
+        role_id: Number(roleId),
+        ...target,
+        ends_at: end ? end.toISOString() : null,
+      }),
+    );
+    if (result?.ok) onDone(result.data);
+  }
+
+  return (
+    <FormDialog
+      title="Assign a role"
+      submitLabel="Assign role"
+      pending={pending}
+      onSubmit={() => void submit()}
+      onClose={onClose}
+    >
+      {fixed ? (
+        <p className="text-sm text-secondary">
+          Staff member: <strong>{members[0].login_email}</strong>
+        </p>
+      ) : (
+        <FormField label="Staff member" error={errors.member} hint="Only active members are listed.">
+          {(props) => (
+            <Select {...props} value={memberId} onChange={(e) => setMemberId(e.target.value)}>
+              <option value="">Choose a staff member</option>
+              {eligible.map((member) => (
+                <option key={member.membership_id} value={member.membership_id}>
+                  {member.login_email ?? `Member ${member.membership_id}`}
+                </option>
+              ))}
+            </Select>
+          )}
+        </FormField>
+      )}
+      <RoleSelect roles={choices} value={roleId} onChange={setRoleId} error={errors.role} />
+      <ScopeFields
+        scope={scope}
+        onChange={setScope}
+        allowed={allowed}
+        error={errors.school}
+      />
+      <FormField label="Last day" optional error={errors.end} hint="Leave empty for no end date.">
+        {(props) => (
+          <Input {...props} type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+        )}
+      </FormField>
+      <ActionError
+        failure={failure}
+        forbidden="You can’t assign this role. You cannot assign a role to yourself or give permissions you do not hold, and temporary authority needs an end date no later than your own."
+      />
+    </FormDialog>
+  );
+}

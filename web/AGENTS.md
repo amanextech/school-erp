@@ -15,3 +15,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## School ERP Frontend Governance (Checkpoint 004-F)
+
+- **Auth and cache isolation:** Every authenticated Next.js route, server component, prefetch, API proxy and cached resource must be scoped to the active, server-verified session, organization, school(s) and permissions. Authenticated student, guardian, fee, school and tenant data must never be shared between unauthorized users through public/shared caches or prefetched responses. Caching behavior must be explicitly safe for the authenticated request context. Verify tenant switching, session revocation, two-user/cross-tenant cache isolation and CSRF defenses before authenticated UI pages are released. The mere existence of `cacheComponents` / `partialPrefetching` is not proof of leakage; review actual caching behavior in the implementation, and maintain existing Next.js version-specific rules.
+- **Approved Release 1 scope:** Release 1 admission operations are staff-managed; parent-facing admission portals, public parent submissions and self-service parent payments remain deferred. Release 1 authorization roles use organization and school scope, with finer class/department restrictions deferred. Support masked cross-school matching, optional campus placement, action-specific approval escalation and cumulative concession-limit feedback.

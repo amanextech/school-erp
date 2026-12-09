@@ -1,0 +1,833 @@
+"""Provider-independent identity binding, session, and invitation services.
+
+No public HTTP login endpoints, OIDC token verification, MFA challenges, or
+email delivery are implemented here (deferred to M1B-B+).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.orm import Session
+
+from app.audit.denials import guarded
+from app.audit.events import platform_event, security_change, tenant_event
+from app.authn.contracts import VerifiedIdentity, VerifiedPasswordIdentity
+from app.authn.models import AuthSession, ExternalIdentity, UserInvitation
+from app.authn.policy import SessionPolicy
+from app.authn.tokens import generate_token, hash_token
+from app.authz.access import lock_organization, not_suspended, resolve
+from app.authz.context import AuthContext, PlatformContext, ScopeType, SupportContext
+from app.authz.models import (
+    OrganizationMembership,
+    Permission,
+    Role,
+    RoleAssignment,
+    RolePermission,
+    UserAccount,
+)
+from app.db.columns import UTC_NOW
+from app.db.transaction import authority_operation, service_transaction
+from app.errors import AccessDenied, Conflict, InvalidInput, NotFound, ServiceError
+from app.organizations.models import ACTIVE, Organization, School
+from app.platform.models import (
+    PlatformOperator,
+    PlatformRoleAssignment,
+    SupportAccessGrant,
+)
+from app.validation import email_value, instant_value, text_value
+
+REVOKED = "REVOKED"
+PENDING = "PENDING"
+ACCEPTED = "ACCEPTED"
+
+
+def _db_now(session: Session) -> datetime:
+    return session.scalar(select(UTC_NOW))
+
+
+def _is_platform_operator(session: Session, user_id: int) -> bool:
+    return (
+        session.scalar(
+            select(PlatformOperator.id).where(PlatformOperator.user_id == user_id).limit(1)
+        )
+        is not None
+    )
+
+
+def _require_eligible_user(session: Session, user_id: int) -> UserAccount:
+    user = session.scalar(
+        select(UserAccount).where(
+            UserAccount.id == user_id,
+            UserAccount.account_status == ACTIVE,
+            not_suspended(UserAccount.id),
+        )
+    )
+    if user is None:
+        raise AccessDenied("User account is inactive, suspended, or missing.")
+    return user
+
+
+# --- External Identity Binding ---
+
+
+@authority_operation
+def bind_external_identity(
+    session: Session,
+    *,
+    user_id: int,
+    issuer: str,
+    subject: str,
+) -> ExternalIdentity:
+    """Bind an external (issuer, subject) to an existing ``user_account``."""
+    issuer = text_value(issuer, "issuer", 255)
+    subject = text_value(subject, "subject", 255)
+    with service_transaction(session):
+        _require_eligible_user(session, user_id)
+        is_operator = _is_platform_operator(session, user_id)
+        has_membership = (
+            session.scalar(
+                select(OrganizationMembership.id)
+                .where(OrganizationMembership.user_id == user_id)
+                .limit(1)
+            )
+            is not None
+        )
+        if is_operator and has_membership:
+            raise Conflict("Platform operator accounts cannot hold tenant memberships.")
+
+        existing = session.scalar(
+            select(ExternalIdentity).where(
+                ExternalIdentity.issuer == issuer, ExternalIdentity.subject == subject
+            )
+        )
+        if existing is not None:
+            raise Conflict("External identity is already bound.")
+
+        now = _db_now(session)
+        binding = ExternalIdentity(
+            user_id=user_id,
+            issuer=issuer,
+            subject=subject,
+            status=ACTIVE,
+            linked_at=now,
+        )
+        session.add(binding)
+        session.flush()
+        platform_event(
+            session,
+            None,
+            "external_identity.bound",
+            binding,
+            changes={"user_id": user_id, "issuer": issuer},
+        )
+    return binding
+
+
+def lookup_external_identity(
+    session: Session, *, issuer: str, subject: str
+) -> ExternalIdentity | None:
+    """Return an ``ACTIVE`` identity binding for an eligible user, or ``None``."""
+    issuer = text_value(issuer, "issuer", 255)
+    subject = text_value(subject, "subject", 255)
+    return session.scalar(
+        select(ExternalIdentity)
+        .join(UserAccount, UserAccount.id == ExternalIdentity.user_id)
+        .where(
+            ExternalIdentity.issuer == issuer,
+            ExternalIdentity.subject == subject,
+            ExternalIdentity.status == ACTIVE,
+            UserAccount.account_status == ACTIVE,
+            not_suspended(UserAccount.id),
+        )
+    )
+
+
+@authority_operation
+def revoke_external_identity(
+    session: Session, *, identity_id: int, reason: str
+) -> ExternalIdentity:
+    """Revoke an external identity binding."""
+    reason = text_value(reason, "reason", 240)
+    with service_transaction(session):
+        binding = session.get(ExternalIdentity, identity_id, with_for_update=True)
+        if binding is None:
+            raise NotFound("External identity not found.")
+        if binding.status == REVOKED:
+            raise Conflict("External identity is already revoked.")
+        now = _db_now(session)
+        binding.status = REVOKED
+        binding.revoked_at = now
+        binding.revocation_reason = reason
+        platform_event(
+            session,
+            None,
+            "external_identity.revoked",
+            binding,
+            changes={"user_id": binding.user_id, "reason": reason},
+        )
+    return binding
+
+
+# --- Verified Identity Resolution & Authentication Sessions ---
+
+
+def resolve_verified_identity(
+    session: Session, identity: VerifiedIdentity
+) -> tuple[UserAccount, ExternalIdentity]:
+    """Resolve a trusted ``VerifiedIdentity`` strictly by ``(issuer, subject)``.
+
+    Never resolves by email alone, never infers memberships or roles, and enforces
+    platform-vs-tenant account separation.
+    """
+    if not isinstance(identity, VerifiedIdentity):
+        raise AccessDenied("A verified identity from a trusted adapter is required.")
+
+    row = session.execute(
+        select(UserAccount, ExternalIdentity)
+        .join(ExternalIdentity, ExternalIdentity.user_id == UserAccount.id)
+        .where(
+            ExternalIdentity.issuer == identity.issuer,
+            ExternalIdentity.subject == identity.subject,
+            ExternalIdentity.status == ACTIVE,
+            UserAccount.account_status == ACTIVE,
+            not_suspended(UserAccount.id),
+        )
+    ).one_or_none()
+    if row is None:
+        raise AccessDenied("External identity is unbound, revoked, or unavailable.")
+
+    user, binding = row
+    is_operator = _is_platform_operator(session, user.id)
+    has_membership = (
+        session.scalar(
+            select(OrganizationMembership.id)
+            .where(OrganizationMembership.user_id == user.id)
+            .limit(1)
+        )
+        is not None
+    )
+    if is_operator and has_membership:
+        raise AccessDenied("Platform operator accounts cannot hold tenant memberships.")
+    return user, binding
+
+
+@authority_operation
+def issue_session_for_verified_identity(
+    session: Session,
+    identity: VerifiedIdentity,
+    *,
+    policy: SessionPolicy | None = None,
+) -> tuple[AuthSession, str]:
+    """Issue a server-side session after trusted provider identity verification."""
+    policy = policy or SessionPolicy()
+    plaintext, digest = generate_token()
+    with service_transaction(session):
+        user, binding = resolve_verified_identity(session, identity)
+        now = _db_now(session)
+        mfa_at = identity.auth_time if identity.has_mfa else None
+        mfa_method = next(iter(sorted(identity.amr)), None) if identity.has_mfa else None
+        auth_session = AuthSession(
+            user_id=user.id,
+            external_identity_id=binding.id,
+            token_hash=digest,
+            status=ACTIVE,
+            issued_at=now,
+            last_activity_at=now,
+            expires_at=now + policy.absolute_timeout,
+            mfa_verified_at=mfa_at,
+            mfa_method=mfa_method,
+        )
+        session.add(auth_session)
+        session.flush()
+        platform_event(
+            session,
+            None,
+            "auth_session.issued",
+            auth_session,
+            changes={"user_id": user.id, "external_identity_id": binding.id},
+        )
+    return auth_session, plaintext
+
+
+@authority_operation
+def issue_session_for_password_identity(
+    session: Session,
+    identity: VerifiedPasswordIdentity,
+    *,
+    policy: SessionPolicy | None = None,
+) -> tuple[AuthSession, str]:
+    """Issue a server-side session after trusted native username/password verification."""
+    if not isinstance(identity, VerifiedPasswordIdentity):
+        raise AccessDenied("A verified password identity from a trusted verifier is required.")
+    policy = policy or SessionPolicy()
+    plaintext, digest = generate_token()
+    with service_transaction(session):
+        user = _require_eligible_user(session, identity.user_id)
+        is_operator = _is_platform_operator(session, user.id)
+        has_membership = (
+            session.scalar(
+                select(OrganizationMembership.id)
+                .where(OrganizationMembership.user_id == user.id)
+                .limit(1)
+            )
+            is not None
+        )
+        if is_operator and has_membership:
+            raise AccessDenied("Platform operator accounts cannot hold tenant memberships.")
+        now = _db_now(session)
+        auth_session = AuthSession(
+            user_id=user.id,
+            external_identity_id=None,
+            token_hash=digest,
+            status=ACTIVE,
+            issued_at=now,
+            last_activity_at=now,
+            expires_at=now + policy.absolute_timeout,
+            mfa_verified_at=None,
+            mfa_method=None,
+        )
+        session.add(auth_session)
+        session.flush()
+        platform_event(
+            session,
+            None,
+            "auth_session.issued",
+            auth_session,
+            changes={"user_id": user.id, "auth_method": "password"},
+        )
+    return auth_session, plaintext
+
+
+@authority_operation
+def lookup_valid_session(
+    session: Session,
+    token: str,
+    *,
+    policy: SessionPolicy | None = None,
+    touch: bool = True,
+) -> AuthSession | None:
+    """Validate a presented session token against DB state, expiry, and suspension."""
+    if not isinstance(token, str) or not token:
+        return None
+    policy = policy or SessionPolicy()
+    digest = hash_token(token)
+    with service_transaction(session):
+        now = _db_now(session)
+        found = session.scalar(
+            select(AuthSession)
+            .join(UserAccount, UserAccount.id == AuthSession.user_id)
+            .outerjoin(
+                ExternalIdentity,
+                ExternalIdentity.id == AuthSession.external_identity_id,
+            )
+            .where(
+                AuthSession.token_hash == digest,
+                AuthSession.status == ACTIVE,
+                AuthSession.expires_at > now,
+                UserAccount.account_status == ACTIVE,
+                not_suspended(UserAccount.id),
+                or_(
+                    AuthSession.external_identity_id.is_(None),
+                    ExternalIdentity.status == ACTIVE,
+                ),
+            )
+        )
+        if found is None:
+            return None
+        if policy.idle_timeout is not None and found.last_activity_at + policy.idle_timeout <= now:
+            return None
+        if touch and (now - found.last_activity_at) >= policy.touch_interval:
+            session.execute(
+                update(AuthSession)
+                .where(
+                    AuthSession.id == found.id,
+                    AuthSession.status == ACTIVE,
+                    AuthSession.last_activity_at < now,
+                )
+                .values(last_activity_at=now)
+            )
+            found.last_activity_at = now
+    return found
+
+
+@authority_operation
+def revoke_session(
+    session: Session,
+    *,
+    session_id: int | None = None,
+    token: str | None = None,
+    reason: str = "LOGOUT",
+) -> AuthSession:
+    """Revoke a single authentication session."""
+    if (session_id is None) == (token is None):
+        raise InvalidInput("Provide exactly one of session_id or token.")
+    reason = text_value(reason, "reason", 240)
+    with service_transaction(session):
+        query = select(AuthSession).with_for_update()
+        if session_id is not None:
+            query = query.where(AuthSession.id == session_id)
+        else:
+            query = query.where(AuthSession.token_hash == hash_token(token or ""))
+        found = session.scalar(query)
+        if found is None:
+            raise NotFound("Session not found.")
+        if found.status == REVOKED:
+            raise Conflict("Session is already revoked.")
+        now = _db_now(session)
+        found.status = REVOKED
+        found.revoked_at = now
+        found.revocation_reason = reason
+        platform_event(
+            session,
+            None,
+            "auth_session.revoked",
+            found,
+            changes={"user_id": found.user_id, "reason": reason},
+        )
+    return found
+
+
+@authority_operation
+def revoke_all_user_sessions(
+    session: Session, *, user_id: int, reason: str = "REVOKED_ALL"
+) -> int:
+    """Revoke every active session belonging to ``user_id``."""
+    reason = text_value(reason, "reason", 240)
+    with service_transaction(session):
+        now = _db_now(session)
+        active = list(
+            session.scalars(
+                select(AuthSession)
+                .where(AuthSession.user_id == user_id, AuthSession.status == ACTIVE)
+                .with_for_update()
+            )
+        )
+        for item in active:
+            item.status = REVOKED
+            item.revoked_at = now
+            item.revocation_reason = reason
+        if active:
+            platform_event(
+                session,
+                None,
+                "auth_session.revoked_all",
+                active[0],
+                changes={"user_id": user_id, "count": len(active), "reason": reason},
+            )
+    return len(active)
+
+
+# --- User Invitations ---
+
+
+@authority_operation
+@guarded("invitation.create", errors=(ServiceError,))
+def create_invitation(
+    session: Session,
+    context: AuthContext,
+    *,
+    invited_email: str,
+    role_id: int,
+    scope_type: ScopeType,
+    school_id: int | None = None,
+    expires_at: datetime,
+) -> tuple[UserInvitation, str]:
+    """Create a single-use, tenant-scoped invitation without sending email."""
+    if type(context) is not AuthContext:
+        raise AccessDenied("Only a tenant user can create invitations.")
+    if not isinstance(scope_type, ScopeType):
+        raise InvalidInput("scope_type must be TENANT or SCHOOL.")
+    if (scope_type is ScopeType.SCHOOL) != (school_id is not None):
+        raise InvalidInput("SCHOOL scope requires school_id; TENANT scope takes none.")
+
+    normalized_email = email_value(invited_email).lower()
+    expires_utc = instant_value(expires_at, "expires_at")
+    plaintext, digest = generate_token()
+
+    with service_transaction(session):
+        org = lock_organization(session, context.organization_id, exclusive=True)
+        access = resolve(session, context)
+        if org is None or org.status != ACTIVE:
+            raise AccessDenied("Organization is unavailable.")
+        access.require("membership.manage")
+        access.require("role.assign", school_id if scope_type is ScopeType.SCHOOL else None)
+
+        now = _db_now(session)
+        if expires_utc <= now:
+            raise InvalidInput("expires_at must be in the future.")
+
+        # Platform operator identities must never be invited into tenant memberships.
+        if session.scalar(
+            select(PlatformOperator.id)
+            .join(UserAccount, UserAccount.id == PlatformOperator.user_id)
+            .where(func.lower(UserAccount.login_email) == normalized_email)
+            .limit(1)
+        ):
+            raise Conflict("Platform operator accounts cannot be invited to an organization.")
+
+        role = session.scalar(
+            select(Role).where(
+                Role.organization_id == context.organization_id,
+                Role.id == role_id,
+                Role.status == ACTIVE,
+            )
+        )
+        if role is None:
+            raise NotFound("Role not found.")
+        if role.is_system_role and scope_type is not ScopeType.TENANT:
+            raise AccessDenied("System administrator role requires TENANT scope.")
+
+        role_perms = set(
+            session.scalars(
+                select(Permission.code)
+                .join(RolePermission, RolePermission.permission_id == Permission.id)
+                .where(
+                    RolePermission.organization_id == context.organization_id,
+                    RolePermission.role_id == role_id,
+                    RolePermission.grant_status == ACTIVE,
+                )
+            )
+        )
+        for code in role_perms:
+            access.require(code, school_id if scope_type is ScopeType.SCHOOL else None)
+
+        if school_id is not None:
+            school = session.scalar(
+                select(School).where(
+                    School.organization_id == context.organization_id,
+                    School.id == school_id,
+                    School.status == ACTIVE,
+                )
+            )
+            if school is None:
+                raise NotFound("School not found.")
+
+        inviter_membership = session.scalar(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == context.organization_id,
+                OrganizationMembership.user_id == context.actor_user_id,
+                OrganizationMembership.membership_status == ACTIVE,
+            )
+        )
+        if inviter_membership is None:
+            raise AccessDenied("Inviter has no active membership.")
+
+        invitation = UserInvitation(
+            organization_id=context.organization_id,
+            invited_email=normalized_email,
+            role_id=role_id,
+            scope_type=scope_type.value,
+            school_id=school_id,
+            invited_by_membership_id=inviter_membership.id,
+            token_hash=digest,
+            expires_at=expires_utc,
+            status=PENDING,
+        )
+        session.add(invitation)
+        session.flush()
+        tenant_event(
+            session,
+            context,
+            "invitation.created",
+            invitation,
+            changes={"role_id": role_id, "scope_type": scope_type.value, "school_id": school_id},
+        )
+        security_change(
+            session,
+            context,
+            context.organization_id,
+            "INVITATION",
+            "invitation.created",
+            reason="INVITED",
+            school_id=school_id,
+        )
+    return invitation, plaintext
+
+
+@authority_operation
+@guarded("invitation.revoke", errors=(ServiceError,))
+def revoke_invitation(
+    session: Session, context: AuthContext, *, invitation_id: int
+) -> UserInvitation:
+    """Revoke a pending organization invitation."""
+    if type(context) is not AuthContext:
+        raise AccessDenied("Only a tenant user can revoke invitations.")
+    with service_transaction(session):
+        lock_organization(session, context.organization_id, exclusive=True)
+        access = resolve(session, context)
+        access.require("membership.manage")
+
+        invitation = session.scalar(
+            select(UserInvitation)
+            .where(
+                UserInvitation.organization_id == context.organization_id,
+                UserInvitation.id == invitation_id,
+            )
+            .with_for_update()
+        )
+        if invitation is None:
+            raise NotFound("Invitation not found.")
+        if invitation.status != PENDING:
+            raise Conflict("Only pending invitations can be revoked.")
+        now = _db_now(session)
+        invitation.status = REVOKED
+        invitation.revoked_at = now
+        invitation.revoked_by_user_id = context.actor_user_id
+        tenant_event(
+            session,
+            context,
+            "invitation.revoked",
+            invitation,
+            changes={"status": REVOKED},
+        )
+        security_change(
+            session,
+            context,
+            context.organization_id,
+            "INVITATION",
+            "invitation.revoked",
+            reason="REVOKED",
+            school_id=invitation.school_id,
+        )
+    return invitation
+
+
+@authority_operation
+def accept_invitation(
+    session: Session, *, token: str, accepting_user_id: int
+) -> tuple[UserInvitation, OrganizationMembership, RoleAssignment]:
+    """Accept a single-use invitation for a verified, eligible ``user_account``."""
+    digest = hash_token(token)
+    with service_transaction(session):
+        org_id = session.scalar(
+            select(UserInvitation.organization_id).where(UserInvitation.token_hash == digest)
+        )
+        if org_id is None:
+            raise AccessDenied("Invitation is invalid or unavailable.")
+
+        org = lock_organization(session, org_id, exclusive=True)
+        if org is None or org.status != ACTIVE:
+            raise Conflict("Organization is not active.")
+        invitation = session.scalar(
+            select(UserInvitation)
+            .where(UserInvitation.token_hash == digest)
+            .with_for_update()
+        )
+        if invitation is None:
+            raise AccessDenied("Invitation is invalid or unavailable.")
+        now = _db_now(session)
+        if invitation.status != PENDING or invitation.expires_at <= now:
+            raise AccessDenied("Invitation is invalid or unavailable.")
+
+        user = _require_eligible_user(session, accepting_user_id)
+        if user.email_verified_at is None or user.login_email is None:
+            raise AccessDenied("A verified email address is required to accept an invitation.")
+        if user.login_email.lower() != invitation.invited_email.lower():
+            raise AccessDenied("Invitation is invalid or unavailable.")
+        if _is_platform_operator(session, accepting_user_id):
+            raise AccessDenied("Platform operator accounts cannot join tenant organizations.")
+
+        role = session.scalar(
+            select(Role).where(
+                Role.organization_id == invitation.organization_id,
+                Role.id == invitation.role_id,
+                Role.status == ACTIVE,
+            )
+        )
+        if role is None:
+            raise Conflict("Invited role is no longer active.")
+        if invitation.school_id is not None:
+            school = session.scalar(
+                select(School).where(
+                    School.organization_id == invitation.organization_id,
+                    School.id == invitation.school_id,
+                    School.status == ACTIVE,
+                )
+            )
+            if school is None:
+                raise Conflict("Invited school is no longer active.")
+
+        membership = session.scalar(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == invitation.organization_id,
+                OrganizationMembership.user_id == accepting_user_id,
+                OrganizationMembership.membership_status != REVOKED,
+            )
+        )
+        if membership is not None:
+            if membership.membership_status != ACTIVE:
+                raise Conflict("Membership is suspended and cannot accept invitations.")
+        else:
+            membership = OrganizationMembership(
+                organization_id=invitation.organization_id,
+                user_id=accepting_user_id,
+                membership_status=ACTIVE,
+                joined_at=now,
+                created_by_user_id=accepting_user_id,
+            )
+            session.add(membership)
+            session.flush()
+
+        assignment = RoleAssignment(
+            organization_id=invitation.organization_id,
+            membership_id=membership.id,
+            role_id=invitation.role_id,
+            scope_type=invitation.scope_type,
+            school_id=invitation.school_id,
+            starts_at=now,
+            status=ACTIVE,
+            created_by_user_id=accepting_user_id,
+        )
+        session.add(assignment)
+        session.flush()
+
+        invitation.status = ACCEPTED
+        invitation.accepted_at = now
+        invitation.accepted_by_user_id = accepting_user_id
+
+        actor_ctx = AuthContext(
+            actor_user_id=accepting_user_id,
+            organization_id=invitation.organization_id,
+            scope=ScopeType(invitation.scope_type),
+            school_ids=frozenset({invitation.school_id}) if invitation.school_id else frozenset(),
+        )
+        tenant_event(
+            session,
+            actor_ctx,
+            "invitation.accepted",
+            invitation,
+            changes={"membership_id": membership.id, "role_assignment_id": assignment.id},
+        )
+        security_change(
+            session,
+            actor_ctx,
+            invitation.organization_id,
+            "INVITATION",
+            "invitation.accepted",
+            reason="ACCEPTED",
+            school_id=invitation.school_id,
+        )
+    return invitation, membership, assignment
+
+
+# --- Authorization Context Selection (Session -> M1A Context) ---
+
+
+def _require_valid_session_obj(session: Session, auth_session: AuthSession) -> None:
+    if not isinstance(auth_session, AuthSession):
+        raise AccessDenied("A validated AuthSession is required.")
+    now = _db_now(session)
+    if auth_session.status != ACTIVE or auth_session.expires_at <= now:
+        raise AccessDenied("Authentication session is inactive or expired.")
+    _require_eligible_user(session, auth_session.user_id)
+
+
+def select_tenant_context(
+    session: Session,
+    auth_session: AuthSession,
+    *,
+    organization_id: int,
+    scope: ScopeType = ScopeType.TENANT,
+    school_ids: frozenset[int] = frozenset(),
+    correlation_id: str | None = None,
+) -> AuthContext:
+    """Build an ``AuthContext`` only if the authenticated user holds an active membership."""
+    _require_valid_session_obj(session, auth_session)
+    if _is_platform_operator(session, auth_session.user_id):
+        raise AccessDenied("Platform operators must use an explicit support grant.")
+
+    has_membership = session.scalar(
+        select(OrganizationMembership.id)
+        .join(Organization, Organization.id == OrganizationMembership.organization_id)
+        .where(
+            OrganizationMembership.organization_id == organization_id,
+            OrganizationMembership.user_id == auth_session.user_id,
+            OrganizationMembership.membership_status == ACTIVE,
+            Organization.status == ACTIVE,
+        )
+        .limit(1)
+    )
+    if has_membership is None:
+        raise AccessDenied("User is not an active member of this organization.")
+
+    kwargs: dict = {
+        "actor_user_id": auth_session.user_id,
+        "organization_id": organization_id,
+        "scope": scope,
+        "school_ids": school_ids,
+    }
+    if correlation_id is not None:
+        kwargs["correlation_id"] = correlation_id
+    ctx = AuthContext(**kwargs)
+    # Verify the user holds at least one active permission in the requested scope.
+    access = resolve(session, ctx)
+    if not access.tenant and not access.schools:
+        raise AccessDenied("No active permissions held in the requested scope.")
+    return ctx
+
+
+def select_platform_context(
+    session: Session,
+    auth_session: AuthSession,
+    *,
+    correlation_id: str | None = None,
+) -> PlatformContext:
+    """Build a ``PlatformContext`` only for an active ``PlatformOperator``."""
+    _require_valid_session_obj(session, auth_session)
+    has_role = session.scalar(
+        select(PlatformRoleAssignment.id)
+        .join(PlatformOperator, PlatformOperator.id == PlatformRoleAssignment.operator_id)
+        .where(
+            PlatformOperator.user_id == auth_session.user_id,
+            PlatformOperator.status == ACTIVE,
+            PlatformRoleAssignment.status == ACTIVE,
+        )
+        .limit(1)
+    )
+    if has_role is None:
+        raise AccessDenied("Active platform operator role is required.")
+    kwargs: dict = {"actor_user_id": auth_session.user_id}
+    if correlation_id is not None:
+        kwargs["correlation_id"] = correlation_id
+    return PlatformContext(**kwargs)
+
+
+def select_support_context(
+    session: Session,
+    auth_session: AuthSession,
+    *,
+    organization_id: int,
+    grant_id: int,
+    correlation_id: str | None = None,
+) -> SupportContext:
+    """Build a ``SupportContext`` only for an active, customer-authorized support grant."""
+    _require_valid_session_obj(session, auth_session)
+    now = _db_now(session)
+    valid_grant = session.scalar(
+        select(SupportAccessGrant.id)
+        .join(Organization, Organization.id == SupportAccessGrant.organization_id)
+        .join(PlatformOperator, PlatformOperator.id == SupportAccessGrant.operator_id)
+        .where(
+            SupportAccessGrant.id == grant_id,
+            SupportAccessGrant.organization_id == organization_id,
+            SupportAccessGrant.status == ACTIVE,
+            SupportAccessGrant.starts_at <= now,
+            SupportAccessGrant.expires_at > now,
+            Organization.status == ACTIVE,
+            PlatformOperator.user_id == auth_session.user_id,
+            PlatformOperator.status == ACTIVE,
+        )
+        .limit(1)
+    )
+    if valid_grant is None:
+        raise AccessDenied("Support access grant is invalid, expired, or unauthorized.")
+    kwargs: dict = {
+        "actor_user_id": auth_session.user_id,
+        "organization_id": organization_id,
+        "grant_id": grant_id,
+    }
+    if correlation_id is not None:
+        kwargs["correlation_id"] = correlation_id
+    return SupportContext(**kwargs)
