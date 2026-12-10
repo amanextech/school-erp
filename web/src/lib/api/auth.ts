@@ -53,7 +53,10 @@ export interface Me {
   };
   session: SessionInfo;
   is_platform_operator: boolean;
+  /** Effective platform roles; empty while platform_activation_pending is true. */
   platform_roles: string[];
+  /** A platform operator who has not verified the login email yet holds no authority. */
+  platform_activation_pending?: boolean;
   memberships: Membership[];
 }
 
@@ -126,8 +129,16 @@ export const getSession = () => request<SessionInfo>("GET", "/auth/session");
 export const logout = () => request<{ status: string }>("POST", "/auth/logout");
 
 // --- Sign in (public) --------------------------------------------------------
-export const loginWithPassword = (username: string, password: string) =>
-  publicPost<SessionInfo>("/auth/login/username", { username, password });
+/** How a password sign-in identifier is read; stated explicitly, never guessed by the server. */
+export type PasswordIdentifierType = "username" | "email" | "mobile";
+
+/** Password sign-in with a username, verified email or verified mobile (AUTH-CLOSURE-001). */
+export const loginWithPassword = (
+  identifier_type: PasswordIdentifierType,
+  identifier: string,
+  password: string,
+) =>
+  publicPost<SessionInfo>("/auth/login/password", { identifier_type, identifier, password });
 
 export const requestLoginOtp = (channel: "EMAIL" | "SMS", target: string) =>
   channel === "EMAIL"
@@ -267,6 +278,14 @@ export const acceptMyInvitation = (id: number): Promise<ApiResult<AcceptedInvita
 
 export const acceptInvitation = (token: string): Promise<ApiResult<AcceptedInvitation>> =>
   request<AcceptedInvitation>("POST", "/invitations/accept", { body: { token } });
+
+/** Where to go after signing in when no destination was requested. */
+export function homeFor(me: Pick<Me, "is_platform_operator" | "platform_activation_pending">): string {
+  if (me.is_platform_operator) {
+    return me.platform_activation_pending ? "/account/contacts" : "/trusts/platform";
+  }
+  return "/trusts";
+}
 
 /** Only same-site paths: a link can never send a signed-in person to another site. */
 export function safeNext(value: string | null | undefined, fallback = "/trusts"): string {

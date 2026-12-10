@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { ForgotPassword } from "@/components/auth/recovery";
 
-export const metadata: Metadata = { title: "Forgot password · School ERP" };
+export const metadata: Metadata = { title: "Forgot password" };
 
 // Rendered per visitor; nothing here is shared between people.
 export const instant = false;

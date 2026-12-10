@@ -51,6 +51,18 @@
   --shadow-lifted: var(--ds-shadow-lifted);
 }
 
+/*
+ * VEENAKSHARA brand colours (docs/BRAND-GUIDELINES.md). Fixed in every theme: bg-brand-navy,
+ * text-brand-purple, border-brand-gold ... Use them selectively; they never replace the
+ * semantic success, warning, danger or information colours above. Gold is for accents on
+ * dark or navy backgrounds, never for text on a light background.
+ */
+@theme {
+  --color-brand-navy: #082a59;
+  --color-brand-purple: #560773;
+  --color-brand-gold: #ffb000;
+}
+
 @theme {
   --radius-control: 0.625rem;
   --radius-card: 0.875rem;
@@ -77,11 +89,12 @@
   --ds-focus: #0b4a6f;
   --ds-focus-surface: #0b4a6f;
 
-  --ds-nav: #0b4a6f;
+  /* The application bar carries the product identity: Brand Navy with a Brand Gold marker. */
+  --ds-nav: #082a59;
   --ds-nav-text: #ffffff;
   --ds-nav-muted: #cfe3f1;
-  --ds-nav-hover: #083a58;
-  --ds-nav-indicator: #ff6b5a;
+  --ds-nav-hover: #061f43;
+  --ds-nav-indicator: #ffb000;
 
   --ds-action: #0b4a6f;
   --ds-action-hover: #083a58;

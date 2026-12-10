@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { ActionError, FailureState, useAction } from "@/components/api-states";
 import { SignInPanel } from "@/components/sign-in";
-import { Button, DetailList, LoadingState, Notice, Panel } from "@/design-system";
+import { BrandLogo, Button, DetailList, LoadingState, Notice, Panel } from "@/design-system";
 import { acceptInvitation, checkInvitation, type InvitationDetails } from "@/lib/api/auth";
 import type { ApiFailure } from "@/lib/api/client";
 import { formatDateTime } from "@/lib/format";
@@ -98,7 +98,12 @@ export function AcceptInvitation() {
   }
 
   const wrap = (content: React.ReactNode) => (
-    <div className="mx-auto max-w-xl space-y-4">{content}</div>
+    <div className="mx-auto max-w-xl space-y-4">
+      <div className="-mb-3 -mt-3 flex justify-center">
+        <BrandLogo priority className="w-36 sm:w-44" />
+      </div>
+      {content}
+    </div>
   );
 
   if (check.state === "checking") return wrap(<LoadingState label="Checking your invitation" />);

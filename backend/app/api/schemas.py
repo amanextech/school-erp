@@ -320,6 +320,22 @@ class UsernameLoginIn(BaseModel):
     next: str | None = None
 
 
+class PasswordLoginIn(BaseModel):
+    """Unified password sign-in (AUTH-CLOSURE-001).
+
+    ``identifier_type`` is required and decides how ``identifier`` is read; the server
+    never guesses, so an all-digit value is a username or a mobile number only as stated.
+    ``email`` and ``mobile`` match only a *verified* contact.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    identifier_type: Literal["username", "email", "mobile"]
+    identifier: str = Field(min_length=1, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+    next: str | None = None
+
+
 class AuthSessionOut(BaseModel):
     id: int
     status: str
@@ -363,7 +379,11 @@ class AuthMeOut(BaseModel):
     user: AuthUserOut
     session: AuthSessionOut
     is_platform_operator: bool
+    # Effective platform roles: empty while ``platform_activation_pending`` is true.
     platform_roles: list[str]
+    # OWNER-ACTIVATION-001: the operator can sign in but has not verified the login email,
+    # so no platform authority applies yet.
+    platform_activation_pending: bool = False
     memberships: list[AuthMeMembershipOut]
 
 

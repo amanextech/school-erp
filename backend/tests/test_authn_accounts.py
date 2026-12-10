@@ -907,6 +907,18 @@ def test_username_login_tenant_isolation_and_platform_operator_scope(sessions: S
     assert _login_with_csrf(op_client, username="plat.admin", password=strong_pw).status_code == 200
     op_me = op_client.get("/api/v1/auth/me").json()
     assert op_me["is_platform_operator"] is True
+    # OWNER-ACTIVATION-001: a password-credentialed operator holds no platform authority
+    # until an email address is verified.
+    assert op_me["platform_activation_pending"] is True
+    assert op_me["platform_roles"] == []
+    sup.sql(
+        sessions,
+        "UPDATE user_account SET login_email = 'plat.admin@synthetic.example', "
+        "email_verified_at = UTC_TIMESTAMP(6) WHERE id = :uid",
+        uid=op_user.id,
+    )
+    op_me = op_client.get("/api/v1/auth/me").json()
+    assert op_me["platform_activation_pending"] is False
     assert op_me["platform_roles"] == ["PLATFORM_OWNER"]
     assert op_me["memberships"] == []
 

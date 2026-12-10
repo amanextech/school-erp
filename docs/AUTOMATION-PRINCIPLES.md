@@ -46,6 +46,12 @@ Mandatory regulatory or security constraints remain enforceable independently of
 
 The Business Rules / Policy Engine determines eligibility, scope, amounts and approval requirements from validated, typed settings. The separate Automation Engine executes the approved actions on events or schedules. Authorized users may preview, pause and publish supported policies. Use dated versions and compensating corrections where appropriate. User-supplied executable code is outside supported configuration.
 
+## Module-aware shared services — 10 December 2026
+
+The [approved product catalogue](PRODUCT-SCOPE.md#master-product-module-catalogue--approved-10-december-2026) identifies reusable Workflow & Approval Engine (CAP-10), Automation & Scheduling Engine (CAP-11) and Audit & Activity History (CAP-12), together with communication, data/document and integration capabilities. Reuse these across business modules rather than duplicating engines. Essential Release 1 behavior remains in scope; future catalogue modules are not authorized for implementation now.
+
+When optional business-module entitlements are implemented through Platform Administration, workers, scheduled jobs, approvals, reports and exports must enforce applicable entitlement scope independently of user/service permissions and tenant/school checks. Queued work must not bypass current entitlement checks. Policies for completing existing financial or legal obligations after expiry remain open; preserve records and existing mandatory safeguards. Final package composition, pricing and lifecycle policies are not established by this charter.
+
 ## Shared Approval Engine
 
 One common approval capability shall serve Admissions, Student Management, Student Fees and future modules.

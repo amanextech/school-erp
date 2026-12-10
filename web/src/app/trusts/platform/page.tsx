@@ -5,7 +5,7 @@ import { PlatformAdmin } from "@/components/trusts/platform";
 import { RequirePlatformOwner } from "@/components/trusts/require";
 import { LoadingState } from "@/design-system";
 
-export const metadata: Metadata = { title: "Platform administration · School ERP" };
+export const metadata: Metadata = { title: "Platform administration" };
 
 // The session gate renders this page only for a signed-in user.
 export const instant = false;

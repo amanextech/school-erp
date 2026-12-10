@@ -89,6 +89,9 @@ export function createData() {
   return {
     // Who the synthetic session belongs to: superadmin, viewer, owner or signed_out.
     persona: "superadmin",
+    // The persona a successful sign-in becomes (owner_pending: an operator who has not
+    // verified the login email yet).
+    loginPersona: "superadmin",
     sessionId: 7001,
     csrf: "csrf-synthetic-1",
     loginConfigured: false,
@@ -177,8 +180,10 @@ export function meFor(data) {
     superadmin: [501, "trustee@example.test", 1, ALL_PERMISSIONS],
     viewer: [502, "clerk@example.test", 2, VIEW_ONLY],
     owner: [900, "owner@platform.example.test", null, []],
+    owner_pending: [901, "owner@platform.example.test", null, []],
   }[data.persona];
-  const operator = data.persona === "owner";
+  const pending = data.persona === "owner_pending";
+  const operator = data.persona === "owner" || pending;
   return {
     user: {
       id: userId,
@@ -193,7 +198,8 @@ export function meFor(data) {
     },
     session: session(data),
     is_platform_operator: operator,
-    platform_roles: operator ? ["PLATFORM_OWNER"] : [],
+    platform_roles: operator && !pending ? ["PLATFORM_OWNER"] : [],
+    platform_activation_pending: pending,
     memberships: operator
       ? []
       : data.organizations.map((trust) => ({
@@ -229,10 +235,22 @@ function authRoute(data, route, body, orgId) {
       return ok({ csrf_token: data.loginCsrf, header_name: "X-CSRF-Token", expires_at: LATER });
     case "POST /auth/login/username":
       if (body.username === data.goodUsername && body.password === data.goodPassword) {
-        data.persona = "superadmin";
+        data.persona = data.loginPersona;
         return ok(session(data));
       }
       return refuse(401, "INVALID_CREDENTIALS", "Invalid credentials.");
+    case "POST /auth/login/password":
+      if (!["username", "email", "mobile"].includes(body.identifier_type)) {
+        return refuse(422, "VALIDATION_ERROR", "Request validation failed.");
+      }
+      if (
+        body.password === data.goodPassword &&
+        (body.identifier_type !== "username" || body.identifier === data.goodUsername)
+      ) {
+        data.persona = data.loginPersona;
+        return ok(session(data));
+      }
+      return refuse(401, "INVALID_CREDENTIALS", "Invalid sign-in details or password.");
     case "POST /auth/login/email/otp":
     case "POST /auth/login/mobile/otp":
       return ok(
@@ -250,7 +268,7 @@ function authRoute(data, route, body, orgId) {
     case "POST /auth/login/mobile/verify":
       // As the real backend answers: a wrong sign-in code is the generic credentials error.
       if (body.otp_code !== data.goodOtp) return refuse(401, "INVALID_CREDENTIALS", "Invalid email address or verification code.");
-      data.persona = "superadmin";
+      data.persona = data.loginPersona;
       return ok(session(data));
     case "POST /auth/username-availability":
       return ok({ username: body.username, available: body.username !== "taken", reason: body.username === "taken" ? "Already in use." : null });
@@ -406,7 +424,7 @@ export function handle(data, method, url, body, headers) {
   const ids = [...path.matchAll(/\/(\d+)(?=\/|$)/g)].map((match) => Number(match[1]));
   const [orgId, id] = ids;
   // As on the server: a signed-in browser's changes need the current CSRF token.
-  const PUBLIC_POST = /^POST \/(auth\/(login\/(username|email|mobile)|register|password\/(forgot|reset))|auth\/login)/;
+  const PUBLIC_POST = /^POST \/(auth\/(login\/(username|password|email|mobile)|register|password\/(forgot|reset))|auth\/login)/;
   if (method !== "GET" && headers && PUBLIC_POST.test(route) && route !== "POST /auth/username-availability") {
     const sent = headers["X-CSRF-Token"] ?? headers["x-csrf-token"];
     if (sent !== data.loginCsrf) return refuse(403, "CSRF_INVALID", "Invalid or missing CSRF token.");

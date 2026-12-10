@@ -203,9 +203,20 @@ def clean_organizations(migrator_engine: Engine) -> Iterator[None]:
 
 @pytest.fixture
 def platform_owner(migrator_engine: Engine, clean_organizations: None) -> int:
-    """The bootstrapped Platform Owner's user id."""
+    """The bootstrapped Platform Owner's user id, with the login email verified.
+
+    Platform authority requires a verified email (``operator_identity_pending``). In the
+    product the owner verifies it in the app; here the migrator records that state.
+    Tests of the pending state clear ``email_verified_at`` themselves.
+    """
     with Session(migrator_engine, expire_on_commit=False) as session:
-        return platform_admin.bootstrap(session, login_email="owner@platform.test").user_id
+        user_id = platform_admin.bootstrap(session, login_email="owner@platform.test").user_id
+    with migrator_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE user_account SET email_verified_at = UTC_TIMESTAMP(6) WHERE id = :i"),
+            {"i": user_id},
+        )
+    return user_id
 
 
 @pytest.fixture

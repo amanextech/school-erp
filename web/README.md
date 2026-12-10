@@ -1,3 +1,9 @@
+# VEENAKSHARA — web application
+
+The Next.js frontend of VEENAKSHARA, School Management ERP. Brand rules and assets: [docs/BRAND-GUIDELINES.md](../docs/BRAND-GUIDELINES.md) (artwork in `public/brand/`, components in `src/design-system/brand.tsx`). Governance: [AGENTS.md](AGENTS.md).
+
+---
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started

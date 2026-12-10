@@ -149,6 +149,7 @@ def test_application_exposes_only_authenticated_read_routes() -> None:
         ("/api/v1/auth/login", frozenset({"GET"})),
         ("/api/v1/auth/login/csrf", frozenset({"GET"})),
         ("/api/v1/auth/login/username", frozenset({"POST"})),
+        ("/api/v1/auth/login/password", frozenset({"POST"})),
         ("/api/v1/auth/login/email/otp", frozenset({"POST"})),
         ("/api/v1/auth/login/email/verify", frozenset({"POST"})),
         ("/api/v1/auth/login/mobile/otp", frozenset({"POST"})),

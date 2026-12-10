@@ -10,6 +10,7 @@ import sys
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
+from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
 from app.authn import service as authn_service
@@ -54,8 +55,20 @@ def main() -> int:
         with sessions() as session:
             return function(session, *args, **kwargs)
 
-    owner = run(privileged, admin.bootstrap, login_email="owner@drill.test")
-    operator = run(privileged, admin.add_operator, login_email="s@drill.test", role_code=SUPPORT)
+    def verified(operator):
+        """Platform authority needs a verified login email (``operator_identity_pending``);
+        the drill records that state directly, as the test fixtures do."""
+        with privileged() as session, session.begin():
+            session.execute(
+                text("UPDATE user_account SET email_verified_at = UTC_TIMESTAMP(6) WHERE id = :i"),
+                {"i": operator.user_id},
+            )
+        return operator
+
+    owner = verified(run(privileged, admin.bootstrap, login_email="owner@drill.test"))
+    operator = verified(
+        run(privileged, admin.add_operator, login_email="s@drill.test", role_code=SUPPORT)
+    )
     platform = PlatformContext(actor_user_id=owner.user_id)
     organization = run(
         application,
@@ -130,7 +143,9 @@ def main() -> int:
         expires_at=datetime.now(UTC) + timedelta(hours=1),
         correlation_id=str(uuid.uuid4()),
     )
-    guard = run(privileged, admin.add_operator, login_email="g@drill.test", role_code=SECURITY)
+    guard = verified(
+        run(privileged, admin.add_operator, login_email="g@drill.test", role_code=SECURITY)
+    )
     suspension = run(
         application,
         emergency.suspend,
@@ -140,7 +155,9 @@ def main() -> int:
         incident_reference="DRILL-0001",
         reason="Synthetic drill",
     )
-    second = run(privileged, admin.add_operator, login_email="r@drill.test", role_code=SECURITY)
+    second = verified(
+        run(privileged, admin.add_operator, login_email="r@drill.test", role_code=SECURITY)
+    )
     run(
         application,
         emergency.review,

@@ -5,15 +5,22 @@
     python -m app.platform.cli set-operator-status --user-id 7 --status INACTIVE
     python -m app.platform.cli grant-role --user-id 7 --role PLATFORM_SECURITY
     python -m app.platform.cli revoke-role --user-id 7 --role PLATFORM_SECURITY
+    python -m app.platform.cli activate-owner --user-id 1 --username platform.owner
 
 Needs the migration identity in the environment, so only someone who administers
-the database can run it. It creates no password or token: operators cannot sign in
-until Milestone 1B.
+the database can run it.
+
+``activate-owner`` (OWNER-ACTIVATION-001) sets the bootstrapped Platform Owner's
+username and password once. The password is read from a hidden prompt (entered twice),
+or from standard input with ``--password-stdin`` for automated disposable runs; it is
+never accepted as a command-line argument. Platform authority stays withheld until the
+owner verifies the login email through the normal contact verification in the app.
 """
 
 from __future__ import annotations
 
 import argparse
+import getpass
 import sys
 
 from sqlalchemy.orm import Session
@@ -23,6 +30,28 @@ from app.db.engine import create_database_engine
 from app.db.safety import UnsafeTargetError, validate_migration_target
 from app.errors import ServiceError
 from app.platform import admin
+
+
+def _read_password(from_stdin: bool) -> str | None:
+    """The new password from stdin or a hidden prompt; never echoed or logged."""
+    if from_stdin:
+        # Decode as utf-8-sig: Windows PowerShell pipes a byte-order mark ahead of the text,
+        # which would otherwise become an invisible first character of the password.
+        stream = getattr(sys.stdin, "buffer", None)
+        line = stream.readline().decode("utf-8-sig") if stream else sys.stdin.readline().lstrip("﻿")
+        password = line.rstrip("\r\n")
+    else:
+        if not sys.stdin.isatty():
+            print("Refused: run interactively or pass --password-stdin.", file=sys.stderr)
+            return None
+        password = getpass.getpass("New owner password: ")
+        if getpass.getpass("Repeat the password: ") != password:
+            print("Refused: the passwords do not match.", file=sys.stderr)
+            return None
+    if not password:
+        print("Refused: an empty password is not allowed.", file=sys.stderr)
+        return None
+    return password
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,7 +68,21 @@ def main(argv: list[str] | None = None) -> int:
         change = commands.add_parser(name)
         change.add_argument("--user-id", type=int, required=True)
         change.add_argument("--role", required=True)
+    activate = commands.add_parser("activate-owner")
+    activate.add_argument("--user-id", type=int, required=True)
+    activate.add_argument("--username", required=True)
+    activate.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read the password from the first line of standard input (no prompt).",
+    )
     args = parser.parse_args(argv)
+
+    password: str | None = None
+    if args.command == "activate-owner":
+        password = _read_password(args.password_stdin)
+        if password is None:
+            return 1
 
     settings = migrator_settings()
     try:
@@ -55,6 +98,10 @@ def main(argv: list[str] | None = None) -> int:
                 operator = admin.bootstrap(session, login_email=args.email)
             elif args.command == "add-operator":
                 operator = admin.add_operator(session, login_email=args.email, role_code=args.role)
+            elif args.command == "activate-owner":
+                operator = admin.activate_owner_credentials(
+                    session, user_id=args.user_id, username=args.username, password=password
+                )
             elif args.command == "set-operator-status":
                 operator = admin.set_operator_status(
                     session, user_id=args.user_id, status=args.status

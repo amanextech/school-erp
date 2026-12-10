@@ -38,7 +38,7 @@ export function SignInPanel({
         <Button onClick={onRetry}>Check again</Button>
       </div>
       <p className="text-sm">
-        New to School ERP?{" "}
+        New to VEENAKSHARA?{" "}
         <Link href="/register" className="font-medium text-link underline-offset-2 hover:underline">
           Create an account
         </Link>

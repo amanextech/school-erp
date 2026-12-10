@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { OnboardSchool } from "@/components/trusts/onboard-school";
 import { RequirePlatformOwner } from "@/components/trusts/require";
 
-export const metadata: Metadata = { title: "Onboard a school · School ERP" };
+export const metadata: Metadata = { title: "Onboard a school" };
 
 // The session gate renders this page only for a signed-in user.
 export const instant = false;

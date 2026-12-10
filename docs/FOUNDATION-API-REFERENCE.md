@@ -4,6 +4,8 @@
 
 **Authority:** This is a consolidated implementation handover, not a product decision, approval-policy registry or production release authorization. Original AUTH and TRUST API sections are preserved in full below; any historical statement is subordinate to later approved product decisions and actual route contracts.
 
+> **FOUNDATION-CLOSURE-002 — 10 December 2026 (Claude).** Adds `POST /auth/login/password` (unified password sign-in), `GET /auth/me` → `platform_activation_pending`, capture-only non-production email/SMS delivery, the `activate-owner` CLI, platform-authority gating on a verified owner email, and session revocation on operator deactivation / role revocation. No migration (head remains `0020`). Details in Part I §2, §2a and §9a below.
+
 **Current status (agent reports, 10 December 2026):** Auth/Trust frontend and backend verified locally; current Alembic head `0020`; invitation acceptance uses the verified email account; no standalone TOTP/MFA; production approval-policy registry remains empty.
 
 ## Navigation
@@ -36,13 +38,14 @@ Base path: `/api/v1`. All bodies are JSON. Cookies are `HttpOnly`, `SameSite`, `
 
 | Method / path | Notes |
 |---|---|
-| `POST /auth/login/username` | `{username,password}` -> `200` session object, sets session cookie. Failures are uniform `401 INVALID_CREDENTIALS` (unknown user, wrong password, inactive, suspended, no password all look the same). |
+| `POST /auth/login/password` | **New (AUTH-CLOSURE-001).** `{identifier_type: "username"\|"email"\|"mobile", identifier, password, next?}` with the pre-auth CSRF pair (`GET /auth/login/csrf`). `email` and `mobile` match only a **verified** email / mobile (`user_account.verified_email` / `verified_mobile`); an unverified contact never signs in. The client states the type, so an all-digit username is never confused with a mobile number. `200` session object + session cookie; `next` is honoured only as a same-site relative path. Every failure is the uniform `401 INVALID_CREDENTIALS` ("Invalid sign-in details or password."). Unknown `identifier_type` or extra fields → `422`. Failures are rate limited per (client, identifier) and **per account across all of its identifiers** (a wrong password via the username also counts against the same account's email and mobile). Security event `auth.login.password.{username\|email\|mobile}`. |
+| `POST /auth/login/username` | **Kept for backward compatibility** (same behaviour, now delegating to the shared password path with `identifier_type=username`). The web client uses `/auth/login/password`. `{username,password}` -> `200` session object, sets session cookie. Failures are uniform `401 INVALID_CREDENTIALS` (unknown user, wrong password, inactive, suspended, no password all look the same). |
 | `POST /auth/login/mobile/otp` | `{mobile_number}` -> **`202 {"status":"OTP_REQUESTED", masked_mobile, expires_at, resend_available_at, message}`**. Identical for known, unknown and cooling-down numbers. It does **not** assert that an SMS was sent. |
 | `POST /auth/login/mobile/verify` | `{mobile_number,otp_code}` -> `200` session. Wrong, expired, used, unknown-number and no-pending-code all give the **same** `401 INVALID_CREDENTIALS` ("Invalid mobile number or verification code."); login verify never returns `INVALID_OTP`. *Corrected FOUNDATION-CLOSURE-001: this row previously said `401 INVALID_OTP`; verified against the running backend.* Repeated wrong codes -> `429` with `Retry-After` (observed 300 s). |
 | `POST /auth/login/email/otp` / `.../email/verify` | Same contract as mobile, with `email` (verify failure is `401 INVALID_CREDENTIALS`). An email that is not a **verified** contact of an account receives no code, with the identical `202` response. |
 | `GET /auth/login`, `POST /auth/callback` | External identity-provider flow; `503 IDP_NOT_CONFIGURED` until an IdP is configured. |
 | `POST /auth/logout` | Session CSRF. |
-| `GET /auth/session`, `GET /auth/me`, `GET /auth/csrf` | Current session / user / CSRF token. |
+| `GET /auth/session`, `GET /auth/me`, `GET /auth/csrf` | Current session / user / CSRF token. `GET /auth/me` now includes **`platform_activation_pending: bool`** (OWNER-ACTIVATION-001): `true` for an active platform operator with **no verified email on the account, whatever the sign-in method** (password, mobile OTP or external identity provider; an IdP `email_verified` claim does not count — no approved IdP contract, fail closed). While pending, `platform_roles` is `[]`, every platform action is `403` with reason `PLATFORM_ACTIVATION_PENDING`, and no support grant is honoured. The web client sends such a user to `/account/contacts` to verify the email. |
 
 Session object (`GET /auth/session`, login responses): `id, status, issued_at, last_activity_at, expires_at, idle_expires_at, auth_method (PASSWORD|MOBILE_OTP|EMAIL_OTP|EXTERNAL_IDP), reauthenticated_at, reauth_expires_at, reauth_fresh, redirect_to`.
 
@@ -83,8 +86,18 @@ Every non-public route requires an authenticated server-side session; every muta
 ### 8. Sessions
 `GET /auth/sessions` -> `{items:[{id,status,auth_method,reauthenticated_at,issued_at,last_activity_at,expires_at,is_current}],total}` (idle-expired sessions excluded). `POST /auth/sessions/{id}/revoke` -> `{id,status:"REVOKED",already_revoked}`; repeating is idempotent; another user's session is `404`.
 
+### 2a. Platform Owner credential activation (CLI only — OWNER-ACTIVATION-001)
+
+There is **no HTTP route** to create or activate a platform owner. After `python -m app.platform.cli bootstrap --email <owner email>`, an operator with migrator credentials runs `python -m app.platform.cli activate-owner --user-id <id> --username <username>` and types the password twice at a hidden prompt (or pipes one line to `--password-stdin` for automation; a UTF-8 byte-order mark from Windows PowerShell is ignored). The command refuses: no terminal and no `--password-stdin`; a password that fails the policy; an account that is not an active operator with an active `PLATFORM_OWNER` role; an account with any tenant membership; an existing credential; a username taken by someone else. It never verifies the email: platform authority starts only when the owner verifies that email in the app (`/account/contacts`). Audit: `platform.owner_credentials_set` (no secret recorded).
+
+Operator lifecycle (same release): `set_operator_status(..., INACTIVE)` and `revoke_operator_role(...)` now revoke every active session of that operator in the same transaction (`auth_session.revoked_all`, reasons `OPERATOR_DEACTIVATED` / `PLATFORM_ROLE_REVOKED`). The last-active-owner guard is unchanged.
+
 ### 9. Provider-unavailable responses
 `503 SMS_PROVIDER_NOT_CONFIGURED`, `503 EMAIL_PROVIDER_NOT_CONFIGURED`, `503 RECOVERY_PROVIDER_NOT_CONFIGURED`, `503 IDP_NOT_CONFIGURED` (no provider wired), `503 SMS_DELIVERY_FAILED` / `EMAIL_DELIVERY_FAILED` (registration/contact flows only), `503 RATE_LIMITER_UNAVAILABLE`. Login OTP and password recovery never reveal delivery failure.
+
+### 9a. Non-production capture-only delivery (AUTH-CLOSURE-002)
+
+`SCHOOL_ERP_DELIVERY_CAPTURE=memory|file` wires capture-only `EmailDeliveryAdapter` / `SmsDeliveryAdapter` implementations (`app/authn/delivery_capture.py`) that **record** OTPs and recovery links instead of delivering them (provider name `DEV_CAPTURE_NOT_DELIVERED`). Unset = disabled (the default; OTP/recovery stay `503 *_PROVIDER_NOT_CONFIGURED`). Allowed only when `SCHOOL_ERP_ENV` is `development` or `test`; any other environment (staging, production, unknown) refuses to start with `SecurityConfigurationError`. `file` mode also requires `SCHOOL_ERP_DELIVERY_CAPTURE_DIR` (existing absolute directory whose name contains the run id) and `SCHOOL_ERP_DELIVERY_CAPTURE_RUN_ID` (≥ 8 alphanumerics); each line of `outbox.jsonl` carries the run id. There is **no HTTP endpoint** that exposes captured messages; tests read the per-run file. The secret never appears in logs or `repr`. A startup warning names the mode without secrets.
 
 ### 10. Removed: privileged MFA (AUTH-SEC-004)
 
@@ -170,6 +183,8 @@ Customer-authorized, time-boxed, scoped, revocable, audited access for platform 
 | `POST /organizations/{id}/support-grants` | Body `{operator_user_id, reason, actions[], scope_type, school_id?, starts_at?, expires_at, renews_grant_id?}`; header `Idempotency-Key` required. Retries return the same grant. Grants can never be made by or for the same person, nor by platform staff (`403 SELF_GRANT_FORBIDDEN`); you cannot grant actions you do not hold. |
 | `GET /organizations/{id}/support-grants` | Paginated. |
 | `POST /organizations/{id}/support-grants/{grant_id}/revoke` | Response keeps the grant's real `actions` (previously blank). Takes effect immediately. |
+
+Using a grant (verified in the browser acceptance run, FOUNDATION-CLOSURE-002): the platform operator names the grant on each request with the header **`X-Support-Grant-Id: <grant id>`**. Without the header, or after revocation/expiry, the organization's routes are refused; with it, only the granted actions in the granted scope are allowed (other actions and other organizations are refused, `403`/`404`). A platform operator whose email is not yet verified holds no support authority. There is no operator-side screen for working under a grant yet.
 
 ### 7. Approvals (F-02, F-03, F-05)
 

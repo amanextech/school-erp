@@ -59,14 +59,21 @@ def school_context(organization_id: int, user_id: int, *school_ids: int) -> Auth
 
 
 def security_operator(sessions: Sessions) -> PlatformContext:
-    """A platform operator holding PLATFORM_SECURITY, added by administrative tooling."""
+    """A platform operator holding PLATFORM_SECURITY, added by administrative tooling,
+    whose login email has been verified (required for platform authority)."""
     operator = run(
         sessions.kw["info"]["migrator"],
         admin.add_operator,
         login_email=f"guard-{uuid4().hex[:8]}@platform.test",
         role_code=SECURITY,
     )
+    verify_operator_email(sessions, operator.user_id)
     return PlatformContext(actor_user_id=operator.user_id)
+
+
+def verify_operator_email(sessions: Sessions, user_id: int) -> None:
+    """Record that an operator verified the login email in the app (test arrangement)."""
+    sql(sessions, "UPDATE user_account SET email_verified_at = UTC_TIMESTAMP(6) WHERE id = :i", i=user_id)
 
 
 def suspend_account(

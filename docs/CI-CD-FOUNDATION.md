@@ -5,19 +5,9 @@
 This document describes the GitHub Actions CI foundation for `amanextech/school-erp`.
 No automated merging or deployment is configured.
 
-## Implementation status — 10 December 2026 (report-based update)
+## Implementation status
 
-| Area | Reported evidence and disposition |
-|---|---|
-| Authentication Framework AUTH-001–021 | Backend and frontend foundation development complete; username/password, email OTP and mobile OTP; no standalone TOTP/MFA; fresh reauthentication. |
-| Trust Foundation TRUST-001–014 | Foundation implemented, including standalone-school onboarding, school scopes, support grants, approvals infrastructure, verified-email administrator invitation; **no production approval policies registered yet**. |
-| Database schema | Repository Alembic head `0020`; **persistent** `school_erp_dev` last reported at `0005`, `school_erp_test` at `0019`. Neither is to be automatically upgraded, reset or downgraded. |
-| Latest backend qualification | Antigravity FOUNDATION-RCA-002 reported **1,203 passed, 0 failed, 0 skipped** in disposable verification `school-erp-verify-7a1fdff0`, plus migration check and backup/restore/restart/damaged-backup drills. Claude's GIT-AUDIT-001 questioned evidence coverage; **GIT-RECON-001 reconciled it** (the run started after the last source edit and covered the current source). |
-| Latest frontend qualification | Claude reported **283/283 Vitest**, successful TypeScript, ESLint and Next.js build during FOUNDATION-UI-REGRESSION-001. No hosted CI confirmation of these latest changes. |
-| Database safeguards | RCA-002 introduced environment classification, per-run disposable identity, unique disposable DB names and guarded migrations; safety negative tests reportedly passed. Persistent migration remains an explicit owner-controlled operation. |
-| Risk / incident | RISK-001 and RISK-002-B historical intermittent failures remain **OPEN** with test diagnostics; RISK-002-A error 123 is **explained** concurrency contention; RISK-003 invitation path resolved; INC-001 unauthorized migration is recorded with preventive controls, not undone. |
-| Git / release | Claude GIT-AUDIT-001 reported **157 outstanding files** (82 modified, 75 untracked), no staged changes, on `main` at `b504a3d`. GIT-RECON-001 and GIT-FINAL-FIX-001 completed (160 paths after documentation consolidation); the Product Owner authorized a direct-to-`main` foundation checkpoint (GIT-CHECKPOINT-001). No deployment authorization. |
-| Next activity | Foundation Git checkpoint on `main` (GIT-CHECKPOINT-001); development-machine migration starts only after verified backups and inventory. Admissions, Students and Fees remain planned, not delivered. |
+For current implementation, verification, and blocker status, see [docs/completed-work/PROJECT-STATUS.md](completed-work/PROJECT-STATUS.md). (Historical 10 December 2026 foundation checkpoint snapshots were superseded by the permanent engineering knowledge base under `docs/completed-work/`.)
 
 ## 1. Fast CI vs. Full CI
 

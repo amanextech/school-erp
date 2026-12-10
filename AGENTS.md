@@ -6,14 +6,18 @@
 
 ## Required reading, in order
 1. This root `AGENTS.md`.
-2. `docs/PRODUCT-SCOPE.md`.
-3. `docs/ARCHITECTURE-DECISIONS.md`.
-4. `docs/AUTOMATION-PRINCIPLES.md`.
-5. `docs/IMPLEMENTATION-ROADMAP.md`.
-6. `docs/CI-CD-FOUNDATION.md` when working on code, dependencies, testing or CI/CD.
-7. Any closer-scope `AGENTS.md` (e.g., `web/AGENTS.md`) before editing files under that directory. Preserve and follow those instructions where consistent with approved product decisions.
+2. `docs/completed-work/PROJECT-STATUS.md` and the relevant module record under `docs/completed-work/`.
+3. `docs/PRODUCT-SCOPE.md`.
+4. `docs/ARCHITECTURE-DECISIONS.md`.
+5. `docs/AUTOMATION-PRINCIPLES.md`.
+6. `docs/IMPLEMENTATION-ROADMAP.md`.
+7. `docs/CI-CD-FOUNDATION.md` when working on code, dependencies, testing or CI/CD.
+8. Any closer-scope `AGENTS.md` (e.g., `web/AGENTS.md`) before editing files under that directory. Preserve and follow those instructions where consistent with approved product decisions.
 
 If a required file is missing or unreadable, stop and report. If instructions conflict, do not silently choose one: identify the conflict and request a Product Owner decision. The Product Owner's explicit, latest approved decisions govern; update documents only after approval.
+
+## Product identity
+The product is **VEENAKSHARA** (वीणाक्षर), a School Management ERP by AMANEX Tech Services LLP. Follow [`docs/BRAND-GUIDELINES.md`](docs/BRAND-GUIDELINES.md) for every user-facing screen and document; never redesign the approved logo, and do not rename technical identifiers (repository, packages, API paths, database objects, permission or activity IDs) because of the brand.
 
 ## Product non-negotiables
 - **Customer autonomy:** authorized school/trust administrators must manage supported hierarchies, policies, permissions and legitimate exceptions through the UI, without vendor tickets or code edits.
@@ -38,7 +42,7 @@ Roles are assigned **per task** by the Product Owner. The list below records who
 
 ## Repository / Git governance — Product Owner decision, 10 December 2026
 - **Repository:** One repository at `D:\School-ERP`, with no worktrees.
-- **Foundation checkpoint on `main` (approved target branch):** The existing Authentication Framework, Trust Foundation, implemented School Foundation (organization/school/campus and shared platform capabilities), shared frontend design system, related backend/frontend tests, database migrations through `0020`, environment-safety infrastructure and approved/consolidated project documentation are to be integrated directly into `main`. The root-level `School_ERP_MVP_Activity_Tracker_Scope_Aligned.xlsx` is deliberately retained and approved for Git tracking. It must not be excluded or moved merely because it is an Excel workbook.
+- **Foundation checkpoint on `main` (approved target branch):** The existing Authentication Framework, Trust Foundation, implemented School Foundation (organization/school/campus and shared platform capabilities), shared frontend design system, related backend/frontend tests, database migrations through `0020`, environment-safety infrastructure and approved/consolidated project documentation are to be integrated directly into `main`. The root-level `School_ERP_MVP_Activity_Tracker.xlsx` is deliberately retained and approved for Git tracking (it replaced `School_ERP_MVP_Activity_Tracker_Scope_Aligned.xlsx` as the authoritative tracker; Product Owner, GIT-CHECKPOINT-002, 10 December 2026). It must not be excluded or moved merely because it is an Excel workbook.
 - **Temporary branch-rule exception:** For this foundation integration only, the normal `feature/*` branch requirement is waived. The current work may remain on `main`; agents must not create or switch branches as an assumed prerequisite. This permits a Product Owner-authorized direct-to-`main` checkpoint, **not** unrestricted Git changes.
 - **Future business-module branches:** Once the verified foundation baseline is established on `main`, Admissions shall be developed on `feature/admissions`, Student Management on `feature/students`, and Student Fee Management on `feature/fees`, each originating from the accepted foundation baseline. Their eventual integration into `main` requires appropriate checks and explicit Product Owner approval. Branches are planned, not claimed to exist.
 - **Explicit authorization for each Git action:** No agent may run `git add`, commit, push, merge, rebase, reset, clean, branch creation/switch/deletion, PR creation or any other repository-state modification without the Product Owner's explicit authorization for that operation. Approval of a target branch or of workbook tracking **does not** itself authorize staging, committing or pushing. Read-only Git inspection is permitted.
@@ -79,3 +83,37 @@ Never infer customer-data rights from global platform identity, a nullable schoo
 - **The Product Owner has explicitly approved the foundation checkpoint's target branch as `main`**. The previous `feature/*` branch restriction is waived only for this checkpoint; execution of any Git operation still requires separate approval. The three future business modules use their own planned feature branches.
 - The overall RISK-002 remains OPEN / MONITORING for unexplained intermittent authorization-fixture failures (`campus.manage` and `support_grant.view`). RISK-001 remains OPEN / MONITORING; neither historical failure should be treated as fixed merely because a later suite passed.
 - The destination-machine migration is deferred until Git review and separately verified backups of persistent databases, secrets and other non-Git assets.
+
+---
+
+## Engineering Knowledge Base and Mandatory Milestone Documentation
+
+`docs/completed-work/` is the repository's permanent engineering knowledge base (`docs/completed-work/PROJECT-STATUS.md` is the single authoritative current-status entry point).
+
+### Before starting a task
+Every agent must:
+1. Read this root `AGENTS.md`.
+2. Read `docs/completed-work/PROJECT-STATUS.md`.
+3. Read the relevant module implementation record under `docs/completed-work/`.
+4. Read relevant approved architecture and product documents (`docs/PRODUCT-SCOPE.md`, `docs/ARCHITECTURE-DECISIONS.md`).
+5. Use previously established implementation evidence as the starting point — do **not** repeat a completed broad investigation solely because a new session has started.
+
+Targeted validation remains appropriate when relevant source code changed, new evidence contradicts recorded findings, a recorded fact is incomplete, a security-sensitive operation requires current verification, or a migration/release gate requires it.
+
+### During implementation
+Every agent must preserve approved architecture, identify affected documentation records, record meaningful new technical decisions, preserve exact test evidence, and document unresolved limitations.
+
+### At milestone closure
+Before submitting the completion report, every implementation agent must:
+1. Update the affected module document in `docs/completed-work/`.
+2. Update `docs/completed-work/PROJECT-STATUS.md` when project status changes.
+3. Add or update the relevant entry in `docs/completed-work/MILESTONE-REGISTER.md`.
+4. Update `docs/FOUNDATION-API-REFERENCE.md` (or module API docs) when API contracts change.
+5. Update `docs/FOUNDATION-RISKS-AND-INCIDENTS.md` when material risks are identified or resolved.
+6. Record exact verification evidence and identify outstanding Product Owner acceptance.
+7. List all documentation files changed in the final report.
+
+Routine milestone documentation within these established records is part of an authorized implementation task. It does **not** authorize changing product requirements, approving architecture decisions, resolving risks without evidence, marking unaccepted functionality as accepted, or staging/committing/pushing Git changes.
+
+### Definition of Done
+A major implementation activity is not ready for milestone acceptance until approved scope is delivered, required verification is performed, material limitations are recorded, applicable `docs/completed-work/` documents are updated, and the next continuation point is recorded. Documentation must not be left solely in AI-agent conversations.

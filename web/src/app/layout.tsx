@@ -12,9 +12,16 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+// Product identity: docs/BRAND-GUIDELINES.md. Icons come from app/favicon.ico, app/icon.svg
+// and app/apple-icon.png (derived from the approved emblem).
 export const metadata: Metadata = {
-  title: "School Management ERP",
-  description: "Multi-tenant school and trust administration platform",
+  applicationName: "VEENAKSHARA",
+  title: {
+    default: "VEENAKSHARA — School Management ERP",
+    template: "%s · VEENAKSHARA",
+  },
+  description:
+    "VEENAKSHARA — School Management ERP for standalone schools and educational trusts.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

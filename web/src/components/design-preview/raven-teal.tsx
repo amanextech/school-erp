@@ -77,7 +77,7 @@ export function RavenTealPreview() {
       <div className="space-y-6">
         <Notice tone="warning">
           <strong>Design preview.</strong> All names and records here are fictional demonstration
-          data. Nothing is loaded from, or saved to, School ERP.
+          data. Nothing is loaded from, or saved to, VEENAKSHARA.
         </Notice>
 
         <PageHeader

@@ -27,6 +27,7 @@ PUBLIC_ROUTES = {
     "/api/v1/auth/callback",
     "/api/v1/auth/login/csrf",
     "/api/v1/auth/login/username",
+    "/api/v1/auth/login/password",
     "/api/v1/auth/login/mobile/otp",
     "/api/v1/auth/login/mobile/verify",
     "/api/v1/auth/login/email/otp",
@@ -53,6 +54,8 @@ PUBLIC_WITHOUT_PREAUTH_CSRF = {
 # dependency or inline (each is exercised by a CSRF-rejection test in test_authn_accounts).
 INLINE_PREAUTH_CSRF = {
     "/api/v1/auth/login/username",
+    # CSRF rejection exercised in test_foundation_closure_002 (AUTH-CLOSURE-001).
+    "/api/v1/auth/login/password",
     "/api/v1/auth/register/mobile",
 }
 

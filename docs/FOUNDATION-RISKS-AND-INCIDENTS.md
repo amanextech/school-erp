@@ -14,12 +14,18 @@
 | RISK-002-B | OPEN — MONITORING | Intermittent authorization fixture failures: historical `AccessDenied campus.manage`, plus `AccessDenied support_grant.view` with empty tenant access in run `school-erp-verify-3c8e95da` (recorded by GIT-RECON-001). Root cause unconfirmed; no cross-tenant bypass demonstrated. |
 | RISK-003 | RESOLVED for exposed invitation flow | First-admin appointment uses verified-email invitation; placeholder helpers remain internal only. |
 | INC-001 | Historical incident, damage review closed; preventive guards implemented | Unauthorized schema migration on persistent `school_erp_test` from reported 0005 to 0019; no prior backup to prove original content. |
+| OBS-FC002-01 | RECORDED — FIXED IN SCOPE | (FOUNDATION-CLOSURE-002) Playwright failure "error-context" snapshots include typed field values, so an early iteration report held a synthetic per-run password. Those iteration reports were deleted; Playwright per-test output now goes to the run's work directory (deleted at teardown) and the harness fails the run if any test password appears in the kept report or server logs. No real credential was involved. |
+| OBS-FC002-02 | RECORDED — FIXED IN SCOPE | (FOUNDATION-CLOSURE-002) Windows PowerShell pipes a UTF-8 byte-order mark into native stdin; `activate-owner --password-stdin` stored it as an invisible first password character. Stdin is now decoded as `utf-8-sig`; unit tests added. Interactive (prompt) use was never affected. |
 
 **Evidence caution:** FOUNDATION-RCA-002 reported 1,203 passing backend tests including safeguards. GIT-AUDIT-001 questioned the provenance because it relied on earlier Claude verification timestamps.
 
 **Reconciliation note — 10 December 2026 (GIT-RECON-001):** the retained Antigravity log for run `school-erp-verify-7a1fdff0` shows the repository harness `infrastructure/verify-environment.ps1` (full suite, default `pytest -q`) starting at 03:48:15 UTC, after the last RCA-002 source edit (03:45:41 UTC). It records `0020 (head)`, a clean `alembic check`, 72 table grants, **1203 passed**, backup/restore, in-place recovery, restart persistence and damaged-backup rejection. No outstanding file changed after that run until the GIT-FINAL-FIX-001 corrections, which removed one stray test decorator and edited documentation only. Limitation: no content hashes were recorded; the conclusion rests on the session transcript, file times and the absence of later edits. Hosted CI has not run this code.
 
 ---
+
+**FOUNDATION-CLOSURE-002 note (10 December 2026, Claude):** the first full disposable backend run of this assignment (`school-erp-verify-e2730480`) logged MariaDB `Got error 123 when reading table ... user_invitation` four times (RISK-002-A pattern) with no related test failure; its 3 failures were expected consequences of this assignment's new route and activation gate and were fixed in the tests. RISK-001 and RISK-002-B were neither reproduced nor explained by this work and remain **OPEN — MONITORING**; passing runs are not evidence that they are fixed.
+
+**FOUNDATION-CLOSURE-002-ACCEPT note (10 December 2026, Claude):** full run `school-erp-verify-d4a71ec1` logged error 123 on `user_invitation` four times with no related test failure (RISK-002-A pattern); the final run `school-erp-verify-da71a059` logged none and passed `1,242/1,242`. RISK-001 and RISK-002-B remain **OPEN — MONITORING**.
 
 ## Part I — Technical risk register (preserved source)
 

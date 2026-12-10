@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from org_support import (
+    verify_operator_email,
     Sessions,
     administrator_role,
     deactivate_account,
@@ -37,6 +38,7 @@ pytestmark = pytest.mark.integration
 def world(sessions: Sessions, migrator_engine: Engine):
     migrator = sessionmaker(migrator_engine, expire_on_commit=False)
     operator = run(migrator, admin.add_operator, login_email="s@platform.test", role_code=SUPPORT)
+    verify_operator_email(sessions, operator.user_id)  # platform authority needs it
     return make_tenant(sessions, "A"), make_tenant(sessions, "B"), operator.user_id, migrator
 
 

@@ -530,6 +530,68 @@ class _NativePasswordVerifier:
 _NATIVE_PASSWORD_VERIFIER = _NativePasswordVerifier()
 
 
+PASSWORD_IDENTIFIER_TYPES = ("username", "email", "mobile")
+
+
+def normalize_password_identifier(identifier_type: object, identifier: object) -> str:
+    """Normalize a password sign-in identifier for its explicitly declared type.
+
+    The caller states the type; nothing is inferred from the value, so an all-digit
+    string is a username or a mobile number only as the person chose (AUTH-CLOSURE-001).
+    Raises ``InvalidInput`` for an unknown type or a value invalid for that type.
+    """
+    if identifier_type == "username":
+        return normalize_username(identifier)
+    if identifier_type == "email":
+        return normalize_email_address(identifier)
+    if identifier_type == "mobile":
+        return normalize_mobile_number(identifier)
+    raise InvalidInput("identifier_type must be one of username, email or mobile.")
+
+
+def _password_lookup_column(identifier_type: str):
+    # Email and mobile match only the persisted *verified* representation, which is NULL
+    # until the contact is verified: an unverified contact can never authenticate.
+    return {
+        "username": UserAccount.username,
+        "email": UserAccount.verified_email,
+        "mobile": UserAccount.verified_mobile,
+    }[identifier_type]
+
+
+def password_login_limiter_keys(identifier_type: str, normalized: str) -> str:
+    """Rate-limit key for one typed identifier (usernames keep the legacy bare key)."""
+    return normalized if identifier_type == "username" else f"{identifier_type}:{normalized}"
+
+
+def password_login_account_keys(
+    session: Session, *, identifier_type: str, normalized: str
+) -> tuple[str, ...]:
+    """Every password-identifier rate-limit key belonging to the account behind ``normalized``.
+
+    Used to charge a failed attempt against all of the account's sign-in identifiers, so
+    switching between username, email and mobile does not multiply the guessing budget.
+    Returns only the typed key when no account matches.
+    """
+    typed = password_login_limiter_keys(identifier_type, normalized)
+    with service_transaction(session):
+        row = session.execute(
+            select(UserAccount.username, UserAccount.verified_email, UserAccount.verified_mobile)
+            .where(_password_lookup_column(identifier_type) == normalized)
+        ).one_or_none()
+    if row is None:
+        return (typed,)
+    keys = {typed}
+    username, verified_email, verified_mobile = row
+    if username:
+        keys.add(password_login_limiter_keys("username", username))
+    if verified_email:
+        keys.add(password_login_limiter_keys("email", verified_email))
+    if verified_mobile:
+        keys.add(password_login_limiter_keys("mobile", verified_mobile))
+    return tuple(sorted(keys))
+
+
 @authority_operation
 def authenticate_username_password(
     session: Session,
@@ -537,18 +599,33 @@ def authenticate_username_password(
     username: str,
     password: str,
 ) -> VerifiedPasswordIdentity:
-    """Verify username and Argon2id password without disclosing account existence or state.
+    """Verify username and Argon2id password (legacy entry point; see ``authenticate_password``)."""
+    return authenticate_password(
+        session, identifier_type="username", identifier=username, password=password
+    )
 
-    Performs a calibrated Argon2id verification even when the username is unknown,
-    lacks a password credential, or belongs to an inactive/suspended account.
-    Upgrades stale Argon2id hashes in place when ``needs_rehash`` returns True.
+
+@authority_operation
+def authenticate_password(
+    session: Session,
+    *,
+    identifier_type: str,
+    identifier: str,
+    password: str,
+) -> VerifiedPasswordIdentity:
+    """Verify a username, verified email or verified mobile plus Argon2id password.
+
+    Never discloses account existence or state: performs a calibrated Argon2id
+    verification even when the identifier is unknown, unverified, lacks a password
+    credential, or belongs to an inactive/suspended account. Upgrades stale Argon2id
+    hashes in place when ``needs_rehash`` returns True.
     """
     if not isinstance(password, str) or not password or len(password) > MAX_PASSWORD_LENGTH:
         verify_password(dummy_password_hash(), "invalid-password-timing-pad")
         raise AccessDenied("Invalid username or password.", reason="INVALID_CREDENTIALS")
 
     try:
-        normalized_username = normalize_username(username)
+        normalized = normalize_password_identifier(identifier_type, identifier)
     except InvalidInput:
         verify_password(dummy_password_hash(), password)
         raise AccessDenied("Invalid username or password.", reason="INVALID_CREDENTIALS") from None
@@ -557,7 +634,7 @@ def authenticate_username_password(
         row = session.execute(
             select(UserAccount, PasswordCredential)
             .outerjoin(PasswordCredential, PasswordCredential.user_id == UserAccount.id)
-            .where(UserAccount.username == normalized_username)
+            .where(_password_lookup_column(identifier_type) == normalized)
         ).one_or_none()
 
         account: UserAccount | None = row[0] if row is not None else None

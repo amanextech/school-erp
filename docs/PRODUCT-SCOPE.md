@@ -2,22 +2,16 @@
 
 > **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
 
-**Status:** Living product baseline. **Owner:** Product Owner. **As of:** 2026-12-07. Only changes explicitly approved by the Product Owner are binding.
+**Status:** Living product baseline. **Owner:** Product Owner. **As of:** 2026-12-10. Only changes explicitly approved by the Product Owner are binding.
 
 
-## Implementation status — 10 December 2026 (report-based update)
+## Implementation status
 
-| Area | Reported evidence and disposition |
-|---|---|
-| Authentication Framework AUTH-001–021 | Backend and frontend foundation development complete; username/password, email OTP and mobile OTP; no standalone TOTP/MFA; fresh reauthentication. |
-| Trust Foundation TRUST-001–014 | Foundation implemented, including standalone-school onboarding, school scopes, support grants, approvals infrastructure, verified-email administrator invitation; **no production approval policies registered yet**. |
-| Database schema | Repository Alembic head `0020`; **persistent** `school_erp_dev` last reported at `0005`, `school_erp_test` at `0019`. Neither is to be automatically upgraded, reset or downgraded. |
-| Latest backend qualification | Antigravity FOUNDATION-RCA-002 reported **1,203 passed, 0 failed, 0 skipped** in disposable verification `school-erp-verify-7a1fdff0`, plus migration check and backup/restore/restart/damaged-backup drills. Claude's GIT-AUDIT-001 questioned evidence coverage; **GIT-RECON-001 reconciled it** (the run started after the last source edit and covered the current source). |
-| Latest frontend qualification | Claude reported **283/283 Vitest**, successful TypeScript, ESLint and Next.js build during FOUNDATION-UI-REGRESSION-001. No hosted CI confirmation of these latest changes. |
-| Database safeguards | RCA-002 introduced environment classification, per-run disposable identity, unique disposable DB names and guarded migrations; safety negative tests reportedly passed. Persistent migration remains an explicit owner-controlled operation. |
-| Risk / incident | RISK-001 and RISK-002-B historical intermittent failures remain **OPEN** with test diagnostics; RISK-002-A error 123 is **explained** concurrency contention; RISK-003 invitation path resolved; INC-001 unauthorized migration is recorded with preventive controls, not undone. |
-| Git / release | Claude GIT-AUDIT-001 reported **157 outstanding files** (82 modified, 75 untracked), no staged changes, on `main` at `b504a3d`. GIT-RECON-001 and GIT-FINAL-FIX-001 completed (160 paths after documentation consolidation); the Product Owner authorized a direct-to-`main` foundation checkpoint (GIT-CHECKPOINT-001). No deployment authorization. |
-| Next activity | Foundation Git checkpoint on `main` (GIT-CHECKPOINT-001); development-machine migration starts only after verified backups and inventory. Admissions, Students and Fees remain planned, not delivered. |
+For current implementation, verification, and blocker status, see [docs/completed-work/PROJECT-STATUS.md](completed-work/PROJECT-STATUS.md). (Historical 10 December 2026 foundation checkpoint snapshots were superseded by the permanent engineering knowledge base under `docs/completed-work/`.)
+
+## Product Identity — approved 10 December 2026
+
+The product's official name is **VEENAKSHARA** (वीणाक्षर; Gujarati વીણાક્ષર), a School Management ERP owned by AMANEX Tech Services LLP. The approved logo, colours and usage rules are in [BRAND-GUIDELINES.md](BRAND-GUIDELINES.md). Trademark registration is pending (no ™/®), domain registration is unconfirmed and no tagline is approved. The name does not change scope, the Master Product Module Catalogue, commercial packaging (still deferred) or technical identifiers; "School ERP" in historical records and code identifiers remains as written.
 
 ## Product Vision
 
@@ -129,6 +123,128 @@ The approximate 95%/5% authority philosophy is not a literal permission calculat
 Schools may configure supported roles, permissions, approval thresholds and delegations.
 
 A user must not receive access to another school merely because they work for a school within the same trust.
+
+## Master Product Module Catalogue — approved 10 December 2026
+
+This is the authoritative long-term catalogue: 4 core foundation modules, 18 business modules in five functional catalogues, 1 internal platform module (23 modules in total), 15 shared capabilities and 3 application interfaces. Catalogue inclusion does not authorize implementation, production rollout or commercial packaging. Release 1 remains the existing three primary business modules and their essential foundations/shared capabilities. Catalogue IDs identify product capabilities, not existing Excel activity IDs or physical database entities.
+
+### Core Foundation
+
+| ID | Module |
+|---|---|
+| CORE-01 | Authentication Framework |
+| CORE-02 | Trust Management |
+| CORE-03 | School Management |
+| CORE-04 | Roles & Permissions |
+
+### Business Module Catalogue
+
+#### A. Student Administration & Finance
+
+| ID | Module | Capability summary | Delivery scope |
+|---|---|---|---|
+| MOD-01 | Admissions Management | Enquiries, applications, offline entrance examinations, approvals and onboarding | Release 1 |
+| MOD-02 | Student Management | Student profiles, guardians, General Register, enrollment, promotions, transfers, certificates and ID cards | Release 1 |
+| MOD-03 | Student Fee Management | Fee structures, concessions, collections, receipts, refunds, outstanding fees and reminders | Release 1 |
+| MOD-04 | Accounts & Finance | Income, expenses, accounting ledgers, financial reporting and Tally integration | Future |
+
+#### B. Academics & Learning
+
+| ID | Module | Capability summary | Delivery scope |
+|---|---|---|---|
+| MOD-05 | Academic Management | Curriculum, syllabus tracking, lesson planning and classroom activities | Future |
+| MOD-06 | Student Attendance | Daily and period-wise attendance, QR, biometrics and absence notifications | Future |
+| MOD-07 | Timetable Management | Automated scheduling, teacher workload balancing and substitution | Future |
+| MOD-08 | Examination Management | Exam scheduling, assessments, online assessments, marks, grades, results and report cards | Future |
+| MOD-09 | Homework & Assignments | Homework distribution, submissions and parent visibility | Future |
+
+#### C. Human Resources
+
+| ID | Module | Capability summary | Delivery scope |
+|---|---|---|---|
+| MOD-10 | HR Management | Employee records, employment details and staff documents | Future |
+| MOD-11 | Staff Attendance & Leave Management | Employee attendance, leave balances, applications and approvals | Future |
+| MOD-12 | Payroll Management | Salaries, allowances, statutory deductions and payslips | Future |
+
+#### D. Campus Operations
+
+| ID | Module | Capability summary | Delivery scope |
+|---|---|---|---|
+| MOD-13 | Transport Management | Routes, stops, vehicles, drivers, GPS tracking, charges and boarding alerts | Future |
+| MOD-14 | Inventory & Asset Management | Stock records, movements, institutional assets and allocation | Future |
+| MOD-15 | Gate & Security Management | Visitors, entry/exit records, gate passes and compliance documentation | Future |
+
+#### E. Communication, Reporting & Intelligence
+
+| ID | Module | Capability summary | Delivery scope |
+|---|---|---|---|
+| MOD-16 | Communication Management | Notices, announcements, parent-teacher communication and meetings | Future |
+| MOD-17 | Reports & Analytics | Dashboards, operational reports, school performance and consolidated Trust reporting | Future |
+| MOD-18 | AI Assistant | AI-assisted access to authorized school information and contextual assistance | Future |
+
+Essential reporting, notifications and automation required by Release 1 remain in scope; their comprehensive business modules are future work.
+
+### Shared Capabilities
+
+#### A. Communication & Integrations
+
+| ID | Capability |
+|---|---|
+| CAP-01 | SMS Integration |
+| CAP-02 | Email Integration |
+| CAP-03 | WhatsApp Integration |
+| CAP-04 | Online Payment Integration |
+| CAP-09 | Multilingual Communication |
+
+#### B. Data & Document Services
+
+| ID | Capability |
+|---|---|
+| CAP-05 | Excel/CSV Import & Export |
+| CAP-06 | Document & PDF Generation |
+| CAP-07 | ID Card Generation |
+| CAP-13 | Secure Document Management |
+
+#### C. Automation & Governance
+
+| ID | Capability |
+|---|---|
+| CAP-08 | Multi-Board Support — CBSE, CISCE, GSEB |
+| CAP-10 | Workflow & Approval Engine |
+| CAP-11 | Automation & Scheduling Engine |
+| CAP-12 | Audit & Activity History |
+
+#### D. Hardware Integration
+
+| ID | Capability |
+|---|---|
+| CAP-14 | QR Code Integration |
+| CAP-15 | Biometric Integration |
+
+### Internal Platform Administration
+
+| ID | Module | Scope |
+|---|---|---|
+| PLAT-01 | Platform Administration | Internal AMANEX customer onboarding, package and subscription management, entitlements, operator administration and platform operations. |
+
+### Application Interfaces
+
+| ID | Application | Platform |
+|---|---|---|
+| APP-01 | Responsive Web ERP | Responsive web |
+| APP-02 | Parent App | Android and iOS — future |
+| APP-03 | Staff App | Android and iOS — future |
+
+All interfaces use the common backend and authorization framework. Web MVP precedes native applications. The English UI and multilingual data/communication baseline remain unchanged.
+
+### Catalogue and commercial boundaries
+
+- Functional catalogue groups are not commercial subscription packages. Final package composition, including Admissions placement, remains undecided.
+- Student Management and Student Fee Management must be sold together; neither is offered independently. Their technical domains and activity-tracker workstreams remain separate.
+- Authentication, Trust and School foundations remain mandatory; roles and permissions are shared foundation controls. Platform Administration is internal, not sold to schools.
+- One common application/codebase supports package-based subscriptions, including Trust-wide and school-specific entitlements. Commercial entitlement checks are independent of user permissions and tenant/school authorization. Platform Administration manages entitlements; historical data is not automatically deleted on expiry or disablement. Pricing, billing, grace periods and detailed lifecycle policies remain open; billing is separate from entitlements.
+- Preserve canonical student identity and shared data services; detailed capability boundaries and package dependency rules remain for design. The earlier proposal for unrestricted individual module sales and fee-only subscriptions is superseded and must not be implemented.
+- School Foundation remains the next implementation priority; full Platform Administration and entitlement management follow, before optional business-module customer acceptance. No new implementation is authorized by catalogue approval.
 
 ## Release 1 Functional Scope
 
@@ -462,27 +578,11 @@ Admissions, fee collection and reminders exist in competing ERPs. Differentiatio
 
 ## Explicitly Deferred Functionality
 
-The following are outside Release 1 unless separately approved:
+The approved long-term catalogue above includes MOD-04 through MOD-18 and APP-02/APP-03 as future scope, not Release 1 commitments. Comprehensive accounting, academic operations (including online examinations), HR/payroll, transport, inventory/assets, gate/security, advanced communications, analytics and AI are not authorized for immediate implementation. Shared capabilities are delivered only to the extent required by approved release scope and separately authorized integration work.
 
-- Full accounting and General Ledger
-- Payroll
-- Procurement
-- Supplier management
-- Attendance
-- Academic examination management
-- Online examination delivery
-- Timetable
-- Library
-- Transport
-- Native Android application
-- Native iOS application
-- Other board-specific extensions
+Library, hostel, CCTV, standalone learning management, virtual classrooms and dedicated driver mobile applications are excluded from the current catalogue. Procurement and supplier management are not separately approved catalogue modules. Additional board extensions, unrestricted workflow builders and sophisticated autonomous AI automation remain outside Release 1. Recording offline admission examination status and marks remains part of Admissions.
 
-Recording the status and marks of an offline admission examination remains part of Release 1 Admissions.
-
-A deferred module must not be introduced merely because it appears in competitor products or existing school software.
-
-Inventory, unrestricted workflow builders and sophisticated AI automation also remain deferred.
+No deferred or excluded capability may be implemented without separate authorization.
 
 ## Pilot and shared safeguards
 

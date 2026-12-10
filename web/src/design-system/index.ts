@@ -1,5 +1,6 @@
 /** The only import path pages should use: `@/design-system`. */
 
+export * from "./brand";
 export * from "./button";
 export * from "./data-table";
 export * from "./dialog";

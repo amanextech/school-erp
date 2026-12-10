@@ -2,6 +2,7 @@
 
 import pytest
 from org_support import (
+    verify_operator_email,
     Sessions,
     appoint_admin,
     make_organization,
@@ -221,6 +222,10 @@ def test_the_last_platform_owner_cannot_be_deactivated(
     run(migrator_sessions, admin.set_operator_status, user_id=owner, status="INACTIVE")
     with pytest.raises(AccessDenied):
         _create(sessions, platform_of(sessions))
+    # The new owner holds no authority until the login email is verified.
+    with pytest.raises(AccessDenied):
+        _create(sessions, PlatformContext(actor_user_id=second.user_id))
+    verify_operator_email(sessions, second.user_id)
     assert _create(sessions, PlatformContext(actor_user_id=second.user_id))
 
 

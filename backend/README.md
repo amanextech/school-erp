@@ -11,9 +11,10 @@ Local development only. Commands are PowerShell; run `uv` commands from `backend
   grants, approvals infrastructure, verified-email administrator invitation) are exposed
   under `/api/v1` (`auth`, `invitations`, `organizations`). See
   `docs/FOUNDATION-API-REFERENCE.md`.
-- **Migrations run through `0020`** (`0020_invitation_platform_inviter`). The persistent
-  local databases were last reported at `0005` (`school_erp_dev`) and `0019`
-  (`school_erp_test`); neither is upgraded automatically.
+- **Migrations run through `0020`** (`0020_invitation_platform_inviter`). Persistent
+  `school_erp_dev` was upgraded to `0020` in `DB-MIGRATION-001`; legacy `school_erp_test`
+  remains at `0019` pending separate retirement. Neither is upgraded automatically.
+  See `docs/completed-work/PROJECT-STATUS.md` for current status.
 - **Not production-ready.** Qualification is local and disposable (see **Test**); hosted CI
   has not run this code, no production approval types are registered (the approval
   registry is empty), notifications are recorded but never delivered, and no hosting,
@@ -164,6 +165,26 @@ uv run --env-file "$secrets/app.env" --env-file "$secrets/migrator.env" python -
 ```
 
 `add-operator`, `set-operator-status`, `grant-role` and `revoke-role` work the same way.
+Deactivating an operator or revoking a role also ends that operator's sessions.
+
+**Owner sign-in credential (OWNER-ACTIVATION-001).** `bootstrap` creates no password.
+Give the bootstrapped owner one, once, with the same guard variables:
+
+```powershell
+uv run --env-file "$secrets/app.env" --env-file "$secrets/migrator.env" python -m app.platform.cli activate-owner --user-id <id> --username <username>
+```
+
+The password is typed twice at a hidden prompt (never on the command line). For
+automation only, `--password-stdin` reads one line from stdin. The command does not
+verify the email: platform authority starts when the owner verifies that email in the
+app (`/account/contacts`); until then `/auth/me` reports `platform_activation_pending`
+and platform actions are refused with `PLATFORM_ACTIVATION_PENDING`.
+
+**Capture-only email/SMS (development and test only).** `SCHOOL_ERP_DELIVERY_CAPTURE=memory`
+or `file` records OTPs and recovery links instead of sending them (`file` also needs
+`SCHOOL_ERP_DELIVERY_CAPTURE_DIR` and `SCHOOL_ERP_DELIVERY_CAPTURE_RUN_ID`). Unset means
+off. Any `SCHOOL_ERP_ENV` other than `development`/`test` refuses to start with it set.
+`infrastructure/e2e-environment.ps1` uses it for browser acceptance.
 
 **Follow-up (not done):** give administration commands their own target guard,
 separate from schema-migration approval, so that granting a role does not require

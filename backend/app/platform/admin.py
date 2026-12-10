@@ -16,7 +16,10 @@ from sqlalchemy.orm import Session
 
 from app.audit.denials import guarded
 from app.audit.events import changes_between, platform_event
-from app.authz.models import UserAccount
+from app.authn.models import AuthSession, PasswordCredential
+from app.authn.passwords import hash_password, validate_password
+from app.authz.models import OrganizationMembership, UserAccount
+from app.db.columns import UTC_NOW
 from app.db.transaction import service_transaction
 from app.errors import Conflict, InvalidInput, LastAdministrator, NotFound, ServiceError
 from app.organizations.models import ACTIVE, INACTIVE
@@ -128,9 +131,39 @@ def _held_role(session: Session, operator_id: int, role_code: str):
     )
 
 
+def _revoke_operator_sessions(session: Session, operator: PlatformOperator, reason: str) -> int:
+    """Revoke every active session of the operator, inside the caller's transaction.
+
+    OWNER-ACTIVATION-001: deactivation and role revocation end live sessions in the same
+    transaction as the authority change, so a session issued under the old authority does
+    not outlive it (request-time checks already deny; this removes the session itself).
+    """
+    now = session.scalar(select(UTC_NOW))
+    active = list(
+        session.scalars(
+            select(AuthSession)
+            .where(AuthSession.user_id == operator.user_id, AuthSession.status == ACTIVE)
+            .with_for_update()
+        )
+    )
+    for item in active:
+        item.status = "REVOKED"
+        item.revoked_at = now
+        item.revocation_reason = reason
+    if active:
+        platform_event(
+            session,
+            None,
+            "auth_session.revoked_all",
+            active[0],
+            changes={"user_id": operator.user_id, "count": len(active), "reason": reason},
+        )
+    return len(active)
+
+
 @guarded("platform.operator.set_status", errors=(ServiceError,))
 def set_operator_status(session: Session, *, user_id: int, status: str) -> PlatformOperator:
-    """Deactivating an operator ends their support access at once."""
+    """Deactivating an operator ends their support access and live sessions at once."""
     if status not in (ACTIVE, INACTIVE):
         raise InvalidInput("status must be ACTIVE or INACTIVE.")
     with service_transaction(session):
@@ -143,6 +176,8 @@ def set_operator_status(session: Session, *, user_id: int, status: str) -> Platf
             platform_event(
                 session, None, "platform.operator_status_changed", operator, changes=changes
             )
+        if status == INACTIVE:
+            _revoke_operator_sessions(session, operator, "OPERATOR_DEACTIVATED")
     return operator
 
 
@@ -175,5 +210,77 @@ def revoke_operator_role(session: Session, *, user_id: int, role_code: str) -> P
         _keep_an_owner(session)
         platform_event(
             session, None, "platform.role_revoked", operator, changes={"role_code": role_code}
+        )
+        _revoke_operator_sessions(session, operator, "PLATFORM_ROLE_REVOKED")
+    return operator
+
+
+@guarded("platform.owner.activate", errors=(ServiceError,))
+def activate_owner_credentials(
+    session: Session, *, user_id: int, username: str, password: str
+) -> PlatformOperator:
+    """Set the one-time sign-in credentials of a bootstrapped Platform Owner.
+
+    OWNER-ACTIVATION-001. Works only for an existing operator that is ACTIVE, holds an
+    ACTIVE ``PLATFORM_OWNER`` role, has an ACTIVE account, holds no tenant membership and
+    has **no password credential yet**; it never creates an account and never touches the
+    email verification state. The owner must still verify the login email through the
+    normal contact flow before any platform authority applies
+    (``app.platform.service.operator_identity_pending``). The password is checked against
+    the normal policy and stored only as an Argon2id hash. All checks and writes happen in
+    one transaction: a refusal leaves nothing behind.
+    """
+    from app.authn.accounts import normalize_username
+
+    clean_username = normalize_username(username)
+    validate_password(password, username=clean_username)
+    password_hash = hash_password(password)
+    with service_transaction(session):
+        _lock_platform(session)
+        operator = _operator(session, user_id)
+        if operator.status != ACTIVE:
+            raise Conflict("The operator is not active.")
+        if _held_role(session, operator.id, OWNER) is None:
+            raise Conflict("Only a Platform Owner can be activated with this command.")
+        account = session.scalar(
+            select(UserAccount).where(UserAccount.id == operator.user_id).with_for_update()
+        )
+        if account is None or account.account_status != ACTIVE:
+            raise Conflict("The owner account is not active.")
+        validate_password(password, username=clean_username, email=account.login_email)
+        if session.scalar(
+            select(OrganizationMembership.id)
+            .where(OrganizationMembership.user_id == account.id)
+            .limit(1)
+        ):
+            raise Conflict("A platform operator cannot hold tenant memberships.")
+        if session.scalar(
+            select(PasswordCredential.id).where(PasswordCredential.user_id == account.id)
+        ):
+            raise Conflict("The owner already has sign-in credentials.")
+        if account.username is not None and account.username != clean_username:
+            raise Conflict("The owner already has a different username.")
+        if account.username is None:
+            if session.scalar(
+                select(UserAccount.id).where(UserAccount.username == clean_username)
+            ):
+                raise Conflict("This username is already taken.")
+            account.username = clean_username
+        now = session.scalar(select(UTC_NOW))
+        session.add(
+            PasswordCredential(
+                user_id=account.id,
+                password_hash=password_hash,
+                algorithm="argon2id",
+                password_updated_at=now,
+            )
+        )
+        session.flush()
+        platform_event(
+            session,
+            None,
+            "platform.owner_credentials_set",
+            operator,
+            changes={"user_id": account.id, "username_set": True, "email_verified": False},
         )
     return operator

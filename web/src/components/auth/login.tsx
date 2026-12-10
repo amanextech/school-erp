@@ -17,6 +17,8 @@ import {
   linkClass,
 } from "@/design-system";
 import {
+  getMe,
+  homeFor,
   loginWithPassword,
   requestLoginOtp,
   safeNext,
@@ -39,20 +41,24 @@ const CHANNEL = { email: "EMAIL", mobile: "SMS" } as const;
 
 /**
  * One sign-in form. The person types a username, email address or mobile number; the
- * format alone decides the next step (password, or a one-time code). The existing
- * endpoints are used unchanged: /auth/login/username, /auth/login/{email,mobile}/otp
- * and /auth/login/{email,mobile}/verify.
+ * format alone decides how it is read (the person can override an all-digit value to be a
+ * username). Password sign-in is the primary path for all three (/auth/login/password with
+ * an explicit identifier_type); a verified email or mobile can instead receive a one-time
+ * code (/auth/login/{email,mobile}/otp and /verify).
  */
 export function Login() {
   const params = useSearchParams();
-  const next = safeNext(params.get("next"));
+  const requested = params.get("next");
+  const next = requested ? safeNext(requested) : null;
   const router = useRouter();
   const { retry, status } = useSession();
 
-  function signedIn() {
-    // Re-read who is signed in, then go where the person was heading.
+  async function signedIn() {
+    // Re-read who is signed in, then go where the person was heading, or to their home.
     retry();
-    router.replace(next);
+    if (next) return router.replace(next);
+    const me = await getMe();
+    router.replace(me.ok ? homeFor(me.data) : "/trusts");
   }
 
   return (
@@ -75,12 +81,12 @@ export function Login() {
         {status.state === "ready" && (
           <Notice>
             You are already signed in.{" "}
-            <Link className={linkClass} href={next}>
+            <Link className={linkClass} href={next ?? homeFor(status.me)}>
               Continue
             </Link>
           </Notice>
         )}
-        <UnifiedLogin onSignedIn={signedIn} />
+        <UnifiedLogin onSignedIn={() => void signedIn()} />
       </div>
     </AuthPage>
   );
@@ -112,10 +118,10 @@ function UnifiedLogin({ onSignedIn }: { onSignedIn: () => void }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (confirmed === "username") {
+    if (confirmed) {
       if (!password) return setErrors({ password: "Enter your password." });
       setErrors({});
-      const result = await run(() => loginWithPassword(value, password));
+      const result = await run(() => loginWithPassword(confirmed, value, password));
       if (result?.ok) {
         setPassword("");
         onSignedIn();
@@ -125,16 +131,15 @@ function UnifiedLogin({ onSignedIn }: { onSignedIn: () => void }) {
     const problem = identifierError(identifier, kind);
     setErrors({ identifier: problem });
     if (problem || kind === "empty" || kind === "unknown") return;
-    if (kind === "username") {
-      setConfirmed("username");
-      return;
-    }
-    const channel = CHANNEL[kind];
-    const result = await run(() => requestLoginOtp(channel, value));
-    if (result?.ok) {
-      setConfirmed(kind);
-      setRequested(result.data);
-    }
+    setConfirmed(kind);
+  }
+
+  async function sendCode() {
+    if (confirmed !== "email" && confirmed !== "mobile") return;
+    setPassword("");
+    setErrors({});
+    const result = await run(() => requestLoginOtp(CHANNEL[confirmed], value));
+    if (result?.ok) setRequested(result.data);
   }
 
   if (requested && (confirmed === "email" || confirmed === "mobile")) {
@@ -158,7 +163,7 @@ function UnifiedLogin({ onSignedIn }: { onSignedIn: () => void }) {
     );
   }
 
-  const onPassword = confirmed === "username";
+  const onPassword = confirmed !== null;
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
@@ -221,7 +226,8 @@ function UnifiedLogin({ onSignedIn }: { onSignedIn: () => void }) {
       <ActionError failure={failure} />
       {failure?.code === "INVALID_CREDENTIALS" && (
         <p className="text-sm text-secondary">
-          If you cannot sign in, your account may be unavailable. Contact your administrator, or{" "}
+          If you cannot sign in, your account may be unavailable. Email and mobile sign-in work
+          only once that contact is verified. Contact your administrator, or{" "}
           <Link className={linkClass} href="/forgot-password">
             reset your password
           </Link>
@@ -229,16 +235,15 @@ function UnifiedLogin({ onSignedIn }: { onSignedIn: () => void }) {
         </p>
       )}
       <Button type="submit" variant="primary" className="w-full" disabled={pending}>
-        {onPassword
-          ? pending
-            ? "Signing in…"
-            : "Sign in"
-          : kind === "email" || kind === "mobile"
-            ? pending
-              ? "Sending code…"
-              : "Send verification code"
-            : "Continue"}
+        {onPassword ? (pending ? "Signing in…" : "Sign in") : "Continue"}
       </Button>
+      {(confirmed === "email" || confirmed === "mobile") && (
+        <p className="text-center text-sm">
+          <LinkButton onClick={() => void sendCode()} disabled={pending}>
+            {confirmed === "email" ? "Email me a sign-in code instead" : "Text me a sign-in code instead"}
+          </LinkButton>
+        </p>
+      )}
       <p className="text-center text-sm">
         <Link className={linkClass} href="/forgot-password">
           Forgot your password?

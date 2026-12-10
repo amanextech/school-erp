@@ -331,6 +331,11 @@ def _support_access(session: Session, context: SupportContext) -> Access:
     ).one_or_none()
     if found is None:
         return NOTHING
+    # An operator whose sign-in identity is not yet activated holds no support authority.
+    from app.platform.service import operator_identity_pending
+
+    if operator_identity_pending(session, context.actor_user_id):
+        return NOTHING
     scope, school_id = found
 
     # Every assignment the customer authorized the grant with must still work, so

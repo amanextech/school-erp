@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Assignments } from "@/components/trusts/assignments";
+import { RequirePermission } from "@/components/trusts/require";
 import { RoleDetail } from "@/components/trusts/roles";
 import { Staff } from "@/components/trusts/staff";
 import { TrustProvider } from "@/components/trusts/trust-shell";
@@ -39,6 +40,35 @@ const options = (select: HTMLElement) =>
     .map((option) => option.textContent);
 
 describe("Actions follow effective permissions", () => {
+  it("opens a school-scoped screen for a permission held at one school only", () => {
+    mockApi();
+    renderAs(
+      <>
+        <RequirePermission codes={["school.view"]} anySchool>
+          school list
+        </RequirePermission>
+        <RequirePermission codes={["school.view"]}>trust-wide only</RequirePermission>
+      </>,
+      ["organization.view"],
+      { "7": ["school.view"] },
+    );
+    expect(screen.getByText("school list")).toBeTruthy();
+    expect(screen.queryByText("trust-wide only")).toBeNull();
+    expect(screen.getByText("Not available to your account")).toBeTruthy();
+  });
+
+  it("keeps a school-scoped screen closed without the permission anywhere", () => {
+    mockApi();
+    renderAs(
+      <RequirePermission codes={["school.view"]} anySchool>
+        school list
+      </RequirePermission>,
+      ["organization.view"],
+      { "7": ["campus.view"] },
+    );
+    expect(screen.queryByText("school list")).toBeNull();
+  });
+
   it("lets a school-level assigner give school roles for their own school only", async () => {
     const api = mockApi();
     renderAs(<Assignments />, VIEW, { "7": ["role.assign"] });

@@ -30,7 +30,9 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ["getMe", () => auth.getMe()],
   ["getSession", () => auth.getSession()],
   ["logout", () => auth.logout()],
-  ["loginWithPassword", () => auth.loginWithPassword("synthetic.user", "a long synthetic passphrase")],
+  ["loginWithPassword username", () => auth.loginWithPassword("username", "synthetic.user", "a long synthetic passphrase")],
+  ["loginWithPassword email", () => auth.loginWithPassword("email", email, "a long synthetic passphrase")],
+  ["loginWithPassword mobile", () => auth.loginWithPassword("mobile", "+919800000000", "a long synthetic passphrase")],
   ["requestLoginOtp email", () => auth.requestLoginOtp("EMAIL", email)],
   ["requestLoginOtp sms", () => auth.requestLoginOtp("SMS", "+919800000000")],
   ["verifyLoginOtp email", () => auth.verifyLoginOtp("EMAIL", email, "123456")],
@@ -177,7 +179,9 @@ describe("API contract", () => {
     const used = new Set(mock.calls.map((c) => operationFor(c.method, c.path)));
     const unused = Object.entries(paths)
       // The callback belongs to the identity provider integration, not yet chosen.
-      .filter(([path]) => /^\/api\/v1\/(organizations|invitations|auth(?!\/callback|\/login$))/.test(path))
+      // /auth/login/username is kept for backward compatibility only; this client signs in
+      // through /auth/login/password (AUTH-CLOSURE-001).
+      .filter(([path]) => /^\/api\/v1\/(organizations|invitations|auth(?!\/callback|\/login$|\/login\/username$))/.test(path))
       .flatMap(([path, methods]) =>
         Object.entries(methods)
           .filter(([, operation]) => !used.has(operation))

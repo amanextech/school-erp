@@ -73,16 +73,26 @@ export function identifierError(value: string, kind: IdentifierKind | "empty" | 
 
 /** A one-line, format-only description of what happens next for this value. */
 export function identifierHint(kind: IdentifierKind | "empty" | "unknown", purpose: "sign-in" | "register") {
+  if (purpose === "sign-in") {
+    switch (kind) {
+      case "email":
+        return "You will enter your password next, or can ask for an emailed code.";
+      case "mobile":
+        return "You will enter your password next, or can ask for a texted code. Without a country code, +91 is used.";
+      case "username":
+        return "You will enter your password next.";
+      default:
+        return "Sign in with your password. Verified email and mobile can also use a one-time code.";
+    }
+  }
   switch (kind) {
     case "email":
       return "We will email you a 6-digit verification code.";
     case "mobile":
       return "We will text you a 6-digit code. Without a country code, +91 is used.";
     case "username":
-      return purpose === "sign-in" ? "You will enter your password next." : "You will choose a password next.";
+      return "You will choose a password next.";
     default:
-      return purpose === "sign-in"
-        ? "Email and mobile use a one-time code; a username uses a password."
-        : "Email and mobile are verified by a code; a username needs a password.";
+      return "Email and mobile are verified by a code; a username needs a password.";
   }
 }

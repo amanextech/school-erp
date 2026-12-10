@@ -24,6 +24,7 @@ from app.authn.config import (
     load_rate_limiter_backend_from_env,
     validate_production_security_config,
 )
+from app.authn.delivery_capture import build_capture_adapters_from_env
 from app.authn.otp import EmailDeliveryError, OtpCooldownError, SmsDeliveryError
 from app.authn.proxy import TrustedProxyConfig
 from app.errors import AccessDenied, Conflict, InvalidInput, NotFound, ServiceError
@@ -145,6 +146,17 @@ def create_app(*, rate_limiter_backend: SharedRateLimiterBackend | None = None) 
     app.state.security_config = security_config
     app.state.trusted_proxy_config = TrustedProxyConfig.from_env()
     configure_auth_rate_limiters(app, effective_backend)
+    capture = build_capture_adapters_from_env()
+    if capture is not None:
+        # Development/test only (refused elsewhere at startup); nothing is sent externally.
+        email_capture, sms_capture, outbox = capture
+        app.state.email_delivery_adapter = email_capture
+        app.state.sms_delivery_adapter = sms_capture
+        app.state.delivery_capture_outbox = outbox
+        logger.warning(
+            "Capture-only delivery adapters are active: email and SMS are recorded locally "
+            "and never delivered. Never enable this outside development or test."
+        )
 
     @app.middleware("http")
     async def _correlation_middleware(request: Request, call_next):

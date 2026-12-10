@@ -35,8 +35,30 @@ def _platform_only(context: object) -> None:
         raise AccessDenied("A platform context is required.")
 
 
+def operator_identity_pending(session: Session, user_id: int) -> bool:
+    """True while an operator has no verified email on the account: no platform authority.
+
+    OWNER-ACTIVATION-001 / FOUNDATION-CLOSURE-002 acceptance: every platform operator,
+    whatever the authentication method (password, mobile OTP, external identity
+    provider, or none), must have verified the account's email through this platform's
+    own contact verification before holding platform authority.
+
+    An external identity provider's ``email_verified`` claim does **not** satisfy this.
+    No identity-provider contract for trusting such a claim has been approved, so the
+    rule fails closed: the claim is never read here and never written to the account.
+    A future approved contract must set ``email_verified_at`` through its own explicit,
+    audited path; it must not be inferred from the provider, issuer or email domain.
+    A missing account is treated as pending.
+    """
+    account = session.get(UserAccount, user_id)
+    return account is None or account.verified_email is None
+
+
 def require_platform_role(session: Session, context: object, *roles: str) -> int:
-    """The operator's id, if they currently hold one of ``roles``."""
+    """The operator's id, if they currently hold one of ``roles``.
+
+    Also requires a completed identity activation (see ``operator_identity_pending``).
+    """
     _platform_only(context)
     held = session.scalar(
         select(PlatformOperator.id)
@@ -53,6 +75,11 @@ def require_platform_role(session: Session, context: object, *roles: str) -> int
     )
     if held is None:
         raise AccessDenied(f"Platform authority is required: {sorted(roles)}.")
+    if operator_identity_pending(session, context.actor_user_id):
+        raise AccessDenied(
+            "Platform activation is incomplete: verify the login email first.",
+            reason="PLATFORM_ACTIVATION_PENDING",
+        )
     return held
 
 

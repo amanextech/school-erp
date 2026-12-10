@@ -5,19 +5,9 @@
 **Original planning baseline:** 2026-12-07. **Status refreshed:** 2026-12-10. Statuses are evidence-based; mark complete only after verified execution and Product Owner acceptance. Version updates are part of approved change requests.
 
 
-## Implementation status — 10 December 2026 (report-based update)
+## Implementation status
 
-| Area | Reported evidence and disposition |
-|---|---|
-| Authentication Framework AUTH-001–021 | Backend and frontend foundation development complete; username/password, email OTP and mobile OTP; no standalone TOTP/MFA; fresh reauthentication. |
-| Trust Foundation TRUST-001–014 | Foundation implemented, including standalone-school onboarding, school scopes, support grants, approvals infrastructure, verified-email administrator invitation; **no production approval policies registered yet**. |
-| Database schema | Repository Alembic head `0020`; **persistent** `school_erp_dev` last reported at `0005`, `school_erp_test` at `0019`. Neither is to be automatically upgraded, reset or downgraded. |
-| Latest backend qualification | Antigravity FOUNDATION-RCA-002 reported **1,203 passed, 0 failed, 0 skipped** in disposable verification `school-erp-verify-7a1fdff0`, plus migration check and backup/restore/restart/damaged-backup drills. Claude's GIT-AUDIT-001 questioned evidence coverage; **GIT-RECON-001 reconciled it** (the run started after the last source edit and covered the current source). |
-| Latest frontend qualification | Claude reported **283/283 Vitest**, successful TypeScript, ESLint and Next.js build during FOUNDATION-UI-REGRESSION-001. No hosted CI confirmation of these latest changes. |
-| Database safeguards | RCA-002 introduced environment classification, per-run disposable identity, unique disposable DB names and guarded migrations; safety negative tests reportedly passed. Persistent migration remains an explicit owner-controlled operation. |
-| Risk / incident | RISK-001 and RISK-002-B historical intermittent failures remain **OPEN** with test diagnostics; RISK-002-A error 123 is **explained** concurrency contention; RISK-003 invitation path resolved; INC-001 unauthorized migration is recorded with preventive controls, not undone. |
-| Git / release | Claude GIT-AUDIT-001 reported **157 outstanding files** (82 modified, 75 untracked), no staged changes, on `main` at `b504a3d`. GIT-RECON-001 and GIT-FINAL-FIX-001 completed (160 paths after documentation consolidation); the Product Owner authorized a direct-to-`main` foundation checkpoint (GIT-CHECKPOINT-001). No deployment authorization. |
-| Next activity | Foundation Git checkpoint on `main` (GIT-CHECKPOINT-001); development-machine migration starts only after verified backups and inventory. Admissions, Students and Fees remain planned, not delivered. |
+For current implementation, verification, and blocker status, see [docs/completed-work/PROJECT-STATUS.md](completed-work/PROJECT-STATUS.md). (Historical 10 December 2026 foundation checkpoint snapshots were superseded by the permanent engineering knowledge base under `docs/completed-work/`.)
 
 ## Roadmap Status — Following Checkpoint 003 Approval
 
@@ -92,6 +82,30 @@ Technical design must not silently introduce new business policies.
 ## Planned Implementation Sequence
 
 All feature milestones are planned and require separate authorization.
+
+### Revised foundation sequencing — FOUNDATION-CLOSURE-002 (Product Owner assignment, 10 December 2026)
+
+Recorded as directed by the Product Owner's FOUNDATION-CLOSURE-002 assignment; it changes order only, not scope.
+
+1. **Delivered — development scope recorded as accepted in FOUNDATION-CLOSURE-002-ACCEPT:** foundation closure — unified password sign-in, non-production capture-only delivery, real-browser acceptance, CLI owner activation with verified-email gate, end-to-end Trust journey (see `completed-work/MILESTONE-REGISTER.md`).
+   - **BRAND-001 (10 December 2026):** VEENAKSHARA product branding applied to the existing web screens, metadata and documentation ([BRAND-GUIDELINES.md](BRAND-GUIDELINES.md)); frontend-only, no scope change; **accepted by the Product Owner on 10 December 2026**. Trademark, domain and tagline remain pending.
+2. **Next: School Foundation** — academic structure configuration (academic years, levels, classes, sections, streams, board templates) on top of the existing school/campus entities. Requires its own task authorization.
+3. **After that: full Platform Administration** — dedicated `/platform` Control Center, `/api/v1/platform/*` read APIs, operator-side support-grant screen, module catalogue, package management, subscriptions and centralized entitlement enforcement. Until then the existing `/trusts/platform` screen remains the platform UI.
+4. Release 1 business modules (MOD-01 Admissions Management, MOD-02 Student Management, MOD-03 Student Fee Management) follow. Entitlement enforcement must be available before optional business-module customer acceptance; Git operations remain separately authorized.
+
+### Long-term product catalogue — approved 10 December 2026
+
+See the authoritative [Master Product Module Catalogue](PRODUCT-SCOPE.md#master-product-module-catalogue--approved-10-december-2026) for all product IDs and capability summaries. The five functional business catalogues are:
+
+| Catalogue | IDs | Release scope |
+|---|---|---|
+| Student Administration & Finance | MOD-01–MOD-04 | MOD-01–03 Release 1; MOD-04 future |
+| Academics & Learning | MOD-05–MOD-09 | Future |
+| Human Resources | MOD-10–MOD-12 | Future |
+| Campus Operations | MOD-13–MOD-15 | Future |
+| Communication, Reporting & Intelligence | MOD-16–MOD-18 | Future comprehensive modules; essential MVP services remain in scope |
+
+Track CORE-01–04, PLAT-01, CAP-01–15 and APP-01–03 using the same authoritative catalogue. APP-01 is web-first; APP-02 and APP-03 are deferred native interfaces. Future delivery order, dates and commercial package definitions are not yet approved. Student Management and Student Fee Management remain separate engineering workstreams but must be sold together. No implementation status is implied by catalogue inclusion.
 
 ### Milestone 1 — Shared Platform Foundations (foundation delivered; broader academic/student configuration still planned)
 

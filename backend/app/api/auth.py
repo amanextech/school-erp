@@ -70,6 +70,7 @@ from app.api.schemas import (
     PasswordChangeOut,
     PasswordForgotIn,
     PasswordForgotOut,
+    PasswordLoginIn,
     PasswordResetIn,
     PasswordResetOut,
     ReauthenticateIn,
@@ -108,6 +109,7 @@ from app.db.session import get_authority_session, get_authority_session_factory,
 from app.errors import AccessDenied, Conflict, InvalidInput, NotFound
 from app.organizations.models import ACTIVE, Organization
 from app.platform.models import PlatformOperator, PlatformRoleAssignment
+from app.platform.service import operator_identity_pending
 
 logger = logging.getLogger(__name__)
 
@@ -439,26 +441,35 @@ def get_login_csrf_token(response: Response) -> CsrfTokenOut:
     )
 
 
-@auth_router.post(
-    "/login/username",
-    response_model=AuthSessionOut,
-    responses={
-        401: {"model": ErrorResponse, "description": "Invalid username or password"},
-        403: {"model": ErrorResponse, "description": "Invalid or missing CSRF token"},
-        422: {"model": ErrorResponse},
-        429: {"model": ErrorResponse, "description": "Rate limit exceeded"},
-    },
-)
-def login_with_username(
+_PASSWORD_LOGIN_RESPONSES = {
+    401: {"model": ErrorResponse, "description": "Invalid credentials"},
+    403: {"model": ErrorResponse, "description": "Invalid or missing CSRF token"},
+    422: {"model": ErrorResponse},
+    429: {"model": ErrorResponse, "description": "Rate limit exceeded"},
+}
+
+
+def _password_login(
     request: Request,
     response: Response,
-    payload: UsernameLoginIn,
-    login_csrf_cookie: str | None = Cookie(default=None, alias=LOGIN_CSRF_COOKIE_NAME),
-    school_erp_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
-    x_csrf_token: str | None = Header(default=None, alias=CSRF_HEADER_NAME),
-    authority_session: Session = Depends(get_authority_session),
+    *,
+    identifier_type: str,
+    identifier: str,
+    password: str,
+    next_path: str | None,
+    login_csrf_cookie: str | None,
+    school_erp_session: str | None,
+    x_csrf_token: str | None,
+    authority_session: Session,
+    action_code: str,
+    failure_message: str = "Invalid sign-in details or password.",
 ) -> AuthSessionOut:
-    """Authenticate a user by username + Argon2id password and issue an HttpOnly session."""
+    """One password sign-in path for username, verified email and verified mobile.
+
+    Shared by ``/auth/login/password`` and the legacy ``/auth/login/username`` so CSRF,
+    rate limits, refusal auditing, session fixation defence and cookie handling cannot
+    drift between identifiers.
+    """
     if not verify_login_csrf_token(x_csrf_token, login_csrf_cookie):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -466,11 +477,13 @@ def login_with_username(
             detail={"code": "CSRF_INVALID", "message": "Invalid or missing CSRF token."},
         )
 
-    safe_next = _safe_next_path(payload.next)
+    safe_next = _safe_next_path(next_path)
     client_key = _client_ip(request)
     try:
-        target_key = authn_accounts.normalize_username(payload.username)
+        normalized = authn_accounts.normalize_password_identifier(identifier_type, identifier)
+        target_key = authn_accounts.password_login_limiter_keys(identifier_type, normalized)
     except InvalidInput:
+        normalized = None
         target_key = "__invalid__"
 
     failure_limiter = getattr(request.app.state, "login_failure_limiter", LOGIN_FAILURE_LIMITER)
@@ -491,19 +504,28 @@ def login_with_username(
         )
 
     try:
-        identity = authn_accounts.authenticate_username_password(
+        identity = authn_accounts.authenticate_password(
             authority_session,
-            username=payload.username,
-            password=payload.password,
+            identifier_type=identifier_type,
+            identifier=identifier,
+            password=password,
         )
     except AccessDenied:
         failure_limiter.admit(client_key, target_key)
-        target_limiter.admit(target_key, "login_failure")
-        record_refusal(authority_session, None, "auth.login.username", "INVALID_CREDENTIALS")
+        # Charge the failure to every sign-in identifier of the same account, so that
+        # alternating username / email / mobile does not multiply the guessing budget.
+        account_keys: tuple[str, ...] = (target_key,)
+        if normalized is not None:
+            account_keys = authn_accounts.password_login_account_keys(
+                authority_session, identifier_type=identifier_type, normalized=normalized
+            )
+        for key in account_keys:
+            target_limiter.admit(key, "login_failure")
+        record_refusal(authority_session, None, action_code, "INVALID_CREDENTIALS")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             headers={"Cache-Control": "no-store"},
-            detail={"code": "INVALID_CREDENTIALS", "message": "Invalid username or password."},
+            detail={"code": "INVALID_CREDENTIALS", "message": failure_message},
         ) from None
 
     if school_erp_session:
@@ -524,7 +546,7 @@ def login_with_username(
     )
     record_auth_security_event(
         authority_session,
-        action_code="auth.login.username",
+        action_code=action_code,
         outcome=SUCCESS,
         reason_code="PASSWORD_VERIFIED",
         actor_type="USER",
@@ -551,6 +573,67 @@ def login_with_username(
     )
     response.headers["Cache-Control"] = "no-store"
     return _session_out(auth_session, redirect_to=safe_next)
+
+
+@auth_router.post(
+    "/login/password",
+    response_model=AuthSessionOut,
+    responses=_PASSWORD_LOGIN_RESPONSES,
+)
+def login_with_password(
+    request: Request,
+    response: Response,
+    payload: PasswordLoginIn,
+    login_csrf_cookie: str | None = Cookie(default=None, alias=LOGIN_CSRF_COOKIE_NAME),
+    school_erp_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+    x_csrf_token: str | None = Header(default=None, alias=CSRF_HEADER_NAME),
+    authority_session: Session = Depends(get_authority_session),
+) -> AuthSessionOut:
+    """Authenticate by username, verified email or verified mobile + Argon2id password."""
+    return _password_login(
+        request,
+        response,
+        identifier_type=payload.identifier_type,
+        identifier=payload.identifier,
+        password=payload.password,
+        next_path=payload.next,
+        login_csrf_cookie=login_csrf_cookie,
+        school_erp_session=school_erp_session,
+        x_csrf_token=x_csrf_token,
+        authority_session=authority_session,
+        action_code=f"auth.login.password.{payload.identifier_type}",
+    )
+
+
+@auth_router.post(
+    "/login/username",
+    response_model=AuthSessionOut,
+    responses=_PASSWORD_LOGIN_RESPONSES,
+)
+def login_with_username(
+    request: Request,
+    response: Response,
+    payload: UsernameLoginIn,
+    login_csrf_cookie: str | None = Cookie(default=None, alias=LOGIN_CSRF_COOKIE_NAME),
+    school_erp_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+    x_csrf_token: str | None = Header(default=None, alias=CSRF_HEADER_NAME),
+    authority_session: Session = Depends(get_authority_session),
+) -> AuthSessionOut:
+    """Authenticate a user by username + Argon2id password (retained for compatibility)."""
+    return _password_login(
+        request,
+        response,
+        identifier_type="username",
+        identifier=payload.username,
+        password=payload.password,
+        next_path=payload.next,
+        login_csrf_cookie=login_csrf_cookie,
+        school_erp_session=school_erp_session,
+        x_csrf_token=x_csrf_token,
+        authority_session=authority_session,
+        action_code="auth.login.username",
+        failure_message="Invalid username or password.",
+    )
 
 
 @auth_router.get(
@@ -614,8 +697,9 @@ def get_current_user(
     )
     platform_roles: list[str] = []
     memberships_out: list[AuthMeMembershipOut] = []
+    activation_pending = op is not None and operator_identity_pending(session, user.id)
 
-    if op is not None:
+    if op is not None and not activation_pending:
         platform_roles = sorted(
             session.scalars(
                 select(PlatformRoleAssignment.role_code).where(
@@ -624,7 +708,7 @@ def get_current_user(
                 )
             )
         )
-    else:
+    elif op is None:
         rows = session.execute(
             select(OrganizationMembership, Organization)
             .join(Organization, Organization.id == OrganizationMembership.organization_id)
@@ -674,6 +758,7 @@ def get_current_user(
         session=_session_out(auth_session, session=session),
         is_platform_operator=op is not None,
         platform_roles=platform_roles,
+        platform_activation_pending=activation_pending,
         memberships=memberships_out,
     )
 

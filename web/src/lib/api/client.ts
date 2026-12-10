@@ -152,7 +152,7 @@ const DEFAULT_MESSAGES: Record<FailureKind, string> = {
   invalid: "Some details are not valid. Check the form and try again.",
   rate_limited: "Too many attempts. Please wait a moment and try again.",
   unavailable: "This service is temporarily unavailable. Please try again shortly.",
-  network: "The School ERP server could not be reached. Check your connection and try again.",
+  network: "The VEENAKSHARA server could not be reached. Check your connection and try again.",
   error: "The server could not complete the request. Please try again.",
 };
 

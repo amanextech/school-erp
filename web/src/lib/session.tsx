@@ -64,7 +64,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     last.current = null;
     // No /auth/me at all means no School ERP server is connected behind this site.
     if (result.kind === "not_found") {
-      return { ok: false, kind: "network", message: "The School ERP server is not connected." };
+      return { ok: false, kind: "network", message: "The VEENAKSHARA server is not connected." };
     }
     return result;
   }, "me");
@@ -143,6 +143,9 @@ export function useAccess(trustId?: number) {
     isPlatformOperator: !!me?.is_platform_operator,
     isPlatformOwner: !!me?.platform_roles.includes(PLATFORM_OWNER),
     can,
+    /** Held for the whole Trust or for at least one school (school-scoped screens). */
+    canSomewhere: (code: string) =>
+      can(code) || Object.values(schools).some((codes) => codes.includes(code)),
     /** Every one of these permissions, for the whole Trust or for the given school. */
     holds: (codes: string[], schoolId?: number | null) =>
       codes.every((code) => can(code, schoolId)),

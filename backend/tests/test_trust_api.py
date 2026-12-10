@@ -165,6 +165,7 @@ def test_platform_operator_restricted_without_support_grant(sessions: Sessions) 
         login_email=f"sup-{uuid4().hex[:6]}@platform.test",
         role_code="PLATFORM_SUPPORT",
     )
+    sup.verify_operator_email(sessions, op_ctx.user_id)
     op_token = _bind_and_issue(sessions, op_ctx.user_id, "op")
     client = _client_for(sessions)
     client.cookies.set("school_erp_session", op_token)

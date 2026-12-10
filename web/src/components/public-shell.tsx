@@ -20,7 +20,7 @@ function Entry() {
   if (status.state === "ready") {
     return (
       <Link href="/trusts" className="font-medium underline-offset-2 hover:underline">
-        Open School ERP
+        Open VEENAKSHARA
       </Link>
     );
   }

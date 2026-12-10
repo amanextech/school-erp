@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from audit_support import events
 from org_support import (
+    verify_operator_email,
     Sessions,
     administrator_role,
     give,
@@ -267,12 +268,14 @@ def test_delegating_while_the_source_is_withdrawn_leaves_nothing(
 
 @pytest.fixture
 def operator(sessions: Sessions) -> int:
-    return run(
+    user_id = run(
         sessions.kw["info"]["migrator"],
         admin.add_operator,
         login_email="s@platform.test",
         role_code=SUPPORT,
     ).user_id
+    verify_operator_email(sessions, user_id)
+    return user_id
 
 
 def _grant(sessions: Sessions, context, operator: int, **changes):

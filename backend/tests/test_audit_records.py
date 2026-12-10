@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from audit_support import events, writes_failing
 from org_support import (
+    verify_operator_email,
     Sessions,
     give,
     make_person,
@@ -54,6 +55,7 @@ def _support(sessions: Sessions, tenant, **changes):
         login_email=f"s-{uuid.uuid4().hex[:8]}@platform.test",
         role_code=SUPPORT,
     )
+    verify_operator_email(sessions, operator.user_id)
     request = {
         "operator_user_id": operator.user_id,
         "reason": "Synthetic ticket",

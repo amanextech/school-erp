@@ -23,13 +23,15 @@ export function useTrust(): TrustContext {
 export const TrustProvider = Context.Provider;
 
 /** Each section with the permissions needed to read it. */
-const TABS: [path: string, label: string, needs: string[]][] = [
+// The last flag marks a section that a school-level role can open (records are limited to
+// that role's schools by the server).
+const TABS: [path: string, label: string, needs: string[], anySchool?: boolean][] = [
   ["", "Profile", []],
   ["/administrators", "Super Admins", ["role.view", "membership.view"]],
   ["/staff", "Staff", ["membership.view"]],
   ["/roles", "Roles", ["role.view"]],
   ["/assignments", "Role assignments", ["role.view"]],
-  ["/schools", "Schools", ["school.view"]],
+  ["/schools", "Schools", ["school.view"], true],
   ["/support", "Support access", ["support_grant.view"]],
   ["/approvals", "Approvals", []],
 ];
@@ -45,7 +47,7 @@ export function TrustShell({ children }: { children: ReactNode }) {
     }
     return getOrganization(id);
   }, `trust-${trustId}`);
-  const { can, me } = useAccess(id);
+  const { can, canSomewhere, me } = useAccess(id);
   const router = useRouter();
   const base = `/trusts/${trustId}`;
   // Only memberships that work: a revoked membership or inactive organization is not a choice.
@@ -105,7 +107,9 @@ export function TrustShell({ children }: { children: ReactNode }) {
             )}
             <Tabs
               label="Trust sections"
-              items={TABS.filter(([, , needs]) => needs.every((code) => can(code))).map(
+              items={TABS.filter(([, , needs, anySchool]) =>
+                needs.every((code) => (anySchool ? canSomewhere(code) : can(code))),
+              ).map(
                 ([path, label]) => ({
                   href: `${base}${path}`,
                   label,

@@ -2,21 +2,13 @@
 
 > **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
 
-**Status:** Approved baseline as of 2026-12-07: ADR-001 through ADR-014 (14), Checkpoint 003-A through 003-F (59), Checkpoint 004-A through 004-E (21), and Checkpoint 004-F (8) — **102 approved decision records total**. See the [roadmap](IMPLEMENTATION-ROADMAP.md) for verified foundation status.
+**Status:** Approved baseline as of 2026-12-07: ADR-001 through ADR-014 (14), Checkpoint 003-A through 003-F (59), Checkpoint 004-A through 004-E (21), and Checkpoint 004-F (8) — **102 approved decision records total** (historical checkpoint baseline, unchanged). See the [roadmap](IMPLEMENTATION-ROADMAP.md) for verified foundation status.
 
-## Implementation status — 10 December 2026 (report-based update)
+**Later approved records (counted from this register, 10 December 2026):** `M1A-PO-01`–`05` (5), `M1A-CLOSE-01`–`04` (4), `AUTH-SEC-004` (1), the `FOUNDATION-CLOSURE-002-ACCEPT` platform-operator verified-email rule (1), `CAT-001`–`007` (7) and `BRD-001` (1) — **19 records**, giving **121 approved decision records** in total. Not counted: the Milestone 1A engineering acceptances (engineering baseline, not product decisions) and `FOUNDATION-FIX-001` (proposed engineering record). Historical records are not renumbered.
 
-| Area | Reported evidence and disposition |
-|---|---|
-| Authentication Framework AUTH-001–021 | Backend and frontend foundation development complete; username/password, email OTP and mobile OTP; no standalone TOTP/MFA; fresh reauthentication. |
-| Trust Foundation TRUST-001–014 | Foundation implemented, including standalone-school onboarding, school scopes, support grants, approvals infrastructure, verified-email administrator invitation; **no production approval policies registered yet**. |
-| Database schema | Repository Alembic head `0020`; **persistent** `school_erp_dev` last reported at `0005`, `school_erp_test` at `0019`. Neither is to be automatically upgraded, reset or downgraded. |
-| Latest backend qualification | Antigravity FOUNDATION-RCA-002 reported **1,203 passed, 0 failed, 0 skipped** in disposable verification `school-erp-verify-7a1fdff0`, plus migration check and backup/restore/restart/damaged-backup drills. Claude's GIT-AUDIT-001 questioned evidence coverage; **GIT-RECON-001 reconciled it** (the run started after the last source edit and covered the current source). |
-| Latest frontend qualification | Claude reported **283/283 Vitest**, successful TypeScript, ESLint and Next.js build during FOUNDATION-UI-REGRESSION-001. No hosted CI confirmation of these latest changes. |
-| Database safeguards | RCA-002 introduced environment classification, per-run disposable identity, unique disposable DB names and guarded migrations; safety negative tests reportedly passed. Persistent migration remains an explicit owner-controlled operation. |
-| Risk / incident | RISK-001 and RISK-002-B historical intermittent failures remain **OPEN** with test diagnostics; RISK-002-A error 123 is **explained** concurrency contention; RISK-003 invitation path resolved; INC-001 unauthorized migration is recorded with preventive controls, not undone. |
-| Git / release | Claude GIT-AUDIT-001 reported **157 outstanding files** (82 modified, 75 untracked), no staged changes, on `main` at `b504a3d`. GIT-RECON-001 and GIT-FINAL-FIX-001 completed (160 paths after documentation consolidation); the Product Owner authorized a direct-to-`main` foundation checkpoint (GIT-CHECKPOINT-001). No deployment authorization. |
-| Next activity | Foundation Git checkpoint on `main` (GIT-CHECKPOINT-001); development-machine migration starts only after verified backups and inventory. Admissions, Students and Fees remain planned, not delivered. |
+## Implementation status
+
+For current implementation, verification, and blocker status, see [docs/completed-work/PROJECT-STATUS.md](completed-work/PROJECT-STATUS.md). (Historical 10 December 2026 foundation checkpoint snapshots were superseded by the permanent engineering knowledge base under `docs/completed-work/`.)
 
 ## Existing architecture decisions
 
@@ -36,6 +28,34 @@
 | ADR-012 | APPROVED | Synthetic 3-school/3,000-student pilot environment. | Strict production/test data isolation. |
 | ADR-013 | APPROVED | Regulatory changes apply to institutions within the regulation's actual scope, not automatically all customers. | Separate central product capability releases from institution-level effective policy configuration. |
 | ADR-014 | APPROVED | Finance Release 1 = student fees only. | Student fee ledger is in scope. General Ledger, payroll and vendor expenses are deferred. |
+
+## Product catalogue and package architecture — 10 December 2026
+
+**Approved product direction:** The [Master Product Module Catalogue](PRODUCT-SCOPE.md#master-product-module-catalogue--approved-10-december-2026) is the authoritative long-term scope. It contains 4 core foundations, 18 business modules in five functional groups, 1 internal platform module, 15 shared capabilities and 3 interfaces. ADR-006, ADR-007 and ADR-014 continue to govern Release 1; catalogue approval does not expand the MVP or authorize implementation.
+
+The following approved direction supplements the historical register without renumbering existing decisions:
+
+| ID | Decision |
+|---|---|
+| CAT-001 | Maintain one common application and codebase. Authentication, Trust and School foundations are mandatory; roles and permissions remain shared foundational controls. |
+| CAT-002 | Use the approved functional catalogue and stable product IDs for long-term planning. Keep technical module boundaries separate from commercial package definitions. |
+| CAT-003 | Sell business functionality through packages. Student Management and Student Fee Management must be sold together; neither may be sold independently. Earlier unrestricted individual-module and fee-only sale proposals are superseded. Other package compositions, including Admissions placement, remain open. |
+| CAT-004 | Support predefined and customized packages within approved dependency rules, with Trust-wide and school-specific entitlements administered centrally through internal Platform Administration. |
+| CAT-005 | Enforce commercial entitlements independently of roles, permissions and tenant/school boundaries, including APIs, jobs, reports and exports. Preserve canonical student identity and reusable shared data services; exact shared capability boundaries remain open. |
+| CAT-006 | Preserve historical records on module disablement or expiry, subject to applicable retention and lawful deletion requirements. Separate entitlement enforcement from pricing and billing. Pricing, grace periods, detailed lifecycle and billing policies are deferred. |
+| CAT-007 | Complete School Foundation before full Platform Administration and subscription management; establish entitlement enforcement before optional business-module customer acceptance. Preserve web-first delivery and separate implementation approval gates. |
+
+**Design still open:** final commercial package definitions, exact dependency/precedence rules, subscription administration permissions, entitlement schema/API contracts, lifecycle and historical access policy. No database, code, Git or release operation is authorized. The historical 102-decision checkpoint count remains unchanged; CAT-001–CAT-007 are later catalogue alignment records.
+
+## Product identity — 10 December 2026
+
+Approved by the Product Owner in `BRAND-001`; supplements the register without renumbering existing decisions.
+
+| ID | Decision |
+|---|---|
+| BRD-001 | The product is branded **VEENAKSHARA** (वीणाक्षर). The approved artwork in `web/public/brand/` and [BRAND-GUIDELINES.md](BRAND-GUIDELINES.md) are authoritative; the logo is not redesigned and derived variants (emblem, favicon) are extracted from the approved vector artwork. Brand colours (Navy `#082A59`, Purple `#560773`, Gold `#FFB000`) are tokens in the existing frontend design system, used selectively; semantic status colours are unchanged. The application bar shows the emblem, product name and the current authorized institution (school, Trust or "Platform Administration"), taken only from server-reported session data. Technical identifiers (repository, packages, API paths, cookies, environment variables, database objects, Docker names, migrations, permission codes, activity IDs) are not renamed. Trademark (no ™/®), domain and tagline remain pending. |
+
+The historical 102-decision checkpoint count remains unchanged; BRD-001 is a later product-identity record.
 
 ## Checkpoint 003-A and 003-B — Organization and permissions
 
@@ -434,3 +454,12 @@ Local only: not committed, not run on hosted CI, not reachable over HTTP.
 - **One school per standalone-school organization:** enforced in the database (composite foreign key plus unique key on a generated column), not only in application code.
 - **Approvals:** authority comes from a server-side registry; clients cannot supply the approving permission. The production registry is intentionally empty until the Product Owner approves approval types.
 - **Migrations:** `0019` is forward-only; `0018` was made self-contained with a guarded downgrade (DDL unchanged).
+
+## FOUNDATION-CLOSURE-002-ACCEPT — Platform operator verified email (10 December 2026)
+
+**Status:** APPROVED by the Product Owner on acceptance of `FOUNDATION-CLOSURE-002` (10 December 2026). Append-only; supplements `003-B-01`, `004-F-02` and `AUTH-SEC-004`.
+
+- Every platform operator must have an email address verified through this platform's own contact verification before holding any platform authority, **whatever the authentication method** (password, mobile OTP, external identity provider or none). Without it the operator is pending: platform roles are not effective and support grants are not honoured.
+- An external identity provider's verified-email claim is **not** sufficient. A trustworthy, explicitly validated assertion may satisfy the requirement only through a separately approved identity-provider contract; none is approved, so the rule fails closed.
+- Platform authority is never inferred from an email address or domain, and no email or mobile is marked verified automatically.
+- Implementation and evidence: [PLATFORM-ADMINISTRATION.md](completed-work/PLATFORM-ADMINISTRATION.md).

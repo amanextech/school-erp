@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { RoleList } from "@/components/trusts/roles";
 import { RequirePermission } from "@/components/trusts/require";
 
-export const metadata: Metadata = { title: "Roles · School ERP" };
+export const metadata: Metadata = { title: "Roles" };
 
 // TrustShell renders this page only after the server authorizes the Trust.
 export const instant = false;

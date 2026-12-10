@@ -9,10 +9,12 @@ import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 
 import { MyInvitations } from "./my-invitations";
+import { PlatformActivationPending } from "./require";
 import { TrustRecords } from "./trust-records";
 
 export function TrustList() {
-  const { isPlatformOperator } = useAccess();
+  const { isPlatformOperator, me } = useAccess();
+  if (me?.platform_activation_pending) return <PlatformActivationPending />;
   // A platform account holds no Trust membership, and this screen has no support access.
   if (isPlatformOperator) {
     return (

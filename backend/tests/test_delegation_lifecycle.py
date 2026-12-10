@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from org_support import (
+    verify_operator_email,
     Sessions,
     administrator_role,
     give,
@@ -73,6 +74,7 @@ class World:
             login_email="s@platform.test",
             role_code=SUPPORT,
         ).user_id
+        verify_operator_email(sessions, self.operator)
         self.grant = None
         if not school:
             self.grant = run(

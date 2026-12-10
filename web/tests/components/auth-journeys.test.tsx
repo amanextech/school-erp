@@ -57,9 +57,9 @@ describe("Sign in", () => {
     await userEvent.type(await passwordStep(), PASSWORD);
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/trusts"));
-    const login = api.writes().find((call) => call.path === "/auth/login/username")!;
+    const login = api.writes().find((call) => call.path === "/auth/login/password")!;
     expect(login.headers["X-CSRF-Token"]).toBe(api.data.loginCsrf);
-    expect(login.body).toEqual({ username: USER, password: PASSWORD });
+    expect(login.body).toEqual({ identifier_type: "username", identifier: USER, password: PASSWORD });
     expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain(PASSWORD);
     // Nothing was sent to decide the method: the first call is the sign-in itself.
     expect(api.writes().filter((c) => c.path.startsWith("/auth/login"))).toHaveLength(1);
@@ -101,21 +101,77 @@ describe("Sign in", () => {
     expect(await screen.findByText(/did not match|invalid|not correct|incorrect/i)).toBeTruthy();
     expect(screen.queryByText(/session has ended/i)).toBeNull();
     expect(navigation.replace).not.toHaveBeenCalled();
-    expect(api.writes().filter((c) => c.path === "/auth/login/username")).toHaveLength(1);
+    expect(api.writes().filter((c) => c.path === "/auth/login/password")).toHaveLength(1);
   });
 
   it("explains rate limiting", async () => {
     const api = show(<Login />, (a) => (a.data.persona = "signed_out"));
-    api.fail("POST /auth/login/username", 429, "Too many attempts.");
+    api.fail("POST /auth/login/password", 429, "Too many attempts.");
     await userEvent.type(await passwordStep(), PASSWORD);
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText(/too many|try again later|wait/i)).toBeTruthy();
   });
 
+  it("signs in with a verified email and password by default", async () => {
+    const api = show(<Login />, (a) => (a.data.persona = "signed_out"));
+    await userEvent.type(await passwordStep("N@Example.test"), PASSWORD);
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/trusts"));
+    expect(api.writes().find((c) => c.path === "/auth/login/password")!.body).toEqual({
+      identifier_type: "email",
+      identifier: "N@Example.test",
+      password: PASSWORD,
+    });
+    expect(api.writes().filter((c) => c.path.includes("/otp"))).toHaveLength(0);
+  });
+
+  it("signs in with a verified mobile and password", async () => {
+    const api = show(<Login />, (a) => (a.data.persona = "signed_out"));
+    await userEvent.type(await passwordStep("+91 98000 00000"), PASSWORD);
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/trusts"));
+    expect(api.writes().find((c) => c.path === "/auth/login/password")!.body).toEqual({
+      identifier_type: "mobile",
+      identifier: "+91 98000 00000",
+      password: PASSWORD,
+    });
+  });
+
+  it("sends a platform owner to platform administration after signing in", async () => {
+    show(<Login />, (a) => {
+      a.data.persona = "signed_out";
+      a.data.loginPersona = "owner";
+    });
+    await userEvent.type(await passwordStep(), PASSWORD);
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/trusts/platform"));
+  });
+
+  it("sends an owner whose email is not verified to verify it", async () => {
+    show(<Login />, (a) => {
+      a.data.persona = "signed_out";
+      a.data.loginPersona = "owner_pending";
+    });
+    await userEvent.type(await passwordStep(), PASSWORD);
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/account/contacts"));
+  });
+
+  it("still honours a requested same-site destination", async () => {
+    navigation.search = new URLSearchParams({ next: "/account/sessions" });
+    show(<Login />, (a) => {
+      a.data.persona = "signed_out";
+      a.data.loginPersona = "owner";
+    });
+    await userEvent.type(await passwordStep(), PASSWORD);
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/account/sessions"));
+  });
+
   it("requests an email code without claiming it was delivered, then signs in", async () => {
     const api = show(<Login />, (a) => (a.data.persona = "signed_out"));
-    await userEvent.type(await screen.findByLabelText(ID), "n@example.test");
-    await userEvent.click(screen.getByRole("button", { name: "Send verification code" }));
+    await passwordStep("n@example.test");
+    await userEvent.click(screen.getByRole("button", { name: "Email me a sign-in code instead" }));
     expect(await screen.findByText(/asked for a 6-digit code/)).toBeTruthy();
     expect(screen.queryByText(/code was sent/)).toBeNull();
     expect(screen.queryByLabelText("Password")).toBeNull();
@@ -129,8 +185,8 @@ describe("Sign in", () => {
 
   it("signs in with a mobile code", async () => {
     const api = show(<Login />, (a) => (a.data.persona = "signed_out"));
-    await userEvent.type(await screen.findByLabelText(ID), "+919800000000");
-    await userEvent.click(screen.getByRole("button", { name: "Send verification code" }));
+    await passwordStep("+919800000000");
+    await userEvent.click(screen.getByRole("button", { name: "Text me a sign-in code instead" }));
     await userEvent.type(await screen.findByLabelText("6-digit code"), "123456");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/trusts"));
@@ -142,14 +198,15 @@ describe("Sign in", () => {
   it("reads an all-digit value as a mobile number, or as a username when asked", async () => {
     const api = show(<Login />, (a) => (a.data.persona = "signed_out"));
     await userEvent.type(await screen.findByLabelText(ID), "9800000000");
-    expect(screen.getByRole("button", { name: "Send verification code" })).toBeTruthy();
+    expect(screen.getByText("Is this your username, not a mobile number?")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Use it as a username" }));
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     await userEvent.type(await screen.findByLabelText("Password"), PASSWORD);
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() =>
-      expect(api.writes().find((c) => c.path === "/auth/login/username")!.body).toEqual({
-        username: "9800000000",
+      expect(api.writes().find((c) => c.path === "/auth/login/password")!.body).toEqual({
+        identifier_type: "username",
+        identifier: "9800000000",
         password: PASSWORD,
       }),
     );
@@ -157,8 +214,8 @@ describe("Sign in", () => {
 
   it("offers a compact resend action beside Start again on the code step", async () => {
     show(<Login />, (a) => (a.data.persona = "signed_out"));
-    await userEvent.type(await screen.findByLabelText(ID), "n@example.test");
-    await userEvent.click(screen.getByRole("button", { name: "Send verification code" }));
+    await passwordStep("n@example.test");
+    await userEvent.click(screen.getByRole("button", { name: "Email me a sign-in code instead" }));
     const resend = await screen.findByRole("button", { name: /^Resend (code|in \d+s)$/ });
     const back = screen.getByRole("button", { name: "Start again" });
     expect(resend.parentElement).toBe(back.parentElement);
@@ -167,8 +224,8 @@ describe("Sign in", () => {
 
   it("rejects a wrong mobile code", async () => {
     show(<Login />, (a) => (a.data.persona = "signed_out"));
-    await userEvent.type(await screen.findByLabelText(ID), "+919800000000");
-    await userEvent.click(screen.getByRole("button", { name: "Send verification code" }));
+    await passwordStep("+919800000000");
+    await userEvent.click(screen.getByRole("button", { name: "Text me a sign-in code instead" }));
     await userEvent.type(await screen.findByLabelText("6-digit code"), "000000");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText(/That code is not correct, or it has expired/)).toBeTruthy();
@@ -179,8 +236,8 @@ describe("Sign in", () => {
   it("shows provider unavailability plainly", async () => {
     const api = show(<Login />, (a) => (a.data.persona = "signed_out"));
     api.fail("POST /auth/login/mobile/otp", 503, "Not configured.");
-    await userEvent.type(await screen.findByLabelText(ID), "+919800000000");
-    await userEvent.click(screen.getByRole("button", { name: "Send verification code" }));
+    await passwordStep("+919800000000");
+    await userEvent.click(screen.getByRole("button", { name: "Text me a sign-in code instead" }));
     expect(await screen.findByText(/temporarily unavailable|not available|unavailable/i)).toBeTruthy();
   });
 
@@ -194,7 +251,7 @@ describe("Sign in", () => {
     expect((screen.getByLabelText(ID) as HTMLInputElement).getAttribute("aria-invalid")).toBe("true");
     await userEvent.clear(screen.getByLabelText(ID));
     await userEvent.type(screen.getByLabelText(ID), "+12");
-    await userEvent.click(screen.getByRole("button", { name: "Send verification code" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(screen.getByText("Enter a valid mobile number.")).toBeTruthy();
     expect(api.writes().filter((c) => c.path.startsWith("/auth/login"))).toHaveLength(0);
   });

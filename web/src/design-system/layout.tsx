@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { useId, type ButtonHTMLAttributes, type ReactNode } from "react";
 
+import { BrandIdentity } from "./brand";
 import { linkClass } from "./button";
 
 export type Theme = "sky-ocean" | "raven-teal";
@@ -12,12 +13,15 @@ export type Theme = "sky-ocean" | "raven-teal";
 export function AppShell({
   theme = "sky-ocean",
   brandHref = "/",
+  brand,
   nav,
   account,
   children,
 }: {
   theme?: Theme;
   brandHref?: string;
+  /** The product identity; by default the product name alone, with no institution. */
+  brand?: ReactNode;
   nav?: ReactNode;
   account?: ReactNode;
   children: ReactNode;
@@ -32,9 +36,7 @@ export function AppShell({
       </a>
       <header className="on-nav bg-nav text-nav-text">
         <div className="mx-auto flex min-h-12 max-w-6xl flex-wrap items-center gap-x-6 px-4 sm:px-6">
-          <Link href={brandHref} className="py-3 text-sm font-semibold">
-            School ERP
-          </Link>
+          {brand ?? <BrandIdentity href={brandHref} />}
           {nav}
           {account && (
             <div className="ml-auto flex flex-wrap items-center justify-end gap-3 py-2 text-sm">

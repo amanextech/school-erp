@@ -572,6 +572,11 @@
       "title": "Memberships",
       "type": "array"
      },
+     "platform_activation_pending": {
+      "default": false,
+      "title": "Platform Activation Pending",
+      "type": "boolean"
+     },
      "platform_roles": {
       "items": {
        "type": "string"
@@ -2306,6 +2311,51 @@
      "message"
     ],
     "title": "PasswordForgotOut",
+    "type": "object"
+   },
+   "PasswordLoginIn": {
+    "additionalProperties": false,
+    "description": "Unified password sign-in (AUTH-CLOSURE-001).\n\n``identifier_type`` is required and decides how ``identifier`` is read; the server\nnever guesses, so an all-digit value is a username or a mobile number only as stated.\n``email`` and ``mobile`` match only a *verified* contact.",
+    "properties": {
+     "identifier": {
+      "maxLength": 254,
+      "minLength": 1,
+      "title": "Identifier",
+      "type": "string"
+     },
+     "identifier_type": {
+      "enum": [
+       "username",
+       "email",
+       "mobile"
+      ],
+      "title": "Identifier Type",
+      "type": "string"
+     },
+     "next": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next"
+     },
+     "password": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Password",
+      "type": "string"
+     }
+    },
+    "required": [
+     "identifier_type",
+     "identifier",
+     "password"
+    ],
+    "title": "PasswordLoginIn",
     "type": "object"
    },
    "PasswordResetIn": {
@@ -5764,9 +5814,171 @@
     ]
    }
   },
+  "/api/v1/auth/login/password": {
+   "post": {
+    "description": "Authenticate by username, verified email or verified mobile + Argon2id password.",
+    "operationId": "login_with_password_api_v1_auth_login_password_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_login_csrf",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Login Csrf"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PasswordLoginIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AuthSessionOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Invalid credentials"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Invalid or missing CSRF token"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Rate limit exceeded"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Login With Password",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
   "/api/v1/auth/login/username": {
    "post": {
-    "description": "Authenticate a user by username + Argon2id password and issue an HttpOnly session.",
+    "description": "Authenticate a user by username + Argon2id password (retained for compatibility).",
     "operationId": "login_with_username_api_v1_auth_login_username_post",
     "parameters": [
      {
@@ -5857,7 +6069,7 @@
         }
        }
       },
-      "description": "Invalid username or password"
+      "description": "Invalid credentials"
      },
      "403": {
       "content": {

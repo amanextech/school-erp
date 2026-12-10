@@ -5,7 +5,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import { ActionError, useAction } from "@/components/api-states";
-import { Button, Card, FormField, Input, Notice, PageHeader } from "@/design-system";
+import { BrandLogo, Button, Card, FormField, Input, Notice, PageHeader } from "@/design-system";
 import type { ApiResult } from "@/lib/api/client";
 import type { OtpRequested } from "@/lib/api/auth";
 import { messageForCode } from "@/lib/api/messages";
@@ -24,7 +24,11 @@ export function AuthPage({
   footer?: ReactNode;
 }) {
   return (
-    <div className="mx-auto max-w-md space-y-5 py-2 sm:py-8">
+    <div className="mx-auto max-w-md space-y-5 py-2 sm:py-6">
+      {/* The artwork has its own margin, so the negative margin keeps the form close. */}
+      <div className="-mb-4 -mt-3 flex justify-center">
+        <BrandLogo priority className="w-36 sm:w-44" />
+      </div>
       <PageHeader accent title={title} description={description} />
       <Card>{children}</Card>
       {footer && <p className="text-center text-sm text-secondary">{footer}</p>}
