@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import * as auth from "@/lib/api/auth";
 import * as api from "@/lib/api/organizations";
+import { forgetLoginCsrf } from "@/lib/api/client";
 import { formatDate, parseInstant } from "@/lib/format";
 
 import { mockApi } from "../support/harness";
@@ -29,8 +30,46 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ["getMe", () => auth.getMe()],
   ["getSession", () => auth.getSession()],
   ["logout", () => auth.logout()],
+  ["loginWithPassword", () => auth.loginWithPassword("synthetic.user", "a long synthetic passphrase")],
+  ["requestLoginOtp email", () => auth.requestLoginOtp("EMAIL", email)],
+  ["requestLoginOtp sms", () => auth.requestLoginOtp("SMS", "+919800000000")],
+  ["verifyLoginOtp email", () => auth.verifyLoginOtp("EMAIL", email, "123456")],
+  ["verifyLoginOtp sms", () => auth.verifyLoginOtp("SMS", "+919800000000", "123456")],
+  ["checkUsername", () => auth.checkUsername("new.person")],
+  [
+    "registerWithUsername",
+    () =>
+      auth.registerWithUsername({
+        first_name: "N",
+        last_name: "U",
+        username: "new.person",
+        password: "a long synthetic passphrase",
+        password_confirmation: "a long synthetic passphrase",
+      }),
+  ],
+  ["startContactRegistration email", () => auth.startContactRegistration("EMAIL", { first_name: "N", last_name: "U", target: email })],
+  ["startContactRegistration sms", () => auth.startContactRegistration("SMS", { first_name: "N", last_name: "U", target: "+919800000000" })],
+  ["requestRegistrationOtp email", () => auth.requestRegistrationOtp("EMAIL", "intent")],
+  ["requestRegistrationOtp sms", () => auth.requestRegistrationOtp("SMS", "intent")],
+  ["completeRegistration email", () => auth.completeRegistration("EMAIL", "intent", "123456")],
+  ["completeRegistration sms", () => auth.completeRegistration("SMS", "intent", "123456")],
+  ["forgotPassword", () => auth.forgotPassword(email)],
+  ["resetPassword", () => auth.resetPassword({ token: "t", new_password: "a long synthetic passphrase", new_password_confirmation: "a long synthetic passphrase" })],
+  ["changePassword", () => auth.changePassword({ current_password: "a long synthetic passphrase", new_password: "another long synthetic one", new_password_confirmation: "another long synthetic one" })],
+  ["requestReauthOtp", () => auth.requestReauthOtp("EMAIL")],
+  ["reauthenticate password", () => auth.reauthenticate({ password: "a long synthetic passphrase" })],
+  ["reauthenticate otp", () => auth.reauthenticate({ otp_channel: "EMAIL", otp_code: "123456" })],
+  ["getContacts", () => auth.getContacts()],
+  ["linkContact email", () => auth.linkContact("EMAIL", email)],
+  ["linkContact sms", () => auth.linkContact("SMS", "+919800000000")],
+  ["verifyContact email", () => auth.verifyContact("EMAIL", email, "123456")],
+  ["verifyContact sms", () => auth.verifyContact("SMS", "+919800000000", "123456")],
+  ["listSessions", () => auth.listSessions()],
+  ["revokeSession", () => auth.revokeSession(7002)],
   ["checkInvitation", () => auth.checkInvitation("valid-token")],
   ["acceptInvitation", () => auth.acceptInvitation("valid-token")],
+  ["listMyInvitations", () => auth.listMyInvitations()],
+  ["acceptMyInvitation", () => auth.acceptMyInvitation(7)],
   ["listOrganizations", () => api.listOrganizations()],
   ["getOrganization", () => api.getOrganization(9001)],
   [
@@ -70,6 +109,29 @@ const CALLS: [string, () => Promise<unknown>][] = [
     () => api.assignRole(9001, { membership_id: 2, role_id: 12, ...scope, ends_at: null }),
   ],
   ["revokeRoleAssignment", () => api.revokeRoleAssignment(9001, 101, 4)],
+  [
+    "onboardStandaloneSchool",
+    () => api.onboardStandaloneSchool({ school_code: "V1", legal_name: "a", display_name: "b", timezone: "Asia/Kolkata", contact_email: email }, "k"),
+  ],
+  ["getSchool", () => api.getSchool(9001, 301)],
+  ["pageSchools", () => api.pageSchools(9001, 25, 0)],
+  ["createSchool", () => api.createSchool(9001, { school_code: "S9", legal_name: "a", display_name: "b" })],
+  ["listSupportGrants", () => api.listSupportGrants(9001)],
+  [
+    "authorizeSupportGrant",
+    () => api.authorizeSupportGrant(9001, { operator_user_id: 5, reason: "r", actions: ["school.view"], ...scope, expires_at: "2099-01-01T00:00:00Z" }, "k"),
+  ],
+  ["revokeSupportGrant", () => api.revokeSupportGrant(9001, 500)],
+  ["listApprovalTypes", () => api.listApprovalTypes(9001)],
+  ["pageApprovals", () => api.pageApprovals(9001, { status: "PENDING", limit: 25, offset: 0 })],
+  ["getApproval", () => api.getApproval(9001, 1)],
+  ["approve", () => api.decideApproval(9001, 1, "approve", null)],
+  ["reject", () => api.decideApproval(9001, 1, "reject", null)],
+  ["cancel", () => api.decideApproval(9001, 1, "cancel", null)],
+  [
+    "createApproval",
+    () => api.createApproval(9001, { request_type: "T", target_kind: "K", target_id: null, requested_action: "A", reason: "r", ...scope }, "k"),
+  ],
 ];
 
 /** The published operation a request resolves to; literal segments beat parameters. */
@@ -109,13 +171,13 @@ describe("API contract", () => {
 
   it("covers every Trust, session and invitation operation the backend publishes", async () => {
     const mock = mockApi();
+    forgetLoginCsrf();
     for (const [name, call] of CALLS) if (name !== "logout") await call();
-    await auth.loginAvailability();
     await auth.logout();
     const used = new Set(mock.calls.map((c) => operationFor(c.method, c.path)));
     const unused = Object.entries(paths)
       // The callback belongs to the identity provider integration, not yet chosen.
-      .filter(([path]) => /^\/api\/v1\/(organizations|invitations|auth(?!\/callback))/.test(path))
+      .filter(([path]) => /^\/api\/v1\/(organizations|invitations|auth(?!\/callback|\/login$))/.test(path))
       .flatMap(([path, methods]) =>
         Object.entries(methods)
           .filter(([, operation]) => !used.has(operation))

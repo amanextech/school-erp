@@ -73,7 +73,7 @@ describe("Current user and permissions", () => {
     const api = mockApi();
     const first = app();
     await screen.findByText("private records");
-    expect(mainNav().getByRole("link", { name: "Trusts" })).toBeTruthy();
+    expect(mainNav().getByRole("link", { name: "Organizations" })).toBeTruthy();
     expect(mainNav().queryByRole("link", { name: "Register Trust" })).toBeNull();
     expect(screen.getByText("trustee@example.test")).toBeTruthy();
     first.unmount();
@@ -83,7 +83,7 @@ describe("Current user and permissions", () => {
     await screen.findByText("private records");
     expect(mainNav().getByRole("link", { name: "Register Trust" })).toBeTruthy();
     expect(mainNav().getByRole("link", { name: "Platform administration" })).toBeTruthy();
-    expect(mainNav().queryByRole("link", { name: "Trusts" })).toBeNull();
+    expect(mainNav().queryByRole("link", { name: "Organizations" })).toBeNull();
   });
 
   it("keeps platform pages to the owner and Trust records from platform accounts", () => {
@@ -115,7 +115,7 @@ describe("Current user and permissions", () => {
     const Wrapper = withMe(viewer(["organization.view", "membership.view"]));
     render(<TrustShell>content</TrustShell>, { wrapper: Wrapper });
     const tabs = within(await screen.findByRole("navigation", { name: "Trust sections" }));
-    expect(tabs.getAllByRole("link").map((link) => link.textContent)).toEqual(["Profile", "Staff"]);
+    expect(tabs.getAllByRole("link").map((link) => link.textContent)).toEqual(["Profile", "Staff", "Approvals"]);
   });
 
   it.each([
@@ -143,14 +143,13 @@ describe("Current user and permissions", () => {
 });
 
 describe("Session", () => {
-  it("shows sign-in when there is no session, and says it is not set up", async () => {
+  it("shows sign-in when there is no session", async () => {
     const api = mockApi();
     api.data.persona = "signed_out";
     app();
     expect(await screen.findByRole("heading", { name: "Sign in required" })).toBeTruthy();
-    expect(await screen.findByText(/Sign-in has not been set up yet/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/login?next=%2Ftrusts%2F9001");
     expect(screen.queryByText("private records")).toBeNull();
-    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
     expect(screen.queryByLabelText(/password/i)).toBeNull();
   });
 
@@ -161,7 +160,7 @@ describe("Session", () => {
     navigation.pathname = "/trusts/9001";
     app();
     const link = await screen.findByRole("link", { name: "Sign in" });
-    expect(link.getAttribute("href")).toBe("/api/v1/auth/login?next=%2Ftrusts%2F9001");
+    expect(link.getAttribute("href")).toBe("/login?next=%2Ftrusts%2F9001");
   });
 
   it("removes records when the session expires", async () => {

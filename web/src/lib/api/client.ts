@@ -8,6 +8,7 @@
  */
 
 import { parseInstant } from "../format";
+import { messageForCode } from "./messages";
 
 export type FailureKind =
   | "unauthenticated"
@@ -15,6 +16,8 @@ export type FailureKind =
   | "not_found"
   | "conflict"
   | "invalid"
+  | "rate_limited"
+  | "unavailable"
   | "network"
   | "error";
 
@@ -26,6 +29,10 @@ export type ApiFailure = {
   status?: number;
   /** The server's machine-readable code, e.g. INVITATION_EXPIRED. */
   code?: string;
+  /** Quote this when reporting a problem; it identifies the request in the server's logs. */
+  correlationId?: string;
+  /** Seconds the server asks the caller to wait (429). */
+  retryAfter?: number;
 };
 
 export type ApiResult<T> = { ok: true; data: T } | ApiFailure;
@@ -131,6 +138,10 @@ const KINDS: Record<number, FailureKind> = {
   404: "not_found",
   409: "conflict",
   422: "invalid",
+  429: "rate_limited",
+  502: "unavailable",
+  503: "unavailable",
+  504: "unavailable",
 };
 
 const DEFAULT_MESSAGES: Record<FailureKind, string> = {
@@ -139,6 +150,8 @@ const DEFAULT_MESSAGES: Record<FailureKind, string> = {
   not_found: "This record was not found, or it is outside your access.",
   conflict: "This change conflicts with the current record.",
   invalid: "Some details are not valid. Check the form and try again.",
+  rate_limited: "Too many attempts. Please wait a moment and try again.",
+  unavailable: "This service is temporarily unavailable. Please try again shortly.",
   network: "The School ERP server could not be reached. Check your connection and try again.",
   error: "The server could not complete the request. Please try again.",
 };
@@ -231,13 +244,28 @@ async function send<T>(
 
   const kind = KINDS[response.status] ?? "error";
   const code = (body as { code?: string } | null)?.code;
-  // Only conflicts and validation errors carry wording written for the user.
+  const correlationId =
+    (body as { correlation_id?: string } | null)?.correlation_id ??
+    response.headers.get("X-Correlation-ID") ??
+    undefined;
+  const wait = Number(response.headers.get("Retry-After"));
+  // Known codes have wording written for the user; so do conflicts and validation
+  // errors. Anything else gets a generic message, never the server's raw text.
   const message =
     code === "CSRF_INVALID"
       ? "The security check failed, so nothing was changed. Reload the page and try again."
-      : ((kind === "conflict" || kind === "invalid" ? serverMessage(body) : null) ??
+      : (messageForCode(code) ??
+        (kind === "conflict" || kind === "invalid" ? serverMessage(body) : null) ??
         DEFAULT_MESSAGES[kind]);
-  return { ok: false, kind, status: response.status, code, message };
+  return {
+    ok: false,
+    kind,
+    status: response.status,
+    code,
+    message,
+    correlationId,
+    retryAfter: Number.isFinite(wait) && wait > 0 ? wait : undefined,
+  };
 }
 
 export async function request<T>(
@@ -248,10 +276,12 @@ export async function request<T>(
     headers?: Record<string, string>;
     /** For endpoints that also serve signed-out visitors: send a token only if one exists. */
     anonymousAllowed?: boolean;
+    /** Public, read-only POSTs that the server accepts without any CSRF token. */
+    noCsrf?: boolean;
   } = {},
 ): Promise<ApiResult<T>> {
   const attempt = async (): Promise<ApiResult<T>> => {
-    if (method === "GET") return send<T>(method, path, options);
+    if (method === "GET" || options.noCsrf) return send<T>(method, path, options);
     const token = await csrfToken();
     if (!token.ok) {
       if (!(options.anonymousAllowed && token.kind === "unauthenticated")) return token;
@@ -282,6 +312,52 @@ export async function request<T>(
     accessMayHaveChanged();
   } else if (result.ok && method !== "GET") {
     accessMayHaveChanged();
+  }
+  return result;
+}
+
+// --- Public requests (signed out) -------------------------------------------
+// Login, registration and password recovery use a separate token: GET
+// /auth/login/csrf sets a short-lived cookie and returns the value to send back.
+// A failed credential check (401) here means "wrong details", not "session ended",
+// so these never end the session.
+
+let loginCsrf: Promise<ApiResult<CsrfToken>> | null = null;
+
+export const forgetLoginCsrf = () => {
+  loginCsrf = null;
+};
+
+async function loginToken(): Promise<ApiResult<CsrfToken>> {
+  if (loginCsrf) {
+    const held = await loginCsrf;
+    if (held.ok && parseInstant(held.data.expires_at).getTime() - Date.now() > 60_000) return held;
+    forgetLoginCsrf();
+  }
+  loginCsrf ??= send<CsrfToken>("GET", "/auth/login/csrf");
+  const result = await loginCsrf;
+  if (!result.ok) forgetLoginCsrf();
+  return result;
+}
+
+export async function publicPost<T>(
+  path: string,
+  body: unknown,
+  options: { headers?: Record<string, string> } = {},
+): Promise<ApiResult<T>> {
+  const attempt = async (): Promise<ApiResult<T>> => {
+    const token = await loginToken();
+    if (!token.ok) return token;
+    return send<T>("POST", path, {
+      body,
+      headers: { ...options.headers, [token.data.header_name]: token.data.csrf_token },
+    });
+  };
+  let result = await attempt();
+  // The server checks the token before doing anything, so only this is repeated.
+  if (!result.ok && result.code === "CSRF_INVALID") {
+    forgetLoginCsrf();
+    result = await attempt();
   }
   return result;
 }

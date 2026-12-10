@@ -15,11 +15,13 @@ import {
 } from "@/design-system";
 import type { Organization } from "@/lib/api/organizations";
 import { formatDate } from "@/lib/format";
+import { typeLabel } from "@/lib/organization";
 
 export type TrustSummary = Pick<
   Organization,
   "id" | "display_name" | "legal_name" | "status" | "timezone" | "updated_at"
->;
+> &
+  Partial<Pick<Organization, "organization_type">>;
 
 /** The searchable list of Trusts. It shows what it is given and loads nothing. */
 export function TrustRecords({
@@ -81,12 +83,12 @@ export function TrustRecords({
         </EmptyState>
       ) : (
         <DataTable
-          label="Trusts"
+          label="Organizations"
           rows={shown}
           rowKey={(trust) => trust.id}
           columns={[
             {
-              header: "Trust",
+              header: "Organization",
               cell: (trust) => (
                 <>
                   {hrefFor ? (
@@ -100,6 +102,7 @@ export function TrustRecords({
                 </>
               ),
             },
+            { header: "Type", cell: (trust) => typeLabel(trust.organization_type) },
             { header: "Status", cell: (trust) => <StatusBadge status={trust.status} /> },
             { header: "Time zone", cell: (trust) => trust.timezone },
             { header: "Last updated", cell: (trust) => formatDate(trust.updated_at), nowrap: true },

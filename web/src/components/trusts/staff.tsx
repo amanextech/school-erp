@@ -300,7 +300,10 @@ export function Staff() {
               canRevoke={canManage}
               revoke={(id) => revokeMemberInvitation(trust.id, id)}
               forbidden="You don’t have permission to withdraw this invitation."
-              onChanged={() => void invitations.reload()}
+              onChanged={(note) => {
+                setMessage(note ?? "");
+                void invitations.reload();
+              }}
             />
           )}
         </ResourceView>

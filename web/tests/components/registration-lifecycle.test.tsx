@@ -45,7 +45,7 @@ describe("Trust registration", () => {
       "trustee@example.test",
     );
     await userEvent.click(screen.getByRole("button", { name: "Appoint Super Administrator" }));
-    expect(await screen.findByText(/is now the first Super Administrator/)).toBeTruthy();
+    expect(await screen.findByText(/invitation to be the first Super Administrator was recorded/)).toBeTruthy();
     expect(api.writes()[1].path).toBe("/organizations/9003/super-admins/first");
   });
 

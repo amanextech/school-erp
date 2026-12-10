@@ -1,0 +1,36 @@
+/**
+ * Wording for the machine-readable codes the backend sends (docs/FOUNDATION-API-REFERENCE.md,
+ * Parts I and II). Plain language; no account details are ever
+ * revealed here, because the server deliberately does not reveal them either.
+ */
+
+const MESSAGES: Record<string, string> = {
+  INVALID_CREDENTIALS: "The username or password is not correct.",
+  INVALID_OTP: "That code is not correct, or it has expired. Check it, or ask for a new code.",
+  INVALID_RECOVERY_TOKEN:
+    "This reset link is not valid any more. It may have expired or already been used. Ask for a new one.",
+  OTP_COOLDOWN: "A code was sent a moment ago. Please wait before asking for another.",
+  RATE_LIMITED: "Too many attempts. Please wait a moment and try again.",
+  RATE_LIMITER_UNAVAILABLE: "This service is temporarily unavailable. Please try again shortly.",
+  SMS_PROVIDER_NOT_CONFIGURED:
+    "Text messages are not set up on this system yet, so a code cannot be sent. Please contact your administrator.",
+  EMAIL_PROVIDER_NOT_CONFIGURED:
+    "Email is not set up on this system yet, so a code cannot be sent. Please contact your administrator.",
+  RECOVERY_PROVIDER_NOT_CONFIGURED:
+    "Password recovery is not set up on this system yet. Please contact your administrator.",
+  SMS_DELIVERY_FAILED: "We could not send the text message. Please try again shortly.",
+  EMAIL_DELIVERY_FAILED: "We could not send the email. Please try again shortly.",
+  REAUTHENTICATION_REQUIRED: "For your security, confirm it is you before continuing.",
+  REAUTH_CONTACT_UNAVAILABLE:
+    "There is no verified email or mobile number on your account for that option.",
+  REAUTH_PASSWORD_UNAVAILABLE:
+    "Your account has no password. Confirm with a code sent to your email or mobile instead.",
+  INVALID_REGISTRATION_INTENT:
+    "This registration step has expired or is not valid. Please start again.",
+  ORGANIZATION_INACTIVE: "This organization is inactive, so this cannot be done right now.",
+  SELF_GRANT_FORBIDDEN: "Support access cannot be authorized by or for the same person.",
+  CSRF_INVALID: "The security check failed, so nothing was changed. Reload the page and try again.",
+};
+
+export const messageForCode = (code: string | undefined): string | null =>
+  (code && MESSAGES[code]) || null;

@@ -116,7 +116,7 @@ describe("Invitation continuity through sign-in", () => {
     const link = await screen.findByRole("link", { name: "Sign in (opens a new tab)" });
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toContain("noopener");
-    expect(link.getAttribute("href")).toBe("/api/v1/auth/login?next=%2F");
+    expect(link.getAttribute("href")).toBe("/login?next=%2F");
 
     // The person signs in on the other tab, then comes back to this one.
     api.data.persona = "superadmin";

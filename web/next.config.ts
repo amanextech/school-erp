@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  // Hides the idle Next.js development badge (dev only). Build errors, runtime errors and
+  // other diagnostics still appear while developing; production builds are unaffected.
+  devIndicators: false,
   async rewrites() {
     return apiOrigin
       ? [{ source: "/api/v1/:path*", destination: `${apiOrigin}/api/v1/:path*` }]
@@ -17,9 +20,15 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/invitations/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+      // Recovery links carry a one-time secret, and no page of this site is cached publicly.
+      { source: "/reset-password", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+      {
+        source: "/(login|register|forgot-password|reset-password|account/:path*)",
+        headers: [{ key: "Cache-Control", value: "no-store" }],
+      },
     ];
   },
-  logging: { incomingRequests: { ignore: [/\/invitations\//] } },
+  logging: { incomingRequests: { ignore: [/\/invitations\//, /\/reset-password/] } },
   turbopack: {
     rules: {
       "*.css": {

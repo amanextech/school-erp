@@ -15,7 +15,7 @@ describe("Trust records", () => {
   it("lists Trusts with status and a link to details, and searches them", async () => {
     mockApi();
     render(<TrustList />);
-    const table = await screen.findByRole("table", { name: "Trusts" });
+    const table = await screen.findByRole("table", { name: "Organizations" });
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(within(table).getByRole("link", { name: "Saraswati Vidya Mandal" })).toHaveProperty(
       "pathname",
@@ -37,7 +37,8 @@ describe("Trust records", () => {
     for (let id = 1; id <= 150; id += 1) api.data.organizations.push({ ...first, id });
     render(<TrustList />);
     expect(await screen.findByText(/152 of 152 shown/)).toBeTruthy();
-    expect(api.calls).toHaveLength(2);
+    // Two pages of Trusts, plus the check for invitations addressed to this account.
+    expect(api.calls.filter((call) => call.path.startsWith("/organizations"))).toHaveLength(2);
   });
 
   it("shows an empty state", async () => {
@@ -57,7 +58,7 @@ describe("Trust records", () => {
     expect(await screen.findByText(title)).toBeTruthy();
     api.recover();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("table", { name: "Trusts" })).toBeTruthy();
+    expect(await screen.findByRole("table", { name: "Organizations" })).toBeTruthy();
   });
 
   it("explains a network failure", async () => {
@@ -78,7 +79,7 @@ describe("Trust records", () => {
       </AppShell>,
     );
     expect(await screen.findByRole("heading", { name: "Sign in required" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Trusts" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Organizations" })).toBeNull();
   });
 
   it("shows a Trust's tabs only after the server returns it", async () => {

@@ -32,14 +32,19 @@ function MainNav() {
   const { me, isPlatformOperator, isPlatformOwner } = useAccess();
   if (!me) return null;
 
+  // A person who belongs only to a standalone school is not shown "Trusts".
+  const onlySchools =
+    me.memberships.length > 0 && me.memberships.every((m) => m.organization_type === "STANDALONE_SCHOOL");
   const items = [
-    ...(isPlatformOperator ? [] : [["/trusts", "Trusts"]]),
+    ...(isPlatformOperator ? [] : [["/trusts", onlySchools ? "My school" : "Organizations"]]),
     ...(isPlatformOwner
       ? [
           ["/trusts/new", "Register Trust"],
+          ["/trusts/onboard-school", "Onboard school"],
           ["/trusts/platform", "Platform administration"],
         ]
       : []),
+    ["/account", "My account"],
   ];
   const current = (href: string) =>
     href === "/trusts"
@@ -60,7 +65,9 @@ function Account() {
 
   return (
     <>
-      <span className="max-w-56 truncate text-nav-muted">{status.me.user.login_email}</span>
+      <span className="max-w-56 truncate text-nav-muted">
+        {status.me.user.login_email ?? status.me.user.username ?? "Signed in"}
+      </span>
       <NavButton disabled={pending} onClick={() => void run(signOut)}>
         {pending ? "Signing out…" : "Sign out"}
       </NavButton>

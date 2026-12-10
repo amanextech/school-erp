@@ -1,11 +1,12 @@
 "use client";
 
-import { useParams, usePathname } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, type ReactNode } from "react";
 
 import { ResourceView } from "@/components/api-states";
-import { BackLink, PageHeader, StatusBadge, Tabs } from "@/design-system";
+import { BackLink, FormField, Notice, PageHeader, Select, StatusBadge, Tabs } from "@/design-system";
 import { getOrganization, type Organization } from "@/lib/api/organizations";
+import { typeLabel } from "@/lib/organization";
 import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 
@@ -28,6 +29,9 @@ const TABS: [path: string, label: string, needs: string[]][] = [
   ["/staff", "Staff", ["membership.view"]],
   ["/roles", "Roles", ["role.view"]],
   ["/assignments", "Role assignments", ["role.view"]],
+  ["/schools", "Schools", ["school.view"]],
+  ["/support", "Support access", ["support_grant.view"]],
+  ["/approvals", "Approvals", []],
 ];
 
 /** Name, status and tabs for one Trust. Nothing shows until the server allows it. */
@@ -41,18 +45,64 @@ export function TrustShell({ children }: { children: ReactNode }) {
     }
     return getOrganization(id);
   }, `trust-${trustId}`);
-  const { can } = useAccess(id);
+  const { can, me } = useAccess(id);
+  const router = useRouter();
   const base = `/trusts/${trustId}`;
+  // Only memberships that work: a revoked membership or inactive organization is not a choice.
+  const choices = (me?.memberships ?? []).filter(
+    (item) => item.membership_status === "ACTIVE" && item.organization_status === "ACTIVE",
+  );
+  const section = TABS.map(([path]) => path).find((path) => path && pathname.startsWith(`${base}${path}`)) ?? "";
 
   return (
     <div className="space-y-5">
       <nav aria-label="Breadcrumb">
-        <BackLink href="/trusts">All Trusts</BackLink>
+        <BackLink href="/trusts">All organizations</BackLink>
       </nav>
+      {choices.length > 1 && (
+        <div className="max-w-sm">
+          <FormField label="Switch organization">
+            {(props) => (
+              <Select
+                {...props}
+                value={choices.some((item) => item.organization_id === id) ? String(id) : ""}
+                onChange={(event) => router.push(`/trusts/${event.target.value}${section}`)}
+              >
+                {!choices.some((item) => item.organization_id === id) && (
+                  <option value="" disabled>
+                    Choose an organization
+                  </option>
+                )}
+                {choices.map((item) => (
+                  <option key={item.organization_id} value={item.organization_id}>
+                    {item.display_name} ({typeLabel(item.organization_type)})
+                  </option>
+                ))}
+              </Select>
+            )}
+          </FormField>
+        </div>
+      )}
       <ResourceView resource={resource} onRetry={retry} label="Loading Trust">
         {(trust) => (
           <Context.Provider key={trust.id} value={{ trust, reload }}>
-            <PageHeader title={trust.display_name} badge={<StatusBadge status={trust.status} />} />
+            <PageHeader
+              title={trust.display_name}
+              description={typeLabel(trust.organization_type)}
+              badge={<StatusBadge status={trust.status} />}
+            />
+            {trust.onboarding_status === "PENDING" && (
+              <Notice tone="warning">
+                Onboarding of this school has not finished, so it cannot be used yet. A platform
+                owner can finish it by submitting the same details again.
+              </Notice>
+            )}
+            {trust.status === "INACTIVE" && trust.onboarding_status !== "PENDING" && (
+              <Notice tone="warning">
+                This organization is inactive. Records can be read, but most changes are refused
+                until it is activated again.
+              </Notice>
+            )}
             <Tabs
               label="Trust sections"
               items={TABS.filter(([, , needs]) => needs.every((code) => can(code))).map(

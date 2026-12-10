@@ -81,7 +81,7 @@ export function RegisterTrust() {
     <div className="mx-auto max-w-2xl space-y-4">
       <PageHeader
         title="Register a Trust"
-        description="For a trust, society, school group or standalone school. Only a platform owner can register one."
+        description="For a trust, society or school group. A standalone school is onboarded separately. Only a platform owner can do either."
       />
       <Card>
         <form onSubmit={submit} noValidate className="space-y-4">

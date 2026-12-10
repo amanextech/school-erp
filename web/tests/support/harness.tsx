@@ -38,7 +38,7 @@ export function mockApi() {
     calls,
     writes: () => calls.filter((call) => call.method !== "GET"),
     /** Requests other than fetching the CSRF token. */
-    sent: () => calls.filter((call) => call.path !== "/auth/csrf"),
+    sent: () => calls.filter((call) => call.path !== "/auth/csrf" && call.path !== "/auth/login/csrf"),
     fail(route: string, status: number, message = "Refused.") {
       failures.set(route, { status, body: { code: "X", message, details: null } });
     },

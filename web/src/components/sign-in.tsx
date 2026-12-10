@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
 
 import { Button, Panel, buttonClass } from "@/design-system";
-import { loginAvailability, loginPath } from "@/lib/api/auth";
 
-/** Sign-in is done by an external identity provider; there is no password form here. */
+/** Signed-out state for a private screen: a way to sign in, then back to this page. */
 export function SignInPanel({
   next,
   onRetry,
@@ -20,46 +19,30 @@ export function SignInPanel({
   /** Keep this page, and anything it holds only in memory, open while signing in. */
   newTab?: boolean;
 }) {
-  const [login, setLogin] = useState<Awaited<ReturnType<typeof loginAvailability>>>();
-
-  useEffect(() => {
-    let wanted = true;
-    void loginAvailability().then((result) => wanted && setLogin(result));
-    return () => {
-      wanted = false;
-    };
-  }, []);
-
   return (
     <Panel title={title} headingLevel={headingLevel} role="alert">
       <p>
-        You are not signed in, your session has expired, or your account cannot currently sign
-        in. Records are shown only to signed-in, authorised users.
+        You are not signed in, or your session has ended. It can end when you sign out, when
+        you sign in somewhere else and sign out there, after a long time without activity, or
+        if your account is no longer available. Records are shown only to signed-in, authorised
+        users.
       </p>
-      {login === "not_configured" && (
-        <p className="font-medium text-primary">
-          Sign-in has not been set up yet. Your administrator needs to connect an identity
-          provider before anyone can sign in.
-        </p>
-      )}
-      {login === "unknown" && (
-        <p className="font-medium text-primary">
-          The sign-in service could not be reached. Check your connection, then check again.
-        </p>
-      )}
       <div className="flex flex-wrap gap-2">
-        {login === "available" && (
-          // A full navigation: the server redirects to the identity provider.
-          <a
-            href={loginPath(next)}
-            className={buttonClass("primary")}
-            {...(newTab && { target: "_blank", rel: "noopener" })}
-          >
-            {newTab ? "Sign in (opens a new tab)" : "Sign in"}
-          </a>
-        )}
+        <Link
+          href={`/login?next=${encodeURIComponent(next)}`}
+          className={buttonClass("primary")}
+          {...(newTab && { target: "_blank", rel: "noopener" })}
+        >
+          {newTab ? "Sign in (opens a new tab)" : "Sign in"}
+        </Link>
         <Button onClick={onRetry}>Check again</Button>
       </div>
+      <p className="text-sm">
+        New to School ERP?{" "}
+        <Link href="/register" className="font-medium text-link underline-offset-2 hover:underline">
+          Create an account
+        </Link>
+      </p>
     </Panel>
   );
 }

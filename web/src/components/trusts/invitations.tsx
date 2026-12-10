@@ -15,7 +15,7 @@ export function invitationState(invitation: Invitation) {
 }
 
 export const INVITATION_CREATED = (email: string) =>
-  `Invitation recorded for ${email}. No email is sent yet, so they have not received an invitation link.`;
+  `Invitation recorded for ${email}. No email is sent yet: they will see it, and can accept it, after signing in with that verified email address.`;
 
 export function InvitationTable({
   label,
@@ -33,7 +33,8 @@ export function InvitationTable({
   canRevoke: boolean;
   revoke: (invitationId: number) => Promise<ApiResult<Invitation>>;
   forbidden: string;
-  onChanged: () => void;
+  /** Called after a change; `message` says what happened, so no earlier notice lingers. */
+  onChanged: (message?: string) => void;
 }) {
   const [target, setTarget] = useState<Invitation | null>(null);
 
@@ -83,11 +84,11 @@ export function InvitationTable({
           danger
           forbidden={forbidden}
           action={() => revoke(target.id)}
-          onConflict={onChanged}
+          onConflict={() => onChanged("")}
           onClose={() => setTarget(null)}
           onDone={() => {
             setTarget(null);
-            onChanged();
+            onChanged(`The invitation for ${target.invited_email} was withdrawn.`);
           }}
         >
           <p>

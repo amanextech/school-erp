@@ -8,6 +8,7 @@ import { listOrganizations } from "@/lib/api/organizations";
 import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 
+import { MyInvitations } from "./my-invitations";
 import { TrustRecords } from "./trust-records";
 
 export function TrustList() {
@@ -28,11 +29,12 @@ export function TrustList() {
 }
 
 function Records() {
-  const { resource, retry } = useResource(listOrganizations, "organizations");
+  const { resource, retry, reload } = useResource(listOrganizations, "organizations");
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Trusts" description="Trusts and school organisations you are authorised to see." />
+      <PageHeader title="Organizations" description="Trusts and standalone schools you are authorised to see." />
+      <MyInvitations onAccepted={() => void reload()} />
       <ResourceView resource={resource} onRetry={retry} label="Loading Trusts">
         {(trusts) =>
           trusts.length === 0 ? (

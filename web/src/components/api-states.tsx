@@ -14,6 +14,8 @@ const FAILURE_TITLES: Record<ApiFailure["kind"], string> = {
   not_found: "Not found",
   conflict: "The record has changed",
   invalid: "Request not accepted",
+  rate_limited: "Please wait a moment",
+  unavailable: "Service unavailable",
   network: "Can’t reach the server",
   error: "Something went wrong",
 };
@@ -22,6 +24,9 @@ export function FailureState({ failure, onRetry }: { failure: ApiFailure; onRetr
   return (
     <ErrorState title={FAILURE_TITLES[failure.kind]} onRetry={onRetry}>
       {failure.message}
+      {failure.correlationId && (
+        <span className="mt-2 block text-xs">Reference: {failure.correlationId}</span>
+      )}
     </ErrorState>
   );
 }
@@ -87,6 +92,9 @@ export function ActionError({
       {failure.kind === "forbidden" && forbidden && !SECURITY_CODES.includes(failure.code ?? "")
         ? forbidden
         : failure.message}
+      {failure.correlationId && (
+        <span className="mt-1 block text-xs">Reference: {failure.correlationId}</span>
+      )}
       {failure.kind === "conflict" && onReload && (
         <Button className="mt-2 block" onClick={onReload}>
           Load the latest version

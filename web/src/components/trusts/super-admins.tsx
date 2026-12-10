@@ -130,7 +130,10 @@ export function SuperAdmins() {
               canRevoke={isSuperAdmin}
               revoke={(id) => revokeSuperAdminInvitation(trust.id, id)}
               forbidden="Only an active Super Administrator of this Trust can withdraw this."
-              onChanged={() => void invitations.reload()}
+              onChanged={(note) => {
+                setMessage(note ?? "");
+                void invitations.reload();
+              }}
             />
           )}
         </ResourceView>

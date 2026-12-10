@@ -4,17 +4,19 @@ import { useState, type FormEvent } from "react";
 
 import { ActionError, useAction } from "@/components/api-states";
 import { Button, FormField, Input, Notice } from "@/design-system";
-import { appointFirstSuperAdmin, type SuperAdmin } from "@/lib/api/organizations";
+import { appointFirstSuperAdmin, type Invitation } from "@/lib/api/organizations";
 import { emailError } from "@/lib/format";
 
 export function TimezoneField({
   value,
   onChange,
   error,
+  disabled,
 }: {
   value: string;
   onChange: (value: string) => void;
   error?: string;
+  disabled?: boolean;
 }) {
   return (
     <FormField label="Time zone" error={error} hint="For schools in India, use Asia/Kolkata.">
@@ -24,6 +26,7 @@ export function TimezoneField({
             {...props}
             list="time-zones"
             maxLength={64}
+            disabled={disabled}
             value={value}
             onChange={(event) => onChange(event.target.value)}
           />
@@ -47,11 +50,11 @@ export function FirstAdminForm({
 }: {
   /** `null` while no valid Trust has been chosen. */
   organizationId: number | null;
-  onDone?: (admin: SuperAdmin) => void;
+  onDone?: (invitation: Invitation) => void;
 }) {
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string>();
-  const [appointed, setAppointed] = useState<SuperAdmin | null>(null);
+  const [appointed, setAppointed] = useState<Invitation | null>(null);
   const { pending, failure, run } = useAction();
 
   async function submit(event: FormEvent) {
@@ -69,8 +72,10 @@ export function FirstAdminForm({
   if (appointed) {
     return (
       <Notice tone="success">
-        {appointed.login_email} is now the first Super Administrator. They can use this access once
-        they can sign in with this email address; no email has been sent.
+        An invitation to be the first Super Administrator was recorded for{" "}
+        {appointed.invited_email}. They get access only after signing in as the account that has
+        verified this email address and accepting it. Appointing again replaces it until then. No
+        email has been sent.
       </Notice>
     );
   }
@@ -80,7 +85,7 @@ export function FirstAdminForm({
       <FormField
         label="First Super Administrator’s email"
         error={error}
-        hint="Usually a trustee. This can be done only once for a Trust."
+        hint="Usually a trustee. Once someone has accepted, this cannot be done again."
       >
         {(props) => (
           <Input

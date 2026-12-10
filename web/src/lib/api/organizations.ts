@@ -3,12 +3,17 @@
  * backend/app/api/schemas.py; tests/contract checks them against its OpenAPI.
  */
 
-import { fetchAll, request, type ApiResult } from "./client";
+import { fetchAll, request, type ApiResult, type Page } from "./client";
 
 export type { ApiFailure, ApiResult, FailureKind } from "./client";
 
+export type OrganizationType = "TRUST" | "STANDALONE_SCHOOL";
+
 export interface Organization {
   id: number;
+  organization_type: OrganizationType;
+  /** PENDING until a standalone school's onboarding has finished; never operational then. */
+  onboarding_status: "PENDING" | "COMPLETE";
   legal_name: string;
   display_name: string;
   timezone: string;
@@ -156,8 +161,12 @@ export const setOrganizationActive = (
 export const listSuperAdmins = (id: number) =>
   items(request<List<SuperAdmin>>("GET", `${org(id)}/super-admins`));
 
+/**
+ * Appoints by invitation: no account or membership exists until the person signs in with
+ * this email address verified and accepts (see `listMyInvitations`).
+ */
 export const appointFirstSuperAdmin = (id: number, login_email: string) =>
-  request<SuperAdmin>("POST", `${org(id)}/super-admins/first`, { body: { login_email } });
+  request<Invitation>("POST", `${org(id)}/super-admins/first`, { body: { login_email } });
 
 export const listSuperAdminInvitations = (id: number) =>
   items(request<List<Invitation>>("GET", `${org(id)}/super-admins/invitations`));
@@ -250,4 +259,192 @@ export const revokeRoleAssignment = (
 ) =>
   request<RoleAssignment>("POST", `${org(id)}/role-assignments/${assignmentId}/revoke`, {
     body: { expected_row_version },
+  });
+
+// --- Standalone-school onboarding (TRUST-014) ---------------------------------------
+export interface SchoolDetails {
+  school_code: string;
+  legal_name: string;
+  display_name: string;
+  timezone: string;
+  contact_email?: string | null;
+  contact_phone?: string | null;
+  contact_address?: string | null;
+}
+
+/**
+ * One call creates (or resumes) the organization and its single school. Retrying with
+ * the same Idempotency-Key resumes after a failure; a new key for the same school is a
+ * conflict, so a key must be kept for as long as the same details are being sent.
+ */
+export const onboardStandaloneSchool = (body: SchoolDetails, idempotencyKey: string) =>
+  request<{ organization: Organization; school: School }>("POST", "/organizations/standalone-school", {
+    body,
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
+
+// --- Schools (minimum needed by the Trust Foundation) -------------------------------
+export interface School {
+  id: number;
+  organization_id: number;
+  school_code: string;
+  legal_name: string;
+  display_name: string;
+  contact_email: string | null;
+  contact_phone: string | null;
+  contact_address: string | null;
+  status: "ACTIVE" | "INACTIVE";
+  created_at: string;
+  updated_at: string;
+  row_version: number;
+}
+
+export const pageSchools = (id: number, limit: number, offset: number) =>
+  request<Page<School>>("GET", `${org(id)}/schools?limit=${limit}&offset=${offset}`);
+
+export const getSchool = (id: number, schoolId: number) =>
+  request<School>("GET", `${org(id)}/schools/${schoolId}`);
+
+export const createSchool = (
+  id: number,
+  body: { school_code: string; legal_name: string; display_name: string },
+) => request<School>("POST", `${org(id)}/schools`, { body });
+
+// --- Support access (TRUST-012) -------------------------------------------------------
+export interface SupportGrant {
+  id: number;
+  organization_id: number;
+  scope_type: ScopeType;
+  school_id: number | null;
+  operator_id: number;
+  authorized_by_membership_id: number;
+  reason: string;
+  actions: string[];
+  status: "ACTIVE" | "REVOKED" | "EXPIRED" | "SCHEDULED";
+  starts_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  revoked_by_membership_id: number | null;
+  renews_grant_id: number | null;
+  correlation_id: string;
+  created_at: string;
+  row_version: number;
+}
+
+export const listSupportGrants = (id: number) =>
+  request<{ items: SupportGrant[]; total: number }>("GET", `${org(id)}/support-grants`);
+
+export const authorizeSupportGrant = (
+  id: number,
+  body: {
+    operator_user_id: number;
+    reason: string;
+    actions: string[];
+    scope_type: ScopeType;
+    school_id: number | null;
+    expires_at: string;
+  },
+  idempotencyKey: string,
+) =>
+  request<SupportGrant>("POST", `${org(id)}/support-grants`, {
+    body,
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
+
+export const revokeSupportGrant = (id: number, grantId: number) =>
+  request<SupportGrant>("POST", `${org(id)}/support-grants/${grantId}/revoke`);
+
+// --- Approvals (TRUST-013) --------------------------------------------------------------
+export type ApprovalStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "EXPIRED";
+
+export interface ApprovalType {
+  request_type: string;
+  description: string;
+  target_kinds: string[];
+  actions: string[];
+  scopes: ScopeType[];
+  create_permission: string;
+  approve_permission: string;
+  default_validity_seconds: number;
+  max_validity_seconds: number;
+}
+
+export interface ApprovalRequest {
+  id: number;
+  organization_id: number;
+  scope_type: ScopeType;
+  school_id: number | null;
+  request_type: string;
+  target_kind: string;
+  target_id: number | null;
+  requested_action: string;
+  payload_json: Record<string, unknown> | null;
+  reason: string;
+  required_permission: string;
+  requested_by_user_id: number;
+  status: ApprovalStatus;
+  expires_at: string | null;
+  decided_at: string | null;
+  decided_by_user_id: number | null;
+  decision_remarks: string | null;
+  executed_at: string | null;
+  executed_by_user_id: number | null;
+  correlation_id: string;
+  created_at: string;
+  updated_at: string;
+  row_version: number;
+}
+
+export interface ApprovalDecision {
+  id: number;
+  actor_user_id: number;
+  decision: string;
+  remarks: string | null;
+  created_at: string;
+}
+
+export const listApprovalTypes = (id: number) =>
+  request<{ items: ApprovalType[]; total: number }>("GET", `${org(id)}/approvals/types`);
+
+export const pageApprovals = (
+  id: number,
+  query: { status?: ApprovalStatus | ""; limit: number; offset: number },
+) => {
+  const params = new URLSearchParams({ limit: String(query.limit), offset: String(query.offset) });
+  if (query.status) params.set("status", query.status);
+  return request<Page<ApprovalRequest>>("GET", `${org(id)}/approvals?${params}`);
+};
+
+export const getApproval = (id: number, requestId: number) =>
+  request<{ request: ApprovalRequest; history: ApprovalDecision[] }>(
+    "GET",
+    `${org(id)}/approvals/${requestId}`,
+  );
+
+export const decideApproval = (
+  id: number,
+  requestId: number,
+  decision: "approve" | "reject" | "cancel",
+  remarks: string | null,
+) =>
+  request<ApprovalRequest>("POST", `${org(id)}/approvals/${requestId}/${decision}`, {
+    body: { remarks },
+  });
+
+export const createApproval = (
+  id: number,
+  body: {
+    request_type: string;
+    target_kind: string;
+    target_id: number | null;
+    requested_action: string;
+    reason: string;
+    scope_type: ScopeType;
+    school_id: number | null;
+  },
+  idempotencyKey: string,
+) =>
+  request<ApprovalRequest>("POST", `${org(id)}/approvals`, {
+    body,
+    headers: { "Idempotency-Key": idempotencyKey },
   });
