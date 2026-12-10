@@ -33,6 +33,10 @@ const STATUS: Record<string, [BadgeTone, string]> = {
   WITHDRAWN: ["grey", "Withdrawn"],
   EXPIRED: ["grey", "Expired"],
   SCHEDULED: ["blue", "Scheduled"],
+  APPROVED: ["green", "Approved"],
+  REJECTED: ["red", "Rejected"],
+  CANCELLED: ["grey", "Cancelled"],
+  COMPLETE: ["green", "Complete"],
 };
 
 export function StatusBadge({ status }: { status: string }) {

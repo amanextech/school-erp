@@ -43,9 +43,12 @@ Import from `@/design-system` only.
 | `Card`, `CardLink`, `Panel`, `StatCard`, `Disclosure` | Surfaces |
 | `DetailList` | Labelled values of one record |
 | `Tabs`, `BackLink` | Movement within a record |
-| `Button`, `buttonClass`, `linkClass` | Actions and links |
+| `Button`, `buttonClass`, `linkClass`, `LinkButton` | Actions and links (`LinkButton`: an in-text action styled as a link) |
 | `FormField`, `Input`, `Select`, `Textarea`, `Checkbox`, `FieldGroup`, `FieldError` | Forms |
-| `DataTable` | Table on wide screens, labelled cards on phones |
+| `PasswordField` | Password box with Show / Hide inside its border, full field width (added for authentication) |
+| `InputWithAction`, `InputAction` | An input with one small action (Show, Change) inside its border, so it keeps the width of every other field |
+| `SegmentedControl` | Exclusive choices that switch the form below (no longer used by sign-in or registration, which use one form) |
+| `DataTable`, `Pagination` | Table on wide screens, labelled cards on phones; Previous / Next (`Pagination` added for Trust lists) |
 | `Dialog`, `FormDialog`, `ConfirmationDialog` | Modal work, one size |
 | `Badge`, `StatusBadge` | Record state |
 | `Notice`, `LoadingState`, `EmptyState`, `ErrorState` | Feedback |

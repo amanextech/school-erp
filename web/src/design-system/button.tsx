@@ -27,3 +27,8 @@ export function Button({
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) {
   return <button type={type} className={`${buttonClass(variant)} ${className}`} {...props} />;
 }
+
+/** An in-text action that looks like a link but changes the screen, not the page. */
+export function LinkButton({ className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" className={`${linkClass} ${className}`} {...props} />;
+}

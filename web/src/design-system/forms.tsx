@@ -1,5 +1,6 @@
 import {
   useId,
+  type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -11,6 +12,40 @@ const CONTROL =
 
 export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={`${CONTROL} ${className}`} {...props} />;
+}
+
+/**
+ * An input with one small action (Show, Change, …) drawn inside its border, so the
+ * control keeps the full width of every other field. `reserve` is the right-hand space
+ * kept clear for the action; it must fit the action's longest label.
+ */
+export function InputWithAction({
+  action,
+  reserve = "4.5rem",
+  className = "",
+  style,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { action: ReactNode; reserve?: string }) {
+  return (
+    <div className="relative">
+      <Input {...props} className={className} style={{ ...style, paddingRight: reserve }} />
+      <div className="absolute inset-y-1 right-1 flex items-stretch">{action}</div>
+    </div>
+  );
+}
+
+/** The button to place in `InputWithAction`. Always `type="button"`. */
+export function InputAction({
+  className = "",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      className={`rounded-[calc(var(--radius-control)-0.25rem)] px-3 text-sm font-medium text-heading hover:bg-surface-muted disabled:text-secondary ${className}`}
+      {...props}
+    />
+  );
 }
 
 export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
@@ -47,6 +82,45 @@ export function FieldGroup({ legend, children }: { legend: string; children: Rea
       </legend>
       {children}
     </fieldset>
+  );
+}
+
+/** A set of mutually exclusive choices that switch the form below (not page navigation). */
+export function SegmentedControl<T extends string>({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  options: { value: T; label: string }[];
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="grid gap-1 rounded-control bg-surface-muted p-1"
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+    >
+      {options.map((option) => {
+        const current = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={current}
+            onClick={() => onChange(option.value)}
+            className={`min-h-10 rounded-control px-2 text-sm font-medium transition-colors ${
+              current ? "bg-action text-on-action" : "text-heading hover:bg-surface"
+            }`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

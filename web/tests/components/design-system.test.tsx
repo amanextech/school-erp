@@ -137,7 +137,7 @@ describe("Theme B preview", () => {
     const { container } = render(<RavenTealPreview />);
     expect(container.querySelector("[data-theme]")?.getAttribute("data-theme")).toBe("raven-teal");
     expect(screen.getByText(/fictional demonstration\s+data/)).toBeTruthy();
-    const rows = within(screen.getByRole("table", { name: "Trusts" })).getAllByRole("row");
+    const rows = within(screen.getByRole("table", { name: "Organizations" })).getAllByRole("row");
     expect(rows.slice(1)).toHaveLength(4);
     for (const row of rows.slice(1)) expect(row.textContent).toContain("(fictional record)");
     expect(within(screen.getByRole("table")).queryByRole("link")).toBeNull();
@@ -148,5 +148,75 @@ describe("Theme B preview", () => {
     await userEvent.click(screen.getByRole("button", { name: "Deactivate" }));
     expect(screen.getByText(/nothing was deactivated/)).toBeTruthy();
     expect(api.calls).toHaveLength(0);
+  });
+});
+
+describe("Added shared components", () => {
+  it("SegmentedControl reports its pressed option", async () => {
+    const { SegmentedControl } = await import("@/design-system");
+    const seen: string[] = [];
+    render(
+      <SegmentedControl
+        label="Method"
+        value="a"
+        onChange={(value: string) => seen.push(value)}
+        options={[
+          { value: "a", label: "A" },
+          { value: "b", label: "B" },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "A" }).getAttribute("aria-pressed")).toBe("true");
+    await userEvent.click(screen.getByRole("button", { name: "B" }));
+    expect(seen).toEqual(["b"]);
+  });
+
+  it("PasswordField hides the value until asked", async () => {
+    const { PasswordField } = await import("@/design-system");
+    render(<PasswordField label="Secret" value="x" onChange={() => {}} />);
+    const input = screen.getByLabelText("Secret") as HTMLInputElement;
+    expect(input.type).toBe("password");
+    await userEvent.click(screen.getByRole("button", { name: /show/i }));
+    expect(input.type).toBe("text");
+  });
+
+  it("PasswordField keeps Show / Hide inside the field, at full width", async () => {
+    const { PasswordField } = await import("@/design-system");
+    render(<PasswordField label="Secret" value="x" onChange={() => {}} />);
+    const input = screen.getByLabelText("Secret") as HTMLInputElement;
+    expect(input.className).toContain("w-full");
+    expect(input.style.paddingRight).not.toBe("");
+    const toggle = screen.getByRole("button", { name: /show/i });
+    expect(input.parentElement!.contains(toggle)).toBe(true);
+    expect(toggle.getAttribute("type")).toBe("button");
+  });
+
+  it("InputWithAction runs its action without submitting the form", async () => {
+    const { InputWithAction, InputAction } = await import("@/design-system");
+    const clicks: string[] = [];
+    const submitted = vi.fn((event: React.FormEvent) => event.preventDefault());
+    render(
+      <form onSubmit={submitted}>
+        <InputWithAction
+          aria-label="Field"
+          readOnly
+          value="v"
+          action={<InputAction onClick={() => clicks.push("change")}>Change</InputAction>}
+        />
+      </form>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(clicks).toEqual(["change"]);
+    expect(submitted).not.toHaveBeenCalled();
+    expect((screen.getByLabelText("Field") as HTMLInputElement).className).toContain("w-full");
+  });
+
+  it("Pagination moves by page and stops at the ends", async () => {
+    const { Pagination } = await import("@/design-system");
+    const moves: number[] = [];
+    render(<Pagination offset={0} limit={25} total={60} onChange={(offset: number) => moves.push(offset)} />);
+    expect((screen.getByRole("button", { name: /previous/i }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: /next/i }));
+    expect(moves).toEqual([25]);
   });
 });

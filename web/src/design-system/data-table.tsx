@@ -70,3 +70,36 @@ export function DataTable<T>({
     </div>
   );
 }
+
+/** Previous / Next for a paged list, with "Showing 1-50 of 120". */
+export function Pagination({
+  offset,
+  limit,
+  total,
+  onChange,
+}: {
+  offset: number;
+  limit: number;
+  total: number;
+  onChange: (offset: number) => void;
+}) {
+  if (total <= limit) return null;
+  const first = total === 0 ? 0 : offset + 1;
+  const last = Math.min(offset + limit, total);
+  const step = "min-h-10 rounded-control border border-line bg-surface px-3 text-sm font-medium text-heading hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50";
+  return (
+    <nav aria-label="Pages" className="flex flex-wrap items-center justify-between gap-2 text-sm text-secondary">
+      <span>
+        Showing {first}–{last} of {total}
+      </span>
+      <span className="flex gap-2">
+        <button type="button" className={step} disabled={offset <= 0} onClick={() => onChange(Math.max(0, offset - limit))}>
+          Previous
+        </button>
+        <button type="button" className={step} disabled={offset + limit >= total} onClick={() => onChange(offset + limit)}>
+          Next
+        </button>
+      </span>
+    </nav>
+  );
+}
