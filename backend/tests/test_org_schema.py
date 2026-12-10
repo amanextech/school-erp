@@ -25,7 +25,14 @@ def test_keys_and_indexes(migrator_engine: Engine) -> None:
     }
     assert foreign_keys == {
         "organization": set(),
-        "school": {(("organization_id",), "organization", ("id",))},
+        "school": {
+            (("organization_id",), "organization", ("id",)),
+            (
+                ("organization_id", "organization_type"),
+                "organization",
+                ("id", "organization_type"),
+            ),
+        },
         "campus": {(("organization_id",), "organization", ("id",))},
         "school_campus_assignment": {
             (("organization_id", "school_id"), "school", ("organization_id", "id")),
@@ -43,6 +50,8 @@ def test_keys_and_indexes(migrator_engine: Engine) -> None:
     assert indexes("school", True) == {
         ("organization_id", "school_code"),
         ("organization_id", "id"),
+        # FOUNDATION-FIX-001 F-10: one school per standalone-school organization.
+        ("organization_id", "standalone_slot"),
     }
     assert indexes("campus", True) == {
         ("organization_id", "campus_code"),

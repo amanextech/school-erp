@@ -6,6 +6,7 @@ identity, and nothing here restores access.
 """
 
 import inspect
+import os
 
 import pytest
 from audit_support import events, writes_failing
@@ -296,6 +297,44 @@ def test_no_replacement_administrator_can_be_appointed(sessions: Sessions, world
     ) == []
 
 
+def _recovery_diagnostics(sessions: Sessions, tenant, suspension, error: Exception) -> str:
+    """Capture non-sensitive recovery precondition state on unexpected Conflict (RISK-001)."""
+    org_id = tenant.organization.id
+    user_id = tenant.admin.user_id
+    db_info = sql(sessions, "SELECT DATABASE(), CONNECTION_ID(), CURRENT_USER(), UTC_TIMESTAMP(6)")
+    susp_rows = sql(
+        sessions,
+        "SELECT id, status, user_id, organization_id FROM emergency_suspension WHERE id = :s",
+        s=suspension.id,
+    )
+    mem_rows = sql(
+        sessions,
+        "SELECT id, membership_status FROM organization_membership WHERE organization_id = :o AND user_id = :u",
+        o=org_id,
+        u=user_id,
+    )
+    role_rows = sql(
+        sessions,
+        "SELECT ra.id, ra.status, ra.scope_type, ra.starts_at, ra.ends_at, r.is_system_role"
+        " FROM role_assignment ra JOIN role r ON r.organization_id = ra.organization_id AND r.id = ra.role_id"
+        " WHERE ra.organization_id = :o AND ra.membership_id = :m",
+        o=org_id,
+        m=tenant.admin.membership.id,
+    )
+    case_rows = sql(sessions, "SELECT id, status FROM recovery_case WHERE organization_id = :o", o=org_id)
+    notice_rows = sql(
+        sessions,
+        "SELECT id, event_type, status FROM notification_obligation WHERE organization_id = :o",
+        o=org_id,
+    )
+    return (
+        f"{error} | run_id={os.environ.get('SCHOOL_ERP_DISPOSABLE_RUN_ID')!r}"
+        f" org_id={org_id} user_id={user_id} db_info={db_info!r}"
+        f" suspension={susp_rows!r} membership={mem_rows!r} roles={role_rows!r}"
+        f" cases={case_rows!r} notices={notice_rows!r}"
+    )
+
+
 @pytest.mark.parametrize(
     "table, condition",
     [
@@ -311,7 +350,12 @@ def test_no_case_unless_everything_is_recorded(
     tenant, suspension, initiator = world[0], world[1], world[2]
     with writes_failing(migrator_engine, table, condition):
         with pytest.raises(DBAPIError):
-            _request(sessions, initiator, tenant, suspension)
+            try:
+                _request(sessions, initiator, tenant, suspension)
+            except Conflict as error:
+                raise AssertionError(
+                    _recovery_diagnostics(sessions, tenant, suspension, error)
+                ) from error
     assert sql(sessions, "SELECT id FROM recovery_case") == []
 
 

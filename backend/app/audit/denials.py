@@ -283,3 +283,43 @@ def _record_support_read(
                 correlation_id=context.correlation_id,
             )
         )
+
+
+def record_auth_security_event(
+    session: Session,
+    *,
+    action_code: str,
+    outcome: str,
+    reason_code: str,
+    actor_type: str = "UNKNOWN",
+    actor_id: int | None = None,
+    category: str = "AUTHENTICATION",
+    correlation_id: str | None = None,
+) -> None:
+    """Record a privacy-safe authentication security event on an isolated connection."""
+    if outcome not in (SUCCESS, DENIED):
+        raise ValueError("outcome must be SUCCESS or DENIED.")
+    suppressed = 0
+    if outcome == DENIED:
+        admitted = LIMITER.admit(actor_id, (category, action_code, reason_code))
+        if admitted is None:
+            return
+        suppressed = admitted
+    try:
+        with _isolated(session) as separate, separate.begin():
+            separate.add(
+                PlatformSecurityEvent(
+                    category=category,
+                    reason_code=reason_code,
+                    actor_type=actor_type,
+                    actor_id=actor_id,
+                    support_grant_id=None,
+                    suppressed_before=suppressed,
+                    requested_organization_id=None,
+                    action_code=action_code,
+                    outcome=outcome,
+                    correlation_id=correlation_id or str(uuid.uuid4()),
+                )
+            )
+    except Exception as error:
+        logger.error("An auth security event could not be recorded: %s", type(error).__name__)

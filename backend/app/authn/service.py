@@ -1,6 +1,6 @@
 """Provider-independent identity binding, session, and invitation services.
 
-No public HTTP login endpoints, OIDC token verification, MFA challenges, or
+No public HTTP login endpoints, OIDC token verification or
 email delivery are implemented here (deferred to M1B-B+).
 """
 
@@ -13,7 +13,12 @@ from sqlalchemy.orm import Session
 
 from app.audit.denials import guarded
 from app.audit.events import platform_event, security_change, tenant_event
-from app.authn.contracts import VerifiedIdentity, VerifiedPasswordIdentity
+from app.authn.contracts import (
+    VerifiedEmailIdentity,
+    VerifiedIdentity,
+    VerifiedMobileIdentity,
+    VerifiedPasswordIdentity,
+)
 from app.authn.models import AuthSession, ExternalIdentity, UserInvitation
 from app.authn.policy import SessionPolicy
 from app.authn.tokens import generate_token, hash_token
@@ -226,8 +231,6 @@ def issue_session_for_verified_identity(
     with service_transaction(session):
         user, binding = resolve_verified_identity(session, identity)
         now = _db_now(session)
-        mfa_at = identity.auth_time if identity.has_mfa else None
-        mfa_method = next(iter(sorted(identity.amr)), None) if identity.has_mfa else None
         auth_session = AuthSession(
             user_id=user.id,
             external_identity_id=binding.id,
@@ -236,8 +239,7 @@ def issue_session_for_verified_identity(
             issued_at=now,
             last_activity_at=now,
             expires_at=now + policy.absolute_timeout,
-            mfa_verified_at=mfa_at,
-            mfa_method=mfa_method,
+            auth_method="EXTERNAL_IDP",
         )
         session.add(auth_session)
         session.flush()
@@ -285,8 +287,7 @@ def issue_session_for_password_identity(
             issued_at=now,
             last_activity_at=now,
             expires_at=now + policy.absolute_timeout,
-            mfa_verified_at=None,
-            mfa_method=None,
+            auth_method="PASSWORD",
         )
         session.add(auth_session)
         session.flush()
@@ -296,6 +297,106 @@ def issue_session_for_password_identity(
             "auth_session.issued",
             auth_session,
             changes={"user_id": user.id, "auth_method": "password"},
+        )
+    return auth_session, plaintext
+
+
+@authority_operation
+def issue_session_for_mobile_identity(
+    session: Session,
+    identity: VerifiedMobileIdentity,
+    *,
+    policy: SessionPolicy | None = None,
+) -> tuple[AuthSession, str]:
+    """Issue a server-side session after trusted mobile OTP verification."""
+    if not isinstance(identity, VerifiedMobileIdentity):
+        raise AccessDenied("A verified mobile identity from a trusted verifier is required.")
+    policy = policy or SessionPolicy()
+    plaintext, digest = generate_token()
+    with service_transaction(session):
+        user = _require_eligible_user(session, identity.user_id)
+        if user.mobile_verified_at is None or user.verified_mobile is None:
+            raise AccessDenied("Mobile number is not verified.")
+        is_operator = _is_platform_operator(session, user.id)
+        has_membership = (
+            session.scalar(
+                select(OrganizationMembership.id)
+                .where(OrganizationMembership.user_id == user.id)
+                .limit(1)
+            )
+            is not None
+        )
+        if is_operator and has_membership:
+            raise AccessDenied("Platform operator accounts cannot hold tenant memberships.")
+        now = _db_now(session)
+        auth_session = AuthSession(
+            user_id=user.id,
+            external_identity_id=None,
+            token_hash=digest,
+            status=ACTIVE,
+            issued_at=now,
+            last_activity_at=now,
+            expires_at=now + policy.absolute_timeout,
+            auth_method="MOBILE_OTP",
+        )
+        session.add(auth_session)
+        session.flush()
+        platform_event(
+            session,
+            None,
+            "auth_session.issued",
+            auth_session,
+            changes={"user_id": user.id, "auth_method": "mobile_otp"},
+        )
+    return auth_session, plaintext
+
+
+@authority_operation
+def issue_session_for_email_identity(
+    session: Session,
+    identity: VerifiedEmailIdentity,
+    *,
+    policy: SessionPolicy | None = None,
+) -> tuple[AuthSession, str]:
+    """Issue a server-side session after trusted email OTP verification."""
+    if not isinstance(identity, VerifiedEmailIdentity):
+        raise AccessDenied("A verified email identity from a trusted verifier is required.")
+    policy = policy or SessionPolicy()
+    plaintext, digest = generate_token()
+    with service_transaction(session):
+        user = _require_eligible_user(session, identity.user_id)
+        if user.email_verified_at is None or user.verified_email is None:
+            raise AccessDenied("Email address is not verified.")
+        is_operator = _is_platform_operator(session, user.id)
+        has_membership = (
+            session.scalar(
+                select(OrganizationMembership.id)
+                .where(OrganizationMembership.user_id == user.id)
+                .limit(1)
+            )
+            is not None
+        )
+        if is_operator and has_membership:
+            raise AccessDenied("Platform operator accounts cannot hold tenant memberships.")
+        now = _db_now(session)
+        auth_session = AuthSession(
+            user_id=user.id,
+            external_identity_id=None,
+            token_hash=digest,
+            status=ACTIVE,
+            issued_at=now,
+            last_activity_at=now,
+            expires_at=now + policy.absolute_timeout,
+            auth_method="EMAIL_OTP",
+        )
+        session.add(auth_session)
+        session.flush()
+        platform_event(
+            session,
+            None,
+            "auth_session.issued",
+            auth_session,
+            changes={"user_id": user.id, "auth_method": "email_otp"},
         )
     return auth_session, plaintext
 
@@ -599,22 +700,102 @@ def accept_invitation(
     session: Session, *, token: str, accepting_user_id: int
 ) -> tuple[UserInvitation, OrganizationMembership, RoleAssignment]:
     """Accept a single-use invitation for a verified, eligible ``user_account``."""
-    digest = hash_token(token)
-    with service_transaction(session):
-        org_id = session.scalar(
-            select(UserInvitation.organization_id).where(UserInvitation.token_hash == digest)
+    return _accept_invitation(
+        session, UserInvitation.token_hash == hash_token(token), accepting_user_id
+    )
+
+
+@authority_operation
+def accept_invitation_by_id(
+    session: Session, *, invitation_id: int, accepting_user_id: int
+) -> tuple[UserInvitation, OrganizationMembership, RoleAssignment]:
+    """Accept an invitation addressed to the caller's own verified email.
+
+    No secret is needed because the proof is the verified email address itself: the
+    invitation must be pending, unexpired and addressed to exactly the verified address of
+    the signed-in account. Anyone else, including an account that merely *entered* the
+    address, is refused with the same uniform error as an invalid token.
+    """
+    return _accept_invitation(
+        session, UserInvitation.id == invitation_id, accepting_user_id, addressed_id=invitation_id
+    )
+
+
+def list_invitations_for_user(session: Session, user_id: int) -> list[dict]:
+    """Invitations addressed to the account's *verified* email, newest first.
+
+    An account with no verified email sees none. Only the owner of the verified address can
+    see that an organization invited it; nothing else about the organization is returned.
+    """
+    user = session.scalar(select(UserAccount).where(UserAccount.id == user_id))
+    if user is None or user.email_verified_at is None or user.login_email is None:
+        return []
+    now = _db_now(session)
+    rows = session.execute(
+        select(UserInvitation, Organization, Role)
+        .join(Organization, Organization.id == UserInvitation.organization_id)
+        .join(
+            Role,
+            (Role.organization_id == UserInvitation.organization_id)
+            & (Role.id == UserInvitation.role_id),
         )
+        .where(func.lower(UserInvitation.invited_email) == user.login_email.lower())
+        .order_by(UserInvitation.id.desc())
+        .limit(50)
+    ).all()
+    out = []
+    for invitation, organization, role in rows:
+        if invitation.status == PENDING and invitation.expires_at <= now:
+            state = "EXPIRED"
+        elif invitation.status == PENDING and organization.status != ACTIVE:
+            state = "ORGANIZATION_INACTIVE"
+        elif invitation.status == PENDING:
+            state = "AVAILABLE"
+        else:
+            state = invitation.status  # ACCEPTED or REVOKED
+        out.append(
+            {
+                "id": invitation.id,
+                "organization_id": organization.id,
+                "organization_name": organization.display_name,
+                "role_name": role.display_name,
+                "is_super_admin": role.is_system_role,
+                "scope_type": invitation.scope_type,
+                "school_id": invitation.school_id,
+                "expires_at": invitation.expires_at,
+                "state": state,
+            }
+        )
+    return out
+
+
+def _accept_invitation(
+    session: Session, selector, accepting_user_id: int, *, addressed_id: int | None = None
+) -> tuple[UserInvitation, OrganizationMembership, RoleAssignment]:
+    with service_transaction(session):
+        if addressed_id is not None:
+            # Before locking anything, so another person's invitation id reveals nothing.
+            owner = session.scalar(select(UserAccount).where(UserAccount.id == accepting_user_id))
+            addressed = session.scalar(
+                select(func.lower(UserInvitation.invited_email)).where(
+                    UserInvitation.id == addressed_id
+                )
+            )
+            if (
+                owner is None
+                or owner.email_verified_at is None
+                or owner.login_email is None
+                or addressed != owner.login_email.lower()
+            ):
+                raise AccessDenied("Invitation is invalid or unavailable.")
+        org_id = session.scalar(select(UserInvitation.organization_id).where(selector))
         if org_id is None:
             raise AccessDenied("Invitation is invalid or unavailable.")
 
         org = lock_organization(session, org_id, exclusive=True)
         if org is None or org.status != ACTIVE:
             raise Conflict("Organization is not active.")
-        invitation = session.scalar(
-            select(UserInvitation)
-            .where(UserInvitation.token_hash == digest)
-            .with_for_update()
-        )
+        invitation = session.scalar(select(UserInvitation).where(selector).with_for_update())
         if invitation is None:
             raise AccessDenied("Invitation is invalid or unavailable.")
         now = _db_now(session)

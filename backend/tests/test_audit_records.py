@@ -112,13 +112,15 @@ def test_every_real_service_change_is_recorded(sessions: Sessions) -> None:
         "role.created",
         "role_assignment.created",
         "role_assignment.revoked",
+        "organization.first_administrator_invited",
+        "invitation.accepted",
     }
     assert {event["organization_id"] for event in events(sessions)} == {tenant.organization.id}
     platform = {e["action_code"] for e in events(sessions, "platform_audit_event")}
     assert platform >= {
         "platform.bootstrapped",
         "organization.created",
-        "organization.first_administrator_appointed",
+        "organization.first_administrator_invited",
     }
 
 

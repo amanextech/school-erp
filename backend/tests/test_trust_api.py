@@ -74,7 +74,8 @@ def _bind_and_issue(sessions: Sessions, user_id: int, sub_prefix: str) -> str:
             s, user_id=user_id, issuer=identity.issuer, subject=identity.subject
         )
     with sessions.kw["info"]["authority"]() as s:
-        _, token = authn.issue_session_for_verified_identity(s, identity)
+        sess, token = authn.issue_session_for_verified_identity(s, identity)
+        sess_id = sess.id
     return token
 
 
@@ -818,12 +819,33 @@ def test_super_admin_first_appointment_and_listing(sessions: Sessions) -> None:
         json={"login_email": "first.admin@fresh.edu.in"},
     )
     assert r1.status_code == 201
-    first = r1.json()
-    assert first["login_email"] == "first.admin@fresh.edu.in"
-    assert first["assignment_status"] == "ACTIVE"
-    assert first["membership_status"] == "ACTIVE"
+    pending = r1.json()
+    assert pending["invited_email"] == "first.admin@fresh.edu.in"
+    assert pending["status"] == "PENDING"
+    # An appointment creates no account and no membership (RISK-003).
+    assert sup.sql(sessions, "SELECT COUNT(*) FROM organization_membership WHERE organization_id = :o", o=org.id)[0][0] == 0
+    assert sup.sql(sessions, "SELECT COUNT(*) FROM user_account WHERE login_email = :e", e="first.admin@fresh.edu.in")[0][0] == 0
 
-    # Second first-appointment attempt is refused with 409.
+    # While nobody has accepted, appointing again replaces the earlier invitation.
+    r2 = client.post(
+        f"/api/v1/organizations/{org.id}/super-admins/first",
+        json={"login_email": "first.admin@fresh.edu.in"},
+    )
+    assert r2.status_code == 201 and r2.json()["id"] != pending["id"]
+    assert sup.sql(sessions, "SELECT status FROM user_invitation WHERE id = :i", i=pending["id"])[0][0] == "REVOKED"
+
+    # The person registers and proves the address, then accepts: one global account.
+    user_id = sup.verified_user(sessions, "first.admin@fresh.edu.in")
+    admin_tok = _bind_and_issue(sessions, user_id, "first-admin")
+    client.cookies.set("school_erp_session", admin_tok)
+    mine = client.get("/api/v1/invitations/mine").json()
+    assert [(i["id"], i["state"]) for i in mine["items"]] == [(r2.json()["id"], "AVAILABLE"), (pending["id"], "REVOKED")]
+    assert client.post(f"/api/v1/invitations/{pending['id']}/accept").status_code == 403
+    accepted = client.post(f"/api/v1/invitations/{r2.json()['id']}/accept")
+    assert accepted.status_code == 200
+    client.cookies.set("school_erp_session", owner_tok)
+
+    # Once an administrator exists, a further first-appointment is refused with 409.
     assert (
         client.post(
             f"/api/v1/organizations/{org.id}/super-admins/first",
@@ -831,17 +853,17 @@ def test_super_admin_first_appointment_and_listing(sessions: Sessions) -> None:
         ).status_code
         == 409
     )
+    first = {"user_id": user_id}
 
     # Platform operator cannot list tenant Super Admins without support grant (403).
     assert client.get(f"/api/v1/organizations/{org.id}/super-admins").status_code == 403
 
     # Appointed Super Admin can list Super Admins; tenant admin cannot call /first (403).
-    admin_tok = _bind_and_issue(sessions, first["user_id"], "first-admin")
     client.cookies.set("school_erp_session", admin_tok)
     listed = client.get(f"/api/v1/organizations/{org.id}/super-admins")
     assert listed.status_code == 200
     assert listed.json()["total"] == 1
-    assert listed.json()["items"][0]["assignment_id"] == first["assignment_id"]
+    assert listed.json()["items"][0]["user_id"] == user_id
     assert (
         client.post(
             f"/api/v1/organizations/{org.id}/super-admins/first",
@@ -1671,669 +1693,523 @@ def test_invitations_check_and_accept_endpoints(sessions: Sessions) -> None:
     # Re-checking accepted invitation returns 409 INVITATION_ACCEPTED.
     assert client.post("/api/v1/invitations/check", json={"token": valid_token}).status_code == 409
 
-    for tok in (school_tok, admin_b_tok, owner_tok):
-        client.cookies.set("school_erp_session", tok)
-        assert client.get(f"/api/v1/organizations/{org_a}/super-admins").status_code == 403
-        assert (
-            client.post(
-                f"/api/v1/organizations/{org_a}/super-admins/invitations",
-                json={"invited_email": "nope@alpha.edu.in", "expires_at": future},
-            ).status_code
-            == 403
-        )
 
-    # Deactivating Trust A blocks Super Admin management on Trust A.
-    client.cookies.set("school_erp_session", owner_tok)
-    assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/deactivate",
-            json={"expected_row_version": 1, "reason": "Hold"},
-        ).status_code
-        == 200
-    )
-    client.cookies.set("school_erp_session", admin_a_tok)
-    assert client.get(f"/api/v1/organizations/{org_a}/super-admins").status_code == 403
-    assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/super-admins/invitations",
-            json={"invited_email": "nope@alpha.edu.in", "expires_at": future},
-        ).status_code
-        == 403
-    )
-
-
-def test_staff_members_listing_invitation_acceptance_and_revocation(
-    sessions: Sessions, migrator_engine
-) -> None:
-    tenant_a = sup.make_tenant(sessions, "Alpha")
-    tenant_b = sup.make_tenant(sessions, "Beta")
-    org_a = tenant_a.organization.id
-    staff_a = sup.make_person(sessions, tenant_a, "staff")
-    staff_role = sup.make_role(sessions, tenant_a, "STAFF_VIEW", ("organization.view",))
-
-    # Give tenant_b.admin a verified email so they can accept a staff invite in tenant_a.
-    with sessions() as s:
-        admin_b_email = s.get(UserAccount, tenant_b.admin.user_id).login_email
-        super_role = s.scalar(
-            select(Role).where(Role.organization_id == org_a, Role.is_system_role)
-        )
-    sup.sql(
-        sessions,
-        "UPDATE user_account SET email_verified_at = UTC_TIMESTAMP(6) WHERE id = :id",
-        id=tenant_b.admin.user_id,
-    )
-
-    admin_a_tok = _bind_and_issue(sessions, tenant_a.admin.user_id, "m-admin-a")
-    admin_b_tok = _bind_and_issue(sessions, tenant_b.admin.user_id, "m-admin-b")
-    client = _client_for(sessions)
-    client.cookies.set("school_erp_session", admin_a_tok)
-
-    # Listing + status filter + pagination + detail retrieval.
-    listed = client.get(f"/api/v1/organizations/{org_a}/members?status=ACTIVE&limit=1&offset=0")
-    assert listed.status_code == 200
-    assert listed.json()["total"] == 2
-    assert len(listed.json()["items"]) == 1
-    assert (
-        client.get(f"/api/v1/organizations/{org_a}/members/{staff_a.membership.id}").status_code
-        == 200
-    )
-    assert client.get(f"/api/v1/organizations/{org_a}/members/{tenant_b.admin.membership.id}").status_code == 404
-
-    # Cannot invite using TENANT_SUPER_ADMIN on /members/invitations (409).
-    future = (datetime.now(UTC) + timedelta(days=2)).isoformat()
-    assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/members/invitations",
-            json={"invited_email": "nope@alpha.edu.in", "role_id": super_role.id, "expires_at": future},
-        ).status_code
-        == 409
-    )
-
-    # Cannot use /members/{id}/revoke to bypass TRUST-005 Super Admin protection (409).
-    assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/members/{tenant_a.admin.membership.id}/revoke",
-            json={"expected_row_version": 1},
-        ).status_code
-        == 409
-    )
-
-    # Create + revoke a pending staff invitation (and verify raw token is not in response).
-    inv_resp = client.post(
-        f"/api/v1/organizations/{org_a}/members/invitations",
-        json={"invited_email": "temp.staff@alpha.edu.in", "role_id": staff_role.id, "expires_at": future},
-    )
-    assert inv_resp.status_code == 201
-    assert "token" not in inv_resp.json()
-    inv_id = inv_resp.json()["id"]
-    assert client.get(f"/api/v1/organizations/{org_a}/members/invitations").json()["total"] == 1
-    # Duplicate pending invite is rejected (409).
-    assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/members/invitations",
-            json={"invited_email": "temp.staff@alpha.edu.in", "role_id": staff_role.id, "expires_at": future},
-        ).status_code
-        == 409
-    )
-    assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/members/invitations/{inv_id}/revoke"
-        ).status_code
-        == 200
-    )
-
-    # Invite existing user from tenant_b and accept -> joins tenant_a without duplicating UserAccount.
-    inv2, token2 = sup.run(
-        sessions,
-        member_service.invite_member_for_user,
-        actor_user_id=tenant_a.admin.user_id,
-        organization_id=org_a,
-        invited_email=admin_b_email,
-        role_id=staff_role.id,
-        scope_type=ScopeType.TENANT,
-        school_id=None,
-        expires_at=datetime.now(UTC) + timedelta(days=2),
-    )
-    _, new_membership, new_assign = sup.run(
-        sessions,
-        authn.accept_invitation,
-        token=token2,
-        accepting_user_id=tenant_b.admin.user_id,
-    )
-    assert new_membership.user_id == tenant_b.admin.user_id
-    assert new_assign.role_id == staff_role.id
-
-    # Audit failure rolls back membership revocation.
-    with writes_failing(migrator_engine, "audit_event", "action_code <> 'membership.status_changed'"):
-        with pytest.raises(OperationalError):
-            sup.run(
-                sessions,
-                member_service.revoke_member_for_user,
-                actor_user_id=tenant_a.admin.user_id,
-                organization_id=org_a,
-                membership_id=new_membership.id,
-                expected_row_version=new_membership.row_version,
-            )
-
-    # Concurrent membership revocation: one succeeds (200), one gets version conflict (409).
-    barrier = Barrier(2)
-
-    def _revoke_member() -> int:
-        c = _client_for(sessions)
-        c.cookies.set("school_erp_session", admin_a_tok)
-        barrier.wait(timeout=5)
-        return c.post(
-            f"/api/v1/organizations/{org_a}/members/{new_membership.id}/revoke",
-            json={"expected_row_version": new_membership.row_version},
-        ).status_code
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        results = sorted(pool.map(lambda _: _revoke_member(), range(2)))
-    assert results == [200, 409]
-
-    # Preserves tenant_b.admin's UserAccount & membership in tenant_b.
-    client.cookies.set("school_erp_session", admin_b_tok)
-    assert client.get(f"/api/v1/organizations/{tenant_b.organization.id}").status_code == 200
-    assert client.get(f"/api/v1/organizations/{org_a}").status_code == 403
-
-
-def test_staff_members_authorization_school_scoped_and_inactive_trust(sessions: Sessions) -> None:
-    tenant_a = sup.make_tenant(sessions, "Alpha")
-    tenant_b = sup.make_tenant(sessions, "Beta")
-    org_a = tenant_a.organization.id
-
-    school_user = sup.make_person(sessions, tenant_a, "sch")
-    school_role = sup.make_role(
-        sessions, tenant_a, "SCH_MEM_VIEW", ("membership.view", "role.view")
-    )
-    sup.run(
-        sessions,
-        sup.authz.assign_role,
-        tenant_a.context,
-        membership_id=school_user.membership.id,
-        role_id=school_role.id,
-        scope=ScopeType.SCHOOL,
-        school_id=tenant_a.schools[0].id,
-    )
-
-    school_tok = _bind_and_issue(sessions, school_user.user_id, "sch-mem")
-    admin_b_tok = _bind_and_issue(sessions, tenant_b.admin.user_id, "b-mem")
-    owner_tok = _bind_and_issue(sessions, sup.platform_of(sessions).actor_user_id, "own-mem")
-    admin_a_tok = _bind_and_issue(sessions, tenant_a.admin.user_id, "a-mem")
+def test_privileged_routes_need_authority_not_mfa(sessions: Sessions) -> None:
+    """AUTH-SEC-004: no MFA gate, but authentication, CSRF, permission and scope still apply."""
+    tenant = sup.make_tenant(sessions, "Authority Trust")
+    other = sup.make_tenant(sessions, "Other Trust")
+    org_id = tenant.organization.id
+    role_body = {
+        "role_code": "FINANCE_VIEW",
+        "display_name": "Finance View",
+        "permissions": ["organization.view"],
+    }
 
     client = _client_for(sessions)
-    for tok in (school_tok, admin_b_tok, owner_tok):
-        client.cookies.set("school_erp_session", tok)
-        assert client.get(f"/api/v1/organizations/{org_a}/members").status_code == 403
-        assert client.get(f"/api/v1/organizations/{org_a}/members/invitations").status_code == 403
-
-    # Deactivating Trust A blocks member management; suspended admin gets 401.
-    client.cookies.set("school_erp_session", owner_tok)
+    # Unauthenticated callers are refused on every privileged mutation.
+    assert client.post(f"/api/v1/organizations/{org_id}/roles", json=role_body).status_code == 401
     assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/deactivate",
-            json={"expected_row_version": 1, "reason": "Hold"},
-        ).status_code
-        == 200
+        client.post("/api/v1/organizations", json={"legal_name": "X", "display_name": "X"}).status_code
+        == 401
     )
-    client.cookies.set("school_erp_session", admin_a_tok)
-    assert client.get(f"/api/v1/organizations/{org_a}/members").status_code == 403
 
-    guard = sup.security_operator(sessions)
-    sup.suspend_account(sessions, guard, org_a, tenant_a.admin.user_id)
-    assert client.get(f"/api/v1/organizations/{org_a}/members").status_code == 401
+    # An administrator with the permission acts without any second factor.
+    client.cookies.set(
+        "school_erp_session", _bind_and_issue(sessions, tenant.admin.user_id, "p-adm")
+    )
+    created = client.post(f"/api/v1/organizations/{org_id}/roles", json=role_body)
+    assert created.status_code == 201, created.text
 
-
-def test_roles_permissions_and_assignments_lifecycle_and_ceilings(
-    sessions: Sessions, migrator_engine
-) -> None:
-    tenant_a = sup.make_tenant(sessions, "Alpha")
-    tenant_b = sup.make_tenant(sessions, "Beta")
-    org_a = tenant_a.organization.id
-    staff = sup.make_person(sessions, tenant_a, "staff")
-
-    admin_a_tok = _bind_and_issue(sessions, tenant_a.admin.user_id, "r-admin-a")
-    client = _client_for(sessions)
-    client.cookies.set("school_erp_session", admin_a_tok)
-
-    # List permissions & initial system role.
-    perms = client.get(f"/api/v1/organizations/{org_a}/permissions")
-    assert perms.status_code == 200
-    assert perms.json()["total"] == 17
-
-    roles_list = client.get(f"/api/v1/organizations/{org_a}/roles")
-    assert roles_list.status_code == 200
-    sys_role = next(r for r in roles_list.json()["items"] if r["is_system_role"])
-    assert client.get(f"/api/v1/organizations/{org_a}/roles/{sys_role['id']}").status_code == 200
-
-    # System role is immutable (409).
+    # Authority is still required: another Trust's administrator is refused.
+    client.cookies.set(
+        "school_erp_session", _bind_and_issue(sessions, other.admin.user_id, "p-oth")
+    )
+    denied = client.post(
+        f"/api/v1/organizations/{org_id}/roles", json={**role_body, "role_code": "OTHER_ROLE"}
+    )
+    assert denied.status_code in (403, 404)
+    assert client.get(f"/api/v1/organizations/{org_id}/roles/{created.json()['id']}").status_code in (
+        403,
+        404,
+    )
+    # A support-grant header does not turn an unrelated user into a reader.
     assert (
-        client.patch(
-            f"/api/v1/organizations/{org_a}/roles/{sys_role['id']}",
-            json={"expected_row_version": sys_role["row_version"], "display_name": "Hacked"},
+        client.get(
+            f"/api/v1/organizations/{org_id}", headers={"X-Support-Grant-Id": "999999"}
         ).status_code
-        == 409
-    )
-
-    # Create custom role -> 201; duplicate role_code -> 409.
-    created = client.post(
-        f"/api/v1/organizations/{org_a}/roles",
-        json={
-            "role_code": "FEE_VIEWER",
-            "display_name": "Fee Viewer",
-            "permissions": ["organization.view", "role.view"],
-        },
-    )
-    assert created.status_code == 201
-    role_body = created.json()
-    assert role_body["is_system_role"] is False
-    assert role_body["permissions"] == ["organization.view", "role.view"]
-    assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/roles",
-            json={
-                "role_code": "FEE_VIEWER",
-                "display_name": "Dup",
-                "permissions": ["organization.view"],
-            },
-        ).status_code
-        == 409
-    )
-
-    # Update custom role display_name & permissions; stale version -> 409.
-    patched = client.patch(
-        f"/api/v1/organizations/{org_a}/roles/{role_body['id']}",
-        json={
-            "expected_row_version": role_body["row_version"],
-            "display_name": "Trust Viewer",
-            "permissions": ["organization.view", "membership.view", "role.view"],
-        },
-    )
-    assert patched.status_code == 200
-    assert patched.json()["display_name"] == "Trust Viewer"
-    assert patched.json()["permissions"] == ["membership.view", "organization.view", "role.view"]
-    assert (
-        client.patch(
-            f"/api/v1/organizations/{org_a}/roles/{role_body['id']}",
-            json={"expected_row_version": role_body["row_version"], "display_name": "Stale"},
-        ).status_code
-        == 409
-    )
-
-    # Cannot assign TENANT_SUPER_ADMIN via /role-assignments (409), nor cross-tenant membership (404).
-    assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/role-assignments",
-            json={
-                "membership_id": staff.membership.id,
-                "role_id": sys_role["id"],
-                "scope_type": "TENANT",
-            },
-        ).status_code
-        == 409
-    )
-    assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/role-assignments",
-            json={
-                "membership_id": tenant_b.admin.membership.id,
-                "role_id": role_body["id"],
-                "scope_type": "TENANT",
-            },
-        ).status_code
-        == 404
-    )
-
-    # Concurrent assignment of same (membership, role, TENANT): one 201, one 409.
-    barrier = Barrier(2)
-
-    def _assign() -> int:
-        c = _client_for(sessions)
-        c.cookies.set("school_erp_session", admin_a_tok)
-        barrier.wait(timeout=5)
-        return c.post(
-            f"/api/v1/organizations/{org_a}/role-assignments",
-            json={
-                "membership_id": staff.membership.id,
-                "role_id": role_body["id"],
-                "scope_type": "TENANT",
-            },
-        ).status_code
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        assert sorted(pool.map(lambda _: _assign(), range(2))) == [201, 409]
-
-    assignments = client.get(
-        f"/api/v1/organizations/{org_a}/role-assignments?membership_id={staff.membership.id}&status=ACTIVE"
-    )
-    assert assignments.status_code == 200
-    assert assignments.json()["total"] == 1
-    assign_item = assignments.json()["items"][0]
-
-    # Audit failure rolls back role revocation.
-    with writes_failing(migrator_engine, "audit_event", "action_code <> 'role_assignment.revoked'"):
-        with pytest.raises(OperationalError):
-            sup.run(
-                sessions,
-                role_service.revoke_role_assignment_for_user,
-                actor_user_id=tenant_a.admin.user_id,
-                organization_id=org_a,
-                assignment_id=assign_item["id"],
-                expected_row_version=assign_item["row_version"],
-            )
-
-    # Cannot revoke Super Admin assignment via /role-assignments/{id}/revoke (409).
-    sa_assign = next(
-        a
-        for a in client.get(f"/api/v1/organizations/{org_a}/role-assignments").json()["items"]
-        if a["role_id"] == sys_role["id"]
-    )
-    assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/role-assignments/{sa_assign['id']}/revoke",
-            json={"expected_row_version": sa_assign["row_version"]},
-        ).status_code
-        == 409
-    )
-
-    # Authorized revocation + stale version check.
-    rev = client.post(
-        f"/api/v1/organizations/{org_a}/role-assignments/{assign_item['id']}/revoke",
-        json={"expected_row_version": assign_item["row_version"]},
-    )
-    assert rev.status_code == 200
-    assert rev.json()["status"] == "REVOKED"
-    assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/role-assignments/{assign_item['id']}/revoke",
-            json={"expected_row_version": assign_item["row_version"]},
-        ).status_code
-        == 409
+        in (403, 404)
     )
 
 
-def test_roles_delegation_ceiling_school_only_operator_and_inactive_trust(
-    sessions: Sessions,
-) -> None:
-    tenant_a = sup.make_tenant(sessions, "Alpha")
-    tenant_b = sup.make_tenant(sessions, "Beta")
-    org_a = tenant_a.organization.id
-
-    # Limited admin with role.view + role.manage + role.assign, but NOT membership.manage.
-    limited = sup.make_person(sessions, tenant_a, "limited")
-    lim_role = sup.make_role(
-        sessions,
-        tenant_a,
-        "LIMITED_ROLE_ADMIN",
-        ("role.view", "role.manage", "role.assign", "organization.view"),
-    )
-    sup.run(
-        sessions,
-        sup.authz.assign_role,
-        tenant_a.context,
-        membership_id=limited.membership.id,
-        role_id=lim_role.id,
-        scope=ScopeType.TENANT,
-    )
-    # School-only user.
-    school_user = sup.make_person(sessions, tenant_a, "sch")
-    sch_role = sup.make_role(sessions, tenant_a, "SCH_R", ("role.view", "role.assign"))
-    sup.run(
-        sessions,
-        sup.authz.assign_role,
-        tenant_a.context,
-        membership_id=school_user.membership.id,
-        role_id=sch_role.id,
-        scope=ScopeType.SCHOOL,
-        school_id=tenant_a.schools[0].id,
-    )
-
-    lim_tok = _bind_and_issue(sessions, limited.user_id, "lim-r")
-    sch_tok = _bind_and_issue(sessions, school_user.user_id, "sch-r")
-    b_tok = _bind_and_issue(sessions, tenant_b.admin.user_id, "b-r")
-    owner_tok = _bind_and_issue(sessions, sup.platform_of(sessions).actor_user_id, "own-r")
-    admin_a_tok = _bind_and_issue(sessions, tenant_a.admin.user_id, "a-r")
-
-    client = _client_for(sessions)
-
-    # Delegation ceiling: limited admin cannot create a role with membership.manage (403),
-    # nor widen their own role (403).
-    client.cookies.set("school_erp_session", lim_tok)
-    assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/roles",
-            json={
-                "role_code": "ESCALATE",
-                "display_name": "Escalate",
-                "permissions": ["membership.manage"],
-            },
-        ).status_code
-        == 403
-    )
-    assert (
-        client.patch(
-            f"/api/v1/organizations/{org_a}/roles/{lim_role.id}",
-            json={
-                "expected_row_version": lim_role.row_version,
-                "permissions": ["role.view", "role.manage", "role.assign", "organization.view", "school.view"],
-            },
-        ).status_code
-        == 403
-    )
-
-    # School-only, cross-tenant, and platform operator are denied (403).
-    for tok in (sch_tok, b_tok, owner_tok):
-        client.cookies.set("school_erp_session", tok)
-        assert client.get(f"/api/v1/organizations/{org_a}/permissions").status_code == 403
-        assert client.get(f"/api/v1/organizations/{org_a}/roles").status_code == 403
-        assert client.get(f"/api/v1/organizations/{org_a}/role-assignments").status_code == 403
-
-    # Inactive Trust blocks role administration; suspended user gets 401.
-    client.cookies.set("school_erp_session", owner_tok)
-    assert (
-        client.post(
-            f"/api/v1/organizations/{org_a}/deactivate",
-            json={"expected_row_version": 1, "reason": "Hold"},
-        ).status_code
-        == 200
-    )
-    client.cookies.set("school_erp_session", admin_a_tok)
-    assert client.get(f"/api/v1/organizations/{org_a}/roles").status_code == 403
-
-    guard = sup.security_operator(sessions)
-    sup.suspend_account(sessions, guard, org_a, tenant_a.admin.user_id)
-    assert client.get(f"/api/v1/organizations/{org_a}/roles").status_code == 401
-
-
-def test_auth_callback_cookie_csrf_me_and_logout_lifecycle(sessions: Sessions) -> None:
-    tenant_a = sup.make_tenant(sessions, "Alpha")
-    tenant_b = sup.make_tenant(sessions, "Beta")
+def test_trust_foundation_pass1_readiness_contracts(sessions: Sessions) -> None:
+    """Verify TRUST-008, TRUST-010, and TRUST-011 backend/API readiness without TOTP/MFA."""
+    tenant_a = sup.make_tenant(sessions, "Pass1 Trust A")
+    tenant_b = sup.make_tenant(sessions, "Pass1 Trust B")
+    tenant_c = sup.make_tenant(sessions, "Pass1 Trust C")
     org_a = tenant_a.organization.id
     org_b = tenant_b.organization.id
-
-    # School-scoped user in tenant_a.
-    school_user = sup.make_person(sessions, tenant_a, "principal")
-    sch_role = sup.make_role(sessions, tenant_a, "SCH_LEAD", ("school.view", "organization.view"))
-    sup.run(
-        sessions,
-        sup.authz.assign_role,
-        tenant_a.context,
-        membership_id=school_user.membership.id,
-        role_id=sch_role.id,
-        scope=ScopeType.SCHOOL,
-        school_id=tenant_a.schools[0].id,
-    )
-
-    # Bind external identities for tenant_a.admin, school_user, and platform owner.
-    adapter = FakeIdentityAdapter()
-    for uid, sub in (
-        (tenant_a.admin.user_id, "sub:auth-admin-a"),
-        (school_user.user_id, "sub:auth-school-a"),
-        (sup.platform_of(sessions).actor_user_id, "sub:auth-owner"),
-    ):
-        ident = adapter.verify_credential(sub)
-        sup.run(
-            sessions,
-            authn.bind_external_identity,
-            user_id=uid,
-            issuer=ident.issuer,
-            subject=ident.subject,
-        )
-
-    # Unconfigured IdP fails closed with 503; configured IdP issues HttpOnly Secure SameSite=Lax cookie.
-    raw_client = _client_for(sessions, auto_csrf=False)
-    assert raw_client.get("/api/v1/auth/login").status_code == 503
-    assert (
-        raw_client.post("/api/v1/auth/callback", json={"credential": "sub:auth-admin-a"}).status_code
-        == 503
-    )
-
-    raw_client.app.state.identity_provider = adapter
-    cb = raw_client.post(
-        "/api/v1/auth/callback",
-        json={"credential": "sub:auth-admin-a", "next": f"/trusts/{org_a}"},
-    )
-    assert cb.status_code == 200
-    assert cb.json()["redirect_to"] == f"/trusts/{org_a}"
-    set_cookie = cb.headers["set-cookie"]
-    assert "school_erp_session=" in set_cookie
-    assert "HttpOnly" in set_cookie
-    assert "SameSite=lax" in set_cookie
-    assert "Secure" in set_cookie
-    assert "Path=/" in set_cookie
-
-    # GET /auth/session and GET /auth/me return DB-calculated permissions.
-    assert raw_client.get("/api/v1/auth/session").status_code == 200
-    me_admin = raw_client.get("/api/v1/auth/me")
-    assert me_admin.status_code == 200
-    me_body = me_admin.json()
-    assert me_body["is_platform_operator"] is False
-    assert me_body["platform_roles"] == []
-    assert len(me_body["memberships"]) == 1
-    assert me_body["memberships"][0]["organization_id"] == org_a
-    assert "organization.manage" in me_body["memberships"][0]["tenant_permissions"]
-
-    # Cookie-authenticated mutation without CSRF token is rejected (403 CSRF_INVALID).
-    no_csrf = raw_client.patch(
-        f"/api/v1/organizations/{org_a}",
-        json={"expected_row_version": 1, "display_name": "No CSRF"},
-    )
-    assert no_csrf.status_code == 403
-    assert no_csrf.json()["code"] == "CSRF_INVALID"
-
-    # Fetching CSRF token allows mutation and logout; logout invalidates session.
-    csrf_tok = raw_client.get("/api/v1/auth/csrf").json()["csrf_token"]
-    with_csrf = raw_client.patch(
-        f"/api/v1/organizations/{org_a}",
-        headers={"X-CSRF-Token": csrf_tok},
-        json={"expected_row_version": 1, "display_name": "With CSRF"},
-    )
-    assert with_csrf.status_code == 200
-    assert raw_client.post("/api/v1/auth/logout").status_code == 403  # missing CSRF
-    lo = raw_client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf_tok})
-    assert lo.status_code == 200
-    assert raw_client.get("/api/v1/auth/me").status_code == 401
-
-    # School-scoped user sees school_permissions only; platform operator sees platform_roles and empty memberships.
-    sch_client = _client_for(sessions, auto_csrf=False)
-    sch_client.app.state.identity_provider = adapter
-    assert (
-        sch_client.post("/api/v1/auth/callback", json={"credential": "sub:auth-school-a"}).status_code
-        == 200
-    )
-    me_sch = sch_client.get("/api/v1/auth/me").json()
-    assert me_sch["memberships"][0]["tenant_permissions"] == []
-    assert str(tenant_a.schools[0].id) in me_sch["memberships"][0]["school_permissions"]
-
-    owner_client = _client_for(sessions, auto_csrf=False)
-    owner_client.app.state.identity_provider = adapter
-    assert (
-        owner_client.post("/api/v1/auth/callback", json={"credential": "sub:auth-owner"}).status_code
-        == 200
-    )
-    me_owner = owner_client.get("/api/v1/auth/me").json()
-    assert me_owner["is_platform_operator"] is True
-    assert me_owner["platform_roles"] == ["PLATFORM_OWNER"]
-    assert me_owner["memberships"] == []
-    assert org_b != org_a
-
-
-def test_invitations_check_and_accept_endpoints(sessions: Sessions) -> None:
-    tenant_a = sup.make_tenant(sessions, "Alpha")
-    tenant_b = sup.make_tenant(sessions, "Beta")
-    org_a = tenant_a.organization.id
-    staff_role = sup.make_role(sessions, tenant_a, "INV_STAFF", ("organization.view",))
-
-    with sessions() as s:
-        admin_b_email = s.get(UserAccount, tenant_b.admin.user_id).login_email
-    sup.sql(
-        sessions,
-        "UPDATE user_account SET email_verified_at = UTC_TIMESTAMP(6) WHERE id = :id",
-        id=tenant_b.admin.user_id,
-    )
-
-    _, valid_token = sup.run(
-        sessions,
-        member_service.invite_member_for_user,
-        actor_user_id=tenant_a.admin.user_id,
-        organization_id=org_a,
-        invited_email=admin_b_email,
-        role_id=staff_role.id,
-        scope_type=ScopeType.TENANT,
-        school_id=None,
-        expires_at=datetime.now(UTC) + timedelta(days=2),
-    )
-    inv_revoked, revoked_token = sup.run(
-        sessions,
-        member_service.invite_member_for_user,
-        actor_user_id=tenant_a.admin.user_id,
-        organization_id=org_a,
-        invited_email="revoked.check@alpha.edu.in",
-        role_id=staff_role.id,
-        scope_type=ScopeType.TENANT,
-        school_id=None,
-        expires_at=datetime.now(UTC) + timedelta(days=2),
-    )
-    sup.run(
-        sessions,
-        authn.revoke_invitation,
-        tenant_a.context,
-        invitation_id=inv_revoked.id,
-    )
+    org_c = tenant_c.organization.id
 
     client = _client_for(sessions)
-    # Check unknown, revoked, and valid invitations without login.
-    assert client.post("/api/v1/invitations/check", json={"token": "unknown-tok"}).status_code == 404
-    rev_check = client.post("/api/v1/invitations/check", json={"token": revoked_token})
-    assert rev_check.status_code == 409
-    assert rev_check.json()["code"] == "INVITATION_REVOKED"
 
-    ok_check = client.post("/api/v1/invitations/check", json={"token": valid_token})
-    assert ok_check.status_code == 200
-    assert ok_check.json()["valid"] is True
-    assert ok_check.json()["organization_id"] == org_a
-    assert ok_check.json()["is_super_admin"] is False
+    # Multi-organization membership: invite tenant_b's admin into tenant_a with a custom viewer role.
+    viewer_role = sup.make_role(sessions, tenant_a, "TRUST_VIEWER", ("organization.view",))
+    owner_tok = _bind_and_issue(sessions, sup.platform_of(sessions).actor_user_id, "p1-own")
+    admin_a_tok = _bind_and_issue(sessions, tenant_a.admin.user_id, "p1-adma")
+    client.cookies.set("school_erp_session", admin_a_tok)
 
-    # Mismatched verified email cannot accept (403).
-    other = sup.make_person(sessions, tenant_b, "mismatch")
-    sup.sql(
-        sessions,
-        "UPDATE user_account SET email_verified_at = UTC_TIMESTAMP(6) WHERE id = :id",
-        id=other.user_id,
+    with sessions() as s:
+        b_email = s.scalar(
+            select(UserAccount.login_email).where(UserAccount.id == tenant_b.admin.user_id)
+        )
+    with sessions.kw["info"]["authority"]() as s:
+        user_b = s.get(UserAccount, tenant_b.admin.user_id)
+        assert user_b is not None
+        user_b.email_verified_at = user_b.email_verified_at or s.scalar(
+            select(func.utc_timestamp())
+        )
+        s.commit()
+
+    inv = client.post(
+        f"/api/v1/organizations/{org_a}/members/invitations",
+        json={
+            "invited_email": b_email,
+            "role_id": viewer_role.id,
+            "scope_type": "TENANT",
+            "expires_at": (datetime.now(UTC) + timedelta(days=2)).isoformat(),
+        },
     )
-    other_tok = _bind_and_issue(sessions, other.user_id, "mismatch-user")
-    client.cookies.set("school_erp_session", other_tok)
-    assert client.post("/api/v1/invitations/accept", json={"token": valid_token}).status_code == 403
+    assert inv.status_code == 201
+    assert (
+        client.post(
+            f"/api/v1/organizations/{org_a}/members/invitations/{inv.json()['id']}/revoke"
+        ).status_code
+        == 200
+    )
+    # Issue invitation token via service for acceptance check.
+    from app.organizations import members as member_service
 
-    # Matching verified user accepts -> 200 with redirect_to and updated /auth/me memberships.
-    b_tok = _bind_and_issue(sessions, tenant_b.admin.user_id, "accept-user")
-    client.cookies.set("school_erp_session", b_tok)
-    acc = client.post("/api/v1/invitations/accept", json={"token": valid_token})
-    assert acc.status_code == 200
-    assert acc.json()["organization_id"] == org_a
-    assert acc.json()["redirect_to"] == f"/trusts/{org_a}"
+    with sessions.kw["info"]["authority"]() as s:
+        _, raw_inv_tok = member_service.invite_member_for_user(
+            s,
+            actor_user_id=tenant_a.admin.user_id,
+            organization_id=org_a,
+            invited_email=b_email,
+            role_id=viewer_role.id,
+            scope_type=ScopeType.TENANT,
+            school_id=None,
+            expires_at=datetime.now(UTC) + timedelta(days=2),
+            correlation_id=str(uuid4()),
+        )
 
-    me = client.get("/api/v1/auth/me").json()
-    assert sorted(m["organization_id"] for m in me["memberships"]) == sorted([org_a, tenant_b.organization.id])
-    # Re-checking accepted invitation returns 409 INVITATION_ACCEPTED.
-    assert client.post("/api/v1/invitations/check", json={"token": valid_token}).status_code == 409
+    admin_b_tok = _bind_and_issue(sessions, tenant_b.admin.user_id, "p1-admb")
+    client.cookies.set("school_erp_session", admin_b_tok)
+    assert client.post("/api/v1/invitations/accept", json={"token": raw_inv_tok}).status_code == 200
+
+    # TRUST-010: /auth/me exposes user, session, both active orgs, and distinct effective permissions.
+    me_resp = client.get("/api/v1/auth/me")
+    assert me_resp.status_code == 200
+    me = me_resp.json()
+    assert "mfa_verified" not in me["session"]
+    assert "mfa_enrolled" not in me["session"]
+    assert me["session"]["auth_method"] == "EXTERNAL_IDP"
+    by_org = {m["organization_id"]: m for m in me["memberships"]}
+    assert set(by_org) == {org_a, org_b}
+    assert by_org[org_a]["tenant_permissions"] == ["organization.view"]
+    assert "organization.manage" in by_org[org_b]["tenant_permissions"]
+
+    # Organization context switching via URL-scoped endpoints + cross-tenant isolation.
+    assert client.get(f"/api/v1/organizations/{org_a}").status_code == 200
+    assert client.get(f"/api/v1/organizations/{org_b}").status_code == 200
+    iso_resp = client.get(f"/api/v1/organizations/{org_c}")
+    assert iso_resp.status_code in (403, 404)
+    assert {"code", "message", "details", "correlation_id"} <= set(iso_resp.json())
+    assert iso_resp.headers.get("X-Correlation-ID") == iso_resp.json()["correlation_id"]
+
+    # Permission enforcement on org A (viewer cannot mutate org A profile).
+    deny_patch = client.patch(
+        f"/api/v1/organizations/{org_a}",
+        json={"expected_row_version": 1, "display_name": "Unauthorized Edit"},
+    )
+    assert deny_patch.status_code == 403
+    assert deny_patch.json()["code"] == "ACCESS_DENIED"
+
+    # Suspended/revoked membership is excluded from /auth/me and refused on org A.
+    client.cookies.set("school_erp_session", admin_a_tok)
+    mem_a_id = by_org[org_a]["membership_id"]
+    mem_detail = client.get(f"/api/v1/organizations/{org_a}/members/{mem_a_id}")
+    assert mem_detail.status_code == 200
+    rev = client.post(
+        f"/api/v1/organizations/{org_a}/members/{mem_a_id}/revoke",
+        json={"expected_row_version": mem_detail.json()["row_version"]},
+    )
+    assert rev.status_code == 200
+
+    client.cookies.set("school_erp_session", admin_b_tok)
+    me_after = client.get("/api/v1/auth/me").json()
+    assert [m["organization_id"] for m in me_after["memberships"]] == [org_b]
+    assert client.get(f"/api/v1/organizations/{org_a}").status_code in (403, 404)
+
+    # TRUST-011 & no-MFA guarantee: OpenAPI contains no /auth/mfa/* routes and uses uniform ErrorResponse.
+    openapi = client.get("/api/v1/openapi.json").json()
+    assert not any("/mfa" in path for path in openapi["paths"])
+
+    # Platform operator can create & lifecycle-manage orgs without MFA.
+    client.cookies.set("school_erp_session", owner_tok)
+    deact = client.post(
+        f"/api/v1/organizations/{org_a}/deactivate",
+        json={"expected_row_version": 1, "reason": "Pass 1 lifecycle check"},
+    )
+    assert deact.status_code == 200
+    assert deact.json()["status"] == "INACTIVE"
+
+
+def test_trust_012_support_grants_http_lifecycle_scope_and_isolation(sessions: Sessions) -> None:
+    tenant_a = sup.make_tenant(sessions, "Support Trust A")
+    tenant_b = sup.make_tenant(sessions, "Support Trust B")
+    org_a = tenant_a.organization.id
+    org_b = tenant_b.organization.id
+    op_ctx = sup.security_operator(sessions)
+
+    client = _client_for(sessions)
+    op_tok = _bind_and_issue(sessions, op_ctx.actor_user_id, "t12-op")
+    admin_a_tok = _bind_and_issue(sessions, tenant_a.admin.user_id, "t12-adma")
+
+    # Without grant -> platform operator is refused on org A and cannot self-grant.
+    client.cookies.set("school_erp_session", op_tok)
+    assert client.get(f"/api/v1/organizations/{org_a}").status_code in (403, 404)
+    self_grant = client.post(
+        f"/api/v1/organizations/{org_a}/support-grants",
+        json={
+            "operator_user_id": op_ctx.actor_user_id,
+            "reason": "Unauthorized self-grant",
+            "actions": ["organization.view"],
+            "scope_type": "TENANT",
+            "expires_at": (datetime.now(UTC) + timedelta(hours=2)).isoformat(),
+        },
+        headers={"Idempotency-Key": "t12-self"},
+    )
+    assert self_grant.status_code == 403
+
+    # Customer admin authorizes support grant for org A.
+    client.cookies.set("school_erp_session", admin_a_tok)
+    grant_body = {
+        "operator_user_id": op_ctx.actor_user_id,
+        "reason": "Inspect org configuration",
+        "actions": ["organization.view"],
+        "scope_type": "TENANT",
+        "expires_at": (datetime.now(UTC) + timedelta(hours=2)).isoformat(),
+    }
+    # FOUNDATION-FIX-001 F-08: the key is required, and a retry makes no second grant.
+    assert (
+        client.post(f"/api/v1/organizations/{org_a}/support-grants", json=grant_body).status_code
+        == 422
+    )
+    created = client.post(
+        f"/api/v1/organizations/{org_a}/support-grants",
+        json=grant_body,
+        headers={"Idempotency-Key": "t12-grant"},
+    )
+    assert created.status_code == 201, created.text
+    grant_id = created.json()["id"]
+    assert created.json()["status"] == "ACTIVE"
+    retry = client.post(
+        f"/api/v1/organizations/{org_a}/support-grants",
+        json=grant_body,
+        headers={"Idempotency-Key": "t12-grant"},
+    )
+    assert retry.status_code == 201 and retry.json()["id"] == grant_id
+    assert retry.json()["actions"] == ["organization.view"]
+    assert (
+        client.post(
+            f"/api/v1/organizations/{org_a}/support-grants",
+            json={**grant_body, "actions": ["school.view"]},
+            headers={"Idempotency-Key": "t12-grant"},
+        ).status_code
+        == 409
+    )
+
+    listed = client.get(f"/api/v1/organizations/{org_a}/support-grants")
+    assert listed.status_code == 200
+    assert listed.json()["total"] == 1
+
+    # Operator can read org A with grant, but not org B.
+    client.cookies.set("school_erp_session", op_tok)
+    assert (
+        client.get(
+            f"/api/v1/organizations/{org_a}",
+            headers={"X-Support-Grant-Id": str(grant_id)},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get(
+            f"/api/v1/organizations/{org_b}",
+            headers={"X-Support-Grant-Id": str(grant_id)},
+        ).status_code
+        in (403, 404)
+    )
+
+    # Customer revokes grant -> operator access immediately fails closed.
+    client.cookies.set("school_erp_session", admin_a_tok)
+    revoked = client.post(f"/api/v1/organizations/{org_a}/support-grants/{grant_id}/revoke")
+    assert revoked.status_code == 200
+    assert revoked.json()["status"] == "REVOKED"
+    assert revoked.json()["actions"] == ["organization.view"]  # not blanked on revoke
+
+    client.cookies.set("school_erp_session", op_tok)
+    assert (
+        client.get(
+            f"/api/v1/organizations/{org_a}",
+            headers={"X-Support-Grant-Id": str(grant_id)},
+        ).status_code
+        in (403, 404)
+    )
+
+
+def test_trust_013_approval_authority_separation_of_duties_and_lifecycle(
+    sessions: Sessions, approval_policy
+) -> None:
+    from app.approvals import service as approval_service
+    from app.authz import service as authz
+    from app.authz.context import AuthContext
+    from app.errors import Conflict as ServiceConflict
+
+    tenant = sup.make_tenant(sessions, "Approval Trust")
+    org_id = tenant.organization.id
+    school_1 = tenant.schools[0].id
+    school_2 = tenant.schools[1].id
+    requester = sup.make_person(sessions, tenant, "req")
+    approver_s1 = sup.make_person(sessions, tenant, "app1")
+    approver_s2 = sup.make_person(sessions, tenant, "app2")
+    view_role = sup.make_role(sessions, tenant, "VIEWER_APP", ("organization.view",))
+    waive_role = sup.make_role(sessions, tenant, "SCHOOL_APPROVER", ("school.manage",))
+    sup.run(
+        sessions,
+        authz.assign_role,
+        tenant.context,
+        membership_id=requester.membership.id,
+        role_id=view_role.id,
+        scope=ScopeType.TENANT,
+    )
+    sup.run(
+        sessions,
+        authz.assign_role,
+        tenant.context,
+        membership_id=approver_s1.membership.id,
+        role_id=waive_role.id,
+        scope=ScopeType.SCHOOL,
+        school_id=school_1,
+    )
+    sup.run(
+        sessions,
+        authz.assign_role,
+        tenant.context,
+        membership_id=approver_s2.membership.id,
+        role_id=waive_role.id,
+        scope=ScopeType.SCHOOL,
+        school_id=school_2,
+    )
+
+    req_tok = _bind_and_issue(sessions, requester.user_id, "t13-req")
+    app1_tok = _bind_and_issue(sessions, approver_s1.user_id, "t13-app1")
+    app2_tok = _bind_and_issue(sessions, approver_s2.user_id, "t13-app2")
+    client = _client_for(sessions)
+
+    # Create school-scoped approval request with Idempotency-Key.
+    client.cookies.set("school_erp_session", req_tok)
+    idem = f"app-{uuid4().hex}"
+    body = {
+        "request_type": "TEST_SCHOOL_CHANGE",
+        "target_kind": "TEST_TARGET",
+        "target_id": 42,
+        "requested_action": "TEST_CHANGE",
+        "reason": "Hardship waiver",
+        "scope_type": "SCHOOL",
+        "school_id": school_1,
+        "payload": {"amount": "5000.00"},
+        "expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+    }
+    r1 = client.post(
+        f"/api/v1/organizations/{org_id}/approvals",
+        json=body,
+        headers={"Idempotency-Key": idem},
+    )
+    r2 = client.post(
+        f"/api/v1/organizations/{org_id}/approvals",
+        json=body,
+        headers={"Idempotency-Key": idem},
+    )
+    assert r1.status_code == 201
+    assert r2.status_code == 201
+    req_id = r1.json()["id"]
+    assert r2.json()["id"] == req_id
+
+    # Separation of duties: requester cannot self-approve.
+    assert (
+        client.post(
+            f"/api/v1/organizations/{org_id}/approvals/{req_id}/approve",
+            json={"remarks": "Self"},
+        ).status_code
+        == 403
+    )
+
+    # School scope mismatch: school_2 approver cannot approve school_1 request.
+    client.cookies.set("school_erp_session", app2_tok)
+    assert (
+        client.post(
+            f"/api/v1/organizations/{org_id}/approvals/{req_id}/approve",
+            json={"remarks": "Wrong school"},
+        ).status_code
+        == 403
+    )
+
+    # Authorized school_1 approver approves; decision history recorded.
+    client.cookies.set("school_erp_session", app1_tok)
+    ok = client.post(
+        f"/api/v1/organizations/{org_id}/approvals/{req_id}/approve",
+        json={"remarks": "Verified"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["status"] == "APPROVED"
+
+    detail = client.get(f"/api/v1/organizations/{org_id}/approvals/{req_id}")
+    assert detail.status_code == 200
+    assert [d["decision"] for d in detail.json()["history"]] == ["APPROVED"]
+
+    # Execution succeeds once and blocks duplicate execution.
+    app1_ctx = AuthContext(
+        actor_user_id=approver_s1.user_id,
+        organization_id=org_id,
+        scope=ScopeType.TENANT,
+    )
+    with sessions() as s:
+        executed = approval_service.mark_approval_executed(s, app1_ctx, request_id=req_id)
+        assert executed.executed_at is not None
+        with pytest.raises(ServiceConflict):
+            approval_service.mark_approval_executed(s, app1_ctx, request_id=req_id)
+
+    # Cancellation & rejection lifecycle.
+    client.cookies.set("school_erp_session", req_tok)
+    c_req = client.post(
+        f"/api/v1/organizations/{org_id}/approvals",
+        json={**body, "target_id": 43},
+    )
+    assert c_req.status_code == 201
+    c_id = c_req.json()["id"]
+    cancelled = client.post(
+        f"/api/v1/organizations/{org_id}/approvals/{c_id}/cancel",
+        json={"remarks": "No longer needed"},
+    )
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "CANCELLED"
+
+    r_req = client.post(
+        f"/api/v1/organizations/{org_id}/approvals",
+        json={**body, "target_id": 44},
+    )
+    r_id = r_req.json()["id"]
+    client.cookies.set("school_erp_session", app1_tok)
+    rejected = client.post(
+        f"/api/v1/organizations/{org_id}/approvals/{r_id}/reject",
+        json={"remarks": "Missing proof"},
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "REJECTED"
+
+
+def test_trust_014_standalone_school_onboarding_and_isolation(sessions: Sessions) -> None:
+    from app.authz.context import AuthContext
+    from app.errors import Conflict as ServiceConflict
+
+    owner_id = sup.platform_of(sessions).actor_user_id
+    owner_tok = _bind_and_issue(sessions, owner_id, "t14-own")
+    tenant = sup.make_tenant(sessions, "Multi Trust")
+    admin_tok = _bind_and_issue(sessions, tenant.admin.user_id, "t14-adm")
+
+    client = _client_for(sessions)
+
+    # Non-platform-owner cannot onboard a standalone school.
+    client.cookies.set("school_erp_session", admin_tok)
+    assert (
+        client.post(
+            "/api/v1/organizations/standalone-school",
+            json={
+                "school_code": "S1",
+                "legal_name": "Denied School",
+                "display_name": "Denied School",
+                "timezone": "Asia/Kolkata",
+            },
+        ).status_code
+        == 403
+    )
+
+    # Platform Owner onboards standalone school atomically & idempotently.
+    client.cookies.set("school_erp_session", owner_tok)
+    idem = f"ss-{uuid4().hex}"
+    payload = {
+        "school_code": "VIDYA01",
+        "legal_name": "Vidya Mandir High School",
+        "display_name": "Vidya Mandir",
+        "timezone": "Asia/Kolkata",
+        "contact_email": "office@vidyamandir.edu.in",
+    }
+    res1 = client.post(
+        "/api/v1/organizations/standalone-school",
+        json=payload,
+        headers={"Idempotency-Key": idem},
+    )
+    res2 = client.post(
+        "/api/v1/organizations/standalone-school",
+        json=payload,
+        headers={"Idempotency-Key": idem},
+    )
+    assert res1.status_code == 201, res1.text
+    assert res2.status_code == 201
+    org_id = res1.json()["organization"]["id"]
+    assert res2.json()["organization"]["id"] == org_id
+    assert res1.json()["organization"]["organization_type"] == "STANDALONE_SCHOOL"
+    assert res1.json()["school"]["school_code"] == "VIDYA01"
+
+    # Conflicting Idempotency-Key returns 409.
+    conflict = client.post(
+        "/api/v1/organizations/standalone-school",
+        json={**payload, "school_code": "OTHER99"},
+        headers={"Idempotency-Key": idem},
+    )
+    assert conflict.status_code == 409
+
+    # Appoint first administrator for the standalone school organization.
+    sa = client.post(
+        f"/api/v1/organizations/{org_id}/super-admins/first",
+        json={"login_email": f"principal-{uuid4().hex[:6]}@vidyamandir.edu.in"},
+    )
+    assert sa.status_code == 201
+    principal_email = sa.json()["invited_email"]
+    principal_id = sup.verified_user(sessions, principal_email)
+    sup.run(
+        sessions,
+        authn.accept_invitation_by_id,
+        invitation_id=sa.json()["id"],
+        accepting_user_id=principal_id,
+    )
+
+    # Standalone school organization cannot create a second school.
+    p_ctx = AuthContext(
+        actor_user_id=principal_id,
+        organization_id=org_id,
+        scope=ScopeType.TENANT,
+    )
+    with sessions() as s:
+        with pytest.raises(ServiceConflict):
+            org_service.create_school(
+                s,
+                p_ctx,
+                school_code="SECOND",
+                legal_name="Second School",
+                display_name="Second School",
+            )
+
+    # Cross-tenant isolation: existing multi-school Trust admin cannot read standalone org.
+    client.cookies.set("school_erp_session", admin_tok)
+    assert client.get(f"/api/v1/organizations/{org_id}").status_code in (403, 404)

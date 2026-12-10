@@ -133,7 +133,7 @@ def test_session_lifecycle_expiry_revocation_and_suspension(sessions: Sessions) 
         s2, tok2 = authn.issue_session_for_verified_identity(s, trustee_identity, policy=policy)
         assert tok1 != tok2
         assert s1.token_hash != tok1.encode("utf-8")
-        assert s1.mfa_verified_at is not None
+        assert s1.auth_method == "EXTERNAL_IDP"
 
     # Valid session lookup succeeds and updates last_activity_at, but grants no AuthContext.
     with sessions.kw["info"]["authority"]() as s:

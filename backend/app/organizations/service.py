@@ -21,7 +21,7 @@ from datetime import date
 from typing import Any, TypeVar
 from zoneinfo import available_timezones
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.audit.denials import guarded
@@ -37,6 +37,11 @@ from app.organizations.models import (
     CANCELLED,
     INACTIVE,
     LIFECYCLE_STATUSES,
+    ONBOARDING_COMPLETE,
+    ONBOARDING_PENDING,
+    ORGANIZATION_TYPES,
+    STANDALONE_SCHOOL_ORGANIZATION,
+    TRUST_ORGANIZATION,
     Campus,
     Organization,
     School,
@@ -164,10 +169,19 @@ def create_organization(
     legal_name: str,
     display_name: str,
     timezone: str,
+    organization_type: str = TRUST_ORGANIZATION,
     idempotency_key: str | None = None,
 ) -> Organization:
     if type(platform) is not PlatformContext:
         raise AccessDenied("A platform context is required.")
+    if organization_type not in ORGANIZATION_TYPES:
+        raise InvalidInput(f"organization_type must be one of {sorted(ORGANIZATION_TYPES)}.")
+    if organization_type != TRUST_ORGANIZATION:
+        # A standalone school is only complete with its school: use onboarding.
+        raise InvalidInput(
+            "Standalone schools are created through standalone-school onboarding, "
+            "not organization registration."
+        )
     clean_legal = text_value(legal_name, "legal_name", 240)
     clean_display = text_value(display_name, "display_name", 160)
     clean_tz = _timezone(timezone)
@@ -179,6 +193,7 @@ def create_organization(
         platform = PlatformContext(actor_user_id=platform.actor_user_id, correlation_id=corr_id)
 
     record = Organization(
+        organization_type=organization_type,
         legal_name=clean_legal,
         display_name=clean_display,
         timezone=clean_tz,
@@ -197,7 +212,8 @@ def create_organization(
                 existing = session.get(Organization, prior.subject_id)
                 if existing is not None:
                     if (
-                        existing.legal_name != clean_legal
+                        existing.organization_type != organization_type
+                        or existing.legal_name != clean_legal
                         or existing.display_name != clean_display
                         or existing.timezone != clean_tz
                     ):
@@ -209,6 +225,7 @@ def create_organization(
         session.flush()
         create_system_role(session, record.id)
         details = {
+            "organization_type": record.organization_type,
             "legal_name": record.legal_name,
             "display_name": record.display_name,
             "timezone": record.timezone,
@@ -223,6 +240,216 @@ def create_organization(
         )
         platform_event(
             session, platform, "organization.created", record, organization_id=record.id
+        )
+    return record
+
+
+@guarded("platform.organization.onboard", errors=(AccessDenied, InvalidInput, Conflict))
+def authorize_standalone_onboarding(session: Session, platform: PlatformContext) -> None:
+    """Platform Owner authority, checked before anything about the request is examined."""
+    if type(platform) is not PlatformContext:
+        raise AccessDenied("A platform context is required.")
+    with service_transaction(session):
+        require_platform_owner(session, platform)
+
+
+@authority_operation
+@guarded("platform.organization.onboard", errors=(AccessDenied, InvalidInput, Conflict))
+def begin_standalone_onboarding(
+    session: Session,
+    platform: PlatformContext,
+    *,
+    onboarding_key: str,
+    legal_name: str,
+    display_name: str,
+    timezone: str,
+    school_code: str,
+) -> Organization:
+    """Step 1 of standalone-school onboarding: the organization, born INACTIVE/PENDING.
+
+    Single-flight by ``onboarding_key`` (unique in the database): the same key returns the
+    same organization, however often and however concurrently it is sent. The organization
+    cannot be used until ``complete_standalone_onboarding`` has seen its school.
+    """
+    if type(platform) is not PlatformContext:
+        raise AccessDenied("A platform context is required.")
+    with service_transaction(session):
+        require_platform_owner(session, platform)
+        prior = session.scalar(
+            select(Organization).where(Organization.onboarding_key == onboarding_key)
+        )
+        if prior is not None:
+            if (
+                prior.legal_name != legal_name
+                or prior.display_name != display_name
+                or prior.timezone != timezone
+            ):
+                raise Conflict("Idempotency-Key was already used with different onboarding details.")
+            return prior
+        same_name = list(
+            session.scalars(
+                select(Organization).where(
+                    Organization.organization_type == STANDALONE_SCHOOL_ORGANIZATION,
+                    Organization.legal_name == legal_name,
+                )
+            )
+        )
+        for other in same_name:
+            if other.onboarding_key == onboarding_key:
+                # Our own request, committed by a concurrent identical one between the
+                # lookup above and this read (the transaction may not be a snapshot).
+                return other
+            if other.onboarding_status == ONBOARDING_PENDING:
+                if other.display_name == display_name and other.timezone == timezone:
+                    # The same onboarding, started under another key and never finished
+                    # (for instance the key was lost): resume it instead of duplicating.
+                    return other
+                continue
+            coded = session.scalar(
+                select(School.id).where(
+                    School.organization_id == other.id, School.school_code == school_code
+                )
+            )
+            if coded is not None:
+                raise Conflict(
+                    "This standalone school is already onboarded; do not repeat it under "
+                    "a new Idempotency-Key."
+                )
+        record = Organization(
+            organization_type=STANDALONE_SCHOOL_ORGANIZATION,
+            status=INACTIVE,
+            onboarding_status=ONBOARDING_PENDING,
+            onboarding_key=onboarding_key,
+            legal_name=legal_name,
+            display_name=display_name,
+            timezone=timezone,
+        )
+        session.add(record)
+        session.flush()
+        create_system_role(session, record.id)
+        details = {
+            "organization_type": record.organization_type,
+            "onboarding_status": record.onboarding_status,
+            "legal_name": record.legal_name,
+            "display_name": record.display_name,
+            "timezone": record.timezone,
+        }
+        tenant_event(
+            session, platform, "organization.onboarding_started", record,
+            organization_id=record.id, changes=details,
+        )
+        platform_event(
+            session, platform, "organization.onboarding_started", record,
+            organization_id=record.id, changes=details,
+        )
+    return record
+
+
+@guarded("platform.organization.onboard", errors=(AccessDenied, InvalidInput, Conflict))
+def create_standalone_initial_school(
+    session: Session,
+    platform: PlatformContext,
+    *,
+    organization_id: int,
+    school_code: str,
+    legal_name: str,
+    display_name: str,
+    contact_email: str | None = None,
+    contact_phone: str | None = None,
+    contact_address: str | None = None,
+) -> School:
+    """Step 2: create (or return) the one School of a STANDALONE_SCHOOL organization.
+
+    The organization is still INACTIVE/PENDING here, so no tenant operation can reach it.
+    The database refuses a second school for it (``uq_school_standalone_single``).
+    """
+    if type(platform) is not PlatformContext:
+        raise AccessDenied("A platform context is required.")
+    clean_code = code_value(school_code, "school_code", 40)
+    clean_legal = text_value(legal_name, "legal_name", 200)
+    clean_display = text_value(display_name, "display_name", 200)
+    clean_email = _contact("contact_email", contact_email)
+    clean_phone = _contact("contact_phone", contact_phone)
+    clean_address = _contact("contact_address", contact_address)
+
+    with service_transaction(session):
+        # The lock comes before any ordinary read, so a request that waited for an
+        # identical one sees its school (the transaction's snapshot starts after the wait).
+        org = lock_organization(session, organization_id, exclusive=True)
+        require_platform_owner(session, platform)
+        if org is None:
+            raise NotFound("Organization not found.")
+        if org.organization_type != STANDALONE_SCHOOL_ORGANIZATION:
+            raise Conflict("Organization is not classified as STANDALONE_SCHOOL.")
+        existing = session.scalar(
+            select(School)
+            .where(School.organization_id == org.id)
+            .order_by(School.id.asc())
+            .limit(1)
+        )
+        if existing is not None:
+            if existing.school_code != clean_code:
+                raise Conflict("This organization already has its school, with a different code.")
+            return existing
+        school = School(
+            organization_id=org.id,
+            organization_type=org.organization_type,
+            school_code=clean_code,
+            legal_name=clean_legal,
+            display_name=clean_display,
+            contact_email=clean_email,
+            contact_phone=clean_phone,
+            contact_address=clean_address,
+        )
+        session.add(school)
+        session.flush()
+        tenant_event(
+            session,
+            platform,
+            "school.standalone_initialized",
+            school,
+            organization_id=org.id,
+            changes={"school_code": clean_code, "legal_name": clean_legal},
+        )
+        return school
+
+
+@authority_operation
+@guarded("platform.organization.onboard", errors=(AccessDenied, InvalidInput, Conflict))
+def complete_standalone_onboarding(
+    session: Session, platform: PlatformContext, organization_id: int
+) -> Organization:
+    """Step 3: only an organization that owns its school becomes ACTIVE/COMPLETE."""
+    if type(platform) is not PlatformContext:
+        raise AccessDenied("A platform context is required.")
+    with service_transaction(session):
+        record = lock_organization(session, organization_id, exclusive=True)
+        require_platform_owner(session, platform)
+        if record is None:
+            raise NotFound("Organization not found.")
+        if record.organization_type != STANDALONE_SCHOOL_ORGANIZATION:
+            raise Conflict("Organization is not classified as STANDALONE_SCHOOL.")
+        if record.onboarding_status == ONBOARDING_COMPLETE:
+            return record
+        schools = session.scalar(
+            select(func.count(School.id)).where(School.organization_id == record.id)
+        )
+        if schools != 1:
+            raise Conflict("The initial school has not been created yet.")
+        record.status = ACTIVE
+        record.onboarding_status = ONBOARDING_COMPLETE
+        changes = {"status": ACTIVE, "onboarding_status": ONBOARDING_COMPLETE}
+        tenant_event(
+            session, platform, "organization.onboarding_completed", record,
+            organization_id=record.id, changes=changes,
+        )
+        platform_event(
+            session, platform, "organization.onboarding_completed", record,
+            organization_id=record.id, changes=changes,
+        )
+        security_change(
+            session, platform, record.id, "ORGANIZATION_STATUS",
+            "organization.onboarding_completed", reason=ACTIVE,
         )
     return record
 
@@ -243,6 +470,8 @@ def set_organization_status(
         require_platform_owner(session, platform)
         if record is None:
             raise NotFound("Organization not found.")
+        if status == ACTIVE and record.onboarding_status != ONBOARDING_COMPLETE:
+            raise Conflict("The organization has not finished onboarding.")
         changes = changes_between(record, {"status": status})
         if changes:
             record.status = status
@@ -297,6 +526,8 @@ def _transition_organization_status(
         if record is None:
             raise NotFound("Organization not found.")
         _check_version(record, expected_row_version)
+        if target_status == ACTIVE and record.onboarding_status != ONBOARDING_COMPLETE:
+            raise Conflict("The organization has not finished onboarding.")
         if record.status == target_status:
             raise Conflict(already_message)
         changes = {**changes_between(record, {"status": target_status}), "reason": clean_reason}
@@ -500,10 +731,25 @@ def create_school(
         "legal_name": text_value(legal_name, "legal_name", 200),
         "display_name": text_value(display_name, "display_name", 200),
     }
-    with _tenant_change(session, context) as (organization, gate):
+    with _tenant_change(session, context, exclusive=True) as (organization, gate):
         gate().require("school.create")
         _require_active(organization)
-        record = School(organization_id=organization.id, **values)
+        if organization.organization_type == STANDALONE_SCHOOL_ORGANIZATION:
+            has_school = (
+                session.scalar(
+                    select(School.id)
+                    .where(School.organization_id == organization.id)
+                    .limit(1)
+                )
+                is not None
+            )
+            if has_school:
+                raise Conflict("A standalone school organization can have only one school.")
+        record = School(
+            organization_id=organization.id,
+            organization_type=organization.organization_type,
+            **values,
+        )
         session.add(record)
         tenant_event(session, context, "school.created", record, changes=values)
     return record

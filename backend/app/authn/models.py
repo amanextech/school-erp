@@ -12,7 +12,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.mysql import VARBINARY
+from sqlalchemy.dialects.mysql import INTEGER, VARBINARY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -61,6 +61,11 @@ class AuthSession(Tracked, Base):
         CheckConstraint("status IN ('ACTIVE', 'REVOKED')", name="status"),
         CheckConstraint("(status = 'REVOKED') = (revoked_at IS NOT NULL)", name="revoked"),
         CheckConstraint("expires_at > issued_at", name="period"),
+        CheckConstraint(
+            "auth_method IS NULL OR auth_method IN"
+            " ('PASSWORD', 'MOBILE_OTP', 'EMAIL_OTP', 'EXTERNAL_IDP')",
+            name="auth_method",
+        ),
         Index("ix_auth_session_user_status", "user_id", "status"),
         Index("ix_auth_session_expires", "expires_at"),
         TABLE_OPTIONS,
@@ -75,8 +80,13 @@ class AuthSession(Tracked, Base):
     expires_at: Mapped[datetime] = mapped_column(INSTANT)
     revoked_at: Mapped[datetime | None] = mapped_column(INSTANT)
     revocation_reason: Mapped[str | None] = mapped_column(String(240))
-    mfa_verified_at: Mapped[datetime | None] = mapped_column(INSTANT)
-    mfa_method: Mapped[str | None] = mapped_column(String(32))
+    # Authoritative evidence of the last successful live credential proof (password or a
+    # verified-contact OTP) on this session; login time itself is ``issued_at``.
+    # NULL = never re-proved.
+    last_reauthenticated_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    # How the session was established: PASSWORD, MOBILE_OTP, EMAIL_OTP or EXTERNAL_IDP.
+    # NULL only for sessions issued before migration 0016.
+    auth_method: Mapped[str | None] = mapped_column(String(24))
 
 
 class UserInvitation(Tracked, Base):
@@ -115,6 +125,10 @@ class UserInvitation(Tracked, Base):
         ),
         CheckConstraint("expires_at > created_at", name="period"),
         CheckConstraint("CHAR_LENGTH(TRIM(invited_email)) > 0", name="not_blank"),
+        CheckConstraint(
+            "invited_by_membership_id IS NOT NULL OR invited_by_user_id IS NOT NULL",
+            name="inviter",
+        ),
         Index("ix_user_invitation_org_status", "organization_id", "status"),
         Index("ix_user_invitation_email", "organization_id", "invited_email"),
         TABLE_OPTIONS,
@@ -125,7 +139,9 @@ class UserInvitation(Tracked, Base):
     role_id: Mapped[int] = mapped_column(ID)
     scope_type: Mapped[str] = mapped_column(STATUS)
     school_id: Mapped[int | None] = mapped_column(ID)
-    invited_by_membership_id: Mapped[int] = mapped_column(ID)
+    invited_by_membership_id: Mapped[int | None] = mapped_column(ID)
+    # Set when a platform operator (who has no membership) issued the invitation.
+    invited_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
     token_hash: Mapped[bytes] = mapped_column(TOKEN_HASH)
     expires_at: Mapped[datetime] = mapped_column(INSTANT)
     status: Mapped[str] = mapped_column(STATUS, default="PENDING")
@@ -149,3 +165,230 @@ class PasswordCredential(Tracked, Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     algorithm: Mapped[str] = mapped_column(String(32), default="argon2id")
     password_updated_at: Mapped[datetime] = mapped_column(INSTANT)
+
+
+class MobileRegistrationIntent(Tracked, Base):
+    """Expiring pending mobile registration before OTP verification (AUTH-006/007)."""
+
+    __tablename__ = "mobile_registration_intent"
+    __table_args__ = (
+        UniqueConstraint("intent_token_hash", name="uq_mobile_reg_intent_token_hash"),
+        CheckConstraint(
+            "status IN ('PENDING_OTP', 'COMPLETED', 'EXPIRED', 'CANCELLED')",
+            name="status",
+        ),
+        CheckConstraint(
+            "(status = 'COMPLETED') = (completed_at IS NOT NULL AND completed_user_id IS NOT NULL)",
+            name="completed",
+        ),
+        CheckConstraint("expires_at > created_at", name="period"),
+        CheckConstraint(
+            "CHAR_LENGTH(TRIM(first_name)) > 0 AND CHAR_LENGTH(TRIM(last_name)) > 0",
+            name="names_not_blank",
+        ),
+        CheckConstraint(
+            "CHAR_LENGTH(mobile_number) BETWEEN 8 AND 16 AND LEFT(mobile_number, 1) = '+'",
+            name="mobile_e164",
+        ),
+        Index("ix_mobile_reg_intent_mobile_status", "mobile_number", "status"),
+        Index("ix_mobile_reg_intent_expires", "expires_at"),
+        TABLE_OPTIONS,
+    )
+
+    intent_token_hash: Mapped[bytes] = mapped_column(TOKEN_HASH)
+    first_name: Mapped[str] = mapped_column(String(100))
+    last_name: Mapped[str] = mapped_column(String(100))
+    mobile_number: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(STATUS, default="PENDING_OTP")
+    expires_at: Mapped[datetime] = mapped_column(INSTANT)
+    completed_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    completed_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    otp_challenge_id: Mapped[int | None] = mapped_column(ID)
+
+
+class MobileOtpChallenge(Tracked, Base):
+    """Single-use, keyed-HMAC OTP challenge bound to purpose and E.164 mobile (AUTH-007)."""
+
+    __tablename__ = "mobile_otp_challenge"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING', 'CONSUMED', 'EXPIRED', 'SUPERSEDED', 'LOCKED')",
+            name="status",
+        ),
+        CheckConstraint("purpose IN ('REGISTRATION', 'LOGIN')", name="purpose"),
+        CheckConstraint("(status = 'CONSUMED') = (consumed_at IS NOT NULL)", name="consumed"),
+        CheckConstraint("expires_at > created_at", name="period"),
+        CheckConstraint("max_attempts BETWEEN 1 AND 10", name="max_attempts"),
+        CheckConstraint("attempts_used <= max_attempts", name="attempts_bound"),
+        CheckConstraint(
+            "(purpose = 'REGISTRATION' AND registration_intent_id IS NOT NULL AND user_id IS NULL)"
+            " OR (purpose = 'LOGIN' AND registration_intent_id IS NULL)",
+            name="purpose_binding",
+        ),
+        CheckConstraint(
+            "CHAR_LENGTH(mobile_number) BETWEEN 8 AND 16 AND LEFT(mobile_number, 1) = '+'",
+            name="mobile_e164",
+        ),
+        Index("ix_mobile_otp_purpose_mobile_status", "purpose", "mobile_number", "status"),
+        Index("ix_mobile_otp_intent", "registration_intent_id", "status"),
+        Index("ix_mobile_otp_expires", "expires_at"),
+        TABLE_OPTIONS,
+    )
+
+    purpose: Mapped[str] = mapped_column(STATUS)
+    mobile_number: Mapped[str] = mapped_column(String(20))
+    user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    registration_intent_id: Mapped[int | None] = mapped_column(
+        ID, ForeignKey("mobile_registration_intent.id")
+    )
+    otp_salt: Mapped[str] = mapped_column(String(64))
+    otp_hmac: Mapped[bytes] = mapped_column(TOKEN_HASH)
+    status: Mapped[str] = mapped_column(STATUS, default="PENDING")
+    attempts_used: Mapped[int] = mapped_column(INTEGER(unsigned=True), default=0)
+    max_attempts: Mapped[int] = mapped_column(INTEGER(unsigned=True), default=5)
+    expires_at: Mapped[datetime] = mapped_column(INSTANT)
+    resend_available_at: Mapped[datetime] = mapped_column(INSTANT)
+    consumed_at: Mapped[datetime | None] = mapped_column(INSTANT)
+
+
+class EmailRegistrationIntent(Tracked, Base):
+    """Expiring pending email registration before OTP verification (AUTH-008/009)."""
+
+    __tablename__ = "email_registration_intent"
+    __table_args__ = (
+        UniqueConstraint("intent_token_hash", name="uq_email_reg_intent_token_hash"),
+        CheckConstraint(
+            "status IN ('PENDING_OTP', 'COMPLETED', 'EXPIRED', 'CANCELLED')",
+            name="status",
+        ),
+        CheckConstraint(
+            "(status = 'COMPLETED') = (completed_at IS NOT NULL AND completed_user_id IS NOT NULL)",
+            name="completed",
+        ),
+        CheckConstraint("expires_at > created_at", name="period"),
+        CheckConstraint(
+            "CHAR_LENGTH(TRIM(first_name)) > 0 AND CHAR_LENGTH(TRIM(last_name)) > 0",
+            name="names_not_blank",
+        ),
+        CheckConstraint(
+            "CHAR_LENGTH(TRIM(email)) >= 3 AND INSTR(email, '@') > 1",
+            name="email_not_blank",
+        ),
+        Index("ix_email_reg_intent_email_status", "email", "status"),
+        Index("ix_email_reg_intent_expires", "expires_at"),
+        TABLE_OPTIONS,
+    )
+
+    intent_token_hash: Mapped[bytes] = mapped_column(TOKEN_HASH)
+    first_name: Mapped[str] = mapped_column(String(100))
+    last_name: Mapped[str] = mapped_column(String(100))
+    email: Mapped[str] = mapped_column(String(254))
+    status: Mapped[str] = mapped_column(STATUS, default="PENDING_OTP")
+    expires_at: Mapped[datetime] = mapped_column(INSTANT)
+    completed_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    completed_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    otp_challenge_id: Mapped[int | None] = mapped_column(ID)
+
+
+class EmailOtpChallenge(Tracked, Base):
+    """Single-use, keyed-HMAC OTP challenge bound to purpose and normalized email (AUTH-009)."""
+
+    __tablename__ = "email_otp_challenge"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING', 'CONSUMED', 'EXPIRED', 'SUPERSEDED', 'LOCKED')",
+            name="status",
+        ),
+        CheckConstraint("purpose IN ('REGISTRATION', 'LOGIN')", name="purpose"),
+        CheckConstraint("(status = 'CONSUMED') = (consumed_at IS NOT NULL)", name="consumed"),
+        CheckConstraint("expires_at > created_at", name="period"),
+        CheckConstraint("max_attempts BETWEEN 1 AND 10", name="max_attempts"),
+        CheckConstraint("attempts_used <= max_attempts", name="attempts_bound"),
+        CheckConstraint(
+            "(purpose = 'REGISTRATION' AND registration_intent_id IS NOT NULL AND user_id IS NULL)"
+            " OR (purpose = 'LOGIN' AND registration_intent_id IS NULL)",
+            name="purpose_binding",
+        ),
+        CheckConstraint(
+            "CHAR_LENGTH(TRIM(email)) >= 3 AND INSTR(email, '@') > 1",
+            name="email_not_blank",
+        ),
+        Index("ix_email_otp_purpose_email_status", "purpose", "email", "status"),
+        Index("ix_email_otp_intent", "registration_intent_id", "status"),
+        Index("ix_email_otp_expires", "expires_at"),
+        TABLE_OPTIONS,
+    )
+
+    purpose: Mapped[str] = mapped_column(STATUS)
+    email: Mapped[str] = mapped_column(String(254))
+    user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    registration_intent_id: Mapped[int | None] = mapped_column(
+        ID, ForeignKey("email_registration_intent.id")
+    )
+    otp_salt: Mapped[str] = mapped_column(String(64))
+    otp_hmac: Mapped[bytes] = mapped_column(TOKEN_HASH)
+    status: Mapped[str] = mapped_column(STATUS, default="PENDING")
+    attempts_used: Mapped[int] = mapped_column(INTEGER(unsigned=True), default=0)
+    max_attempts: Mapped[int] = mapped_column(INTEGER(unsigned=True), default=5)
+    expires_at: Mapped[datetime] = mapped_column(INSTANT)
+    resend_available_at: Mapped[datetime] = mapped_column(INSTANT)
+    consumed_at: Mapped[datetime | None] = mapped_column(INSTANT)
+
+
+class PasswordRecoveryToken(Tracked, Base):
+    """High-entropy, single-use password reset token bound to a UserAccount (AUTH-011)."""
+
+    __tablename__ = "password_recovery_token"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_password_recovery_token_hash"),
+        CheckConstraint(
+            "status IN ('PENDING', 'CONSUMED', 'EXPIRED', 'SUPERSEDED')",
+            name="status",
+        ),
+        CheckConstraint("channel IN ('EMAIL', 'SMS')", name="channel"),
+        CheckConstraint("(status = 'CONSUMED') = (consumed_at IS NOT NULL)", name="consumed"),
+        CheckConstraint("expires_at > created_at", name="period"),
+        Index("ix_password_recovery_user_status", "user_id", "status"),
+        Index("ix_password_recovery_expires", "expires_at"),
+        TABLE_OPTIONS,
+    )
+
+    user_id: Mapped[int] = mapped_column(ID, ForeignKey("user_account.id"))
+    channel: Mapped[str] = mapped_column(STATUS)
+    token_hash: Mapped[bytes] = mapped_column(TOKEN_HASH)
+    status: Mapped[str] = mapped_column(STATUS, default="PENDING")
+    expires_at: Mapped[datetime] = mapped_column(INSTANT)
+    cooldown_until: Mapped[datetime] = mapped_column(INSTANT)
+    consumed_at: Mapped[datetime | None] = mapped_column(INSTANT)
+
+
+class ContactLinkChallenge(Tracked, Base):
+    """Single-use, keyed-HMAC OTP challenge to verify and link email/mobile (AUTH-020)."""
+
+    __tablename__ = "contact_link_challenge"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING', 'CONSUMED', 'EXPIRED', 'SUPERSEDED', 'LOCKED')",
+            name="status",
+        ),
+        CheckConstraint("channel IN ('EMAIL', 'SMS')", name="channel"),
+        CheckConstraint("(status = 'CONSUMED') = (consumed_at IS NOT NULL)", name="consumed"),
+        CheckConstraint("expires_at > created_at", name="period"),
+        CheckConstraint("max_attempts BETWEEN 1 AND 10", name="max_attempts"),
+        CheckConstraint("attempts_used <= max_attempts", name="attempts_bound"),
+        CheckConstraint("CHAR_LENGTH(TRIM(target_value)) >= 3", name="target_not_blank"),
+        Index("ix_contact_link_user_channel_status", "user_id", "channel", "status"),
+        Index("ix_contact_link_expires", "expires_at"),
+        TABLE_OPTIONS,
+    )
+
+    user_id: Mapped[int] = mapped_column(ID, ForeignKey("user_account.id"))
+    channel: Mapped[str] = mapped_column(STATUS)
+    target_value: Mapped[str] = mapped_column(String(254))
+    otp_salt: Mapped[str] = mapped_column(String(64))
+    otp_hmac: Mapped[bytes] = mapped_column(TOKEN_HASH)
+    status: Mapped[str] = mapped_column(STATUS, default="PENDING")
+    attempts_used: Mapped[int] = mapped_column(INTEGER(unsigned=True), default=0)
+    max_attempts: Mapped[int] = mapped_column(INTEGER(unsigned=True), default=5)
+    expires_at: Mapped[datetime] = mapped_column(INSTANT)
+    consumed_at: Mapped[datetime | None] = mapped_column(INSTANT)

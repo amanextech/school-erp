@@ -1,7 +1,8 @@
 """Integration-test guard rails.
 
-Database tests run only when SCHOOL_ERP_RUN_DB_TESTS=1, only against a loopback
-host, and only in the school_erp_test database, whatever the environment names.
+Database tests run only when SCHOOL_ERP_RUN_DB_TESTS=1 against a verified
+disposable environment (never port 3306, school-erp-mariadb, or persistent
+school_erp_dev / school_erp_test).
 """
 
 from __future__ import annotations
@@ -22,16 +23,23 @@ from app.db.config import (
     migrator_settings,
 )
 from app.db.engine import create_database_engine
+from app.db.safety import (
+    UnsafeTargetError,
+    load_disposable_identity,
+    validate_disposable_target,
+    validate_settings_consistency,
+)
 from app.platform import admin as platform_admin
-
-TEST_DATABASE = "school_erp_test"
-LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
 def _guarded(settings: DatabaseSettings) -> DatabaseSettings:
-    if settings.host not in LOOPBACK_HOSTS:
-        pytest.fail("Database tests only run against a loopback host.")
-    return replace(settings, database=TEST_DATABASE)
+    try:
+        identity = load_disposable_identity()
+        candidate = replace(settings, database=identity.test_database)
+        validate_disposable_target(candidate, expected_role="test")
+    except UnsafeTargetError as error:
+        pytest.fail(str(error))
+    return candidate
 
 
 @pytest.fixture(scope="session")
@@ -56,13 +64,23 @@ def migrator_test_settings(db_enabled: None) -> DatabaseSettings:
 
 
 @pytest.fixture(scope="session")
-def app_engine(app_test_settings: DatabaseSettings) -> Iterator[Engine]:
+def app_engine(
+    app_test_settings: DatabaseSettings,
+    authority_test_settings: DatabaseSettings,
+    migrator_test_settings: DatabaseSettings,
+) -> Iterator[Engine]:
+    try:
+        validate_settings_consistency(
+            app_test_settings, authority_test_settings, migrator_test_settings
+        )
+    except UnsafeTargetError as error:
+        pytest.fail(str(error))
     engine = create_database_engine(app_test_settings)
     # Confirm the target before any test is allowed to write to it.
     with engine.connect() as connection:
         version, database = connection.execute(text("SELECT VERSION(), DATABASE()")).one()
     assert version.startswith("11.8.") and "MariaDB" in version, "unexpected server"
-    assert database == TEST_DATABASE
+    assert database == app_test_settings.database
     yield engine
     engine.dispose()
 
@@ -126,6 +144,8 @@ ORGANIZATION_TABLES = (
     "security_event",
     "platform_audit_event",
     "platform_security_event",
+    "approval_decision",
+    "approval_request",
     "support_access_grant_action",
     "support_access_grant",
     "role_assignment",
@@ -140,6 +160,12 @@ ORGANIZATION_TABLES = (
     "school",
     "organization",
     "password_credential",
+    "password_recovery_token",
+    "contact_link_challenge",
+    "mobile_otp_challenge",
+    "mobile_registration_intent",
+    "email_otp_challenge",
+    "email_registration_intent",
     "user_account",
 )
 
@@ -209,3 +235,23 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     if skipped or session.testscollected == 0:
         print(f"\nSCHOOL_ERP_REQUIRE_DB_TESTS: {skipped} tests were skipped; failing the run.")
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+@pytest.fixture
+def approval_policy(monkeypatch):
+    """Register a TEST-ONLY approval policy; the production registry has none approved."""
+    from app.approvals import policy
+    from app.authz.context import ScopeType
+
+    monkeypatch.setattr(policy, "_REGISTRY", dict(policy._REGISTRY))
+    chosen = policy.ApprovalPolicy(
+        request_type="TEST_SCHOOL_CHANGE",
+        description="Test-only policy (not a product approval type).",
+        target_kinds=frozenset({"TEST_TARGET"}),
+        actions=frozenset({"TEST_CHANGE"}),
+        create_permission="organization.view",
+        approve_permission="school.manage",
+        scopes=frozenset({ScopeType.TENANT, ScopeType.SCHOOL}),
+    )
+    policy.register_policy(chosen)
+    return chosen

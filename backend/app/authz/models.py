@@ -37,6 +37,7 @@ class UserAccount(Tracked, Base):
     __table_args__ = (
         # Only a verified address is unique, so nobody can squat on someone's email.
         UniqueConstraint("verified_email", name="uq_user_account_verified_email"),
+        UniqueConstraint("verified_mobile", name="uq_user_account_verified_mobile"),
         UniqueConstraint("username", name="uq_user_account_username"),
         CheckConstraint("account_status IN ('ACTIVE', 'INACTIVE')", name="status"),
         CheckConstraint(
@@ -51,6 +52,14 @@ class UserAccount(Tracked, Base):
             "last_name IS NULL OR CHAR_LENGTH(TRIM(last_name)) > 0",
             name="last_name_not_blank",
         ),
+        CheckConstraint(
+            "mobile_number IS NULL OR (CHAR_LENGTH(mobile_number) BETWEEN 8 AND 16 AND LEFT(mobile_number, 1) = '+')",
+            name="mobile_e164",
+        ),
+        CheckConstraint(
+            "mobile_verified_at IS NULL OR mobile_number IS NOT NULL",
+            name="mobile_verified_requires_number",
+        ),
         TABLE_OPTIONS,
     )
 
@@ -58,11 +67,17 @@ class UserAccount(Tracked, Base):
     username: Mapped[str | None] = mapped_column(String(32))
     first_name: Mapped[str | None] = mapped_column(String(100))
     last_name: Mapped[str | None] = mapped_column(String(100))
+    mobile_number: Mapped[str | None] = mapped_column(String(20))
     email_verified_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    mobile_verified_at: Mapped[datetime | None] = mapped_column(INSTANT)
     account_status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
     verified_email: Mapped[str | None] = mapped_column(
         String(254),
         Computed("IF(email_verified_at IS NULL, NULL, login_email)", persisted=True),
+    )
+    verified_mobile: Mapped[str | None] = mapped_column(
+        String(20),
+        Computed("IF(mobile_verified_at IS NULL, NULL, mobile_number)", persisted=True),
     )
 
 

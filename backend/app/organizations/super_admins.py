@@ -137,44 +137,21 @@ def appoint_first_super_admin_for_user(
     organization_id: int,
     login_email: str,
     correlation_id: str | None = None,
-) -> dict[str, Any]:
-    """Appoint a Trust's first Super Administrator (PLATFORM_OWNER only, one-time)."""
+) -> UserInvitation:
+    """Invite a Trust's first Super Administrator (PLATFORM_OWNER only, one-time).
+
+    Creates an invitation, not an account or a membership: the person accepts it after
+    signing in with the verified email, so it attaches to their own global account.
+    """
     ctx_kwargs: dict[str, Any] = {"actor_user_id": actor_user_id}
     if correlation_id:
         ctx_kwargs["correlation_id"] = correlation_id
-    membership = platform_service.appoint_first_administrator(
+    return platform_service.appoint_first_administrator(
         session,
         PlatformContext(**ctx_kwargs),
         organization_id=organization_id,
         login_email=login_email,
     )
-    with session.begin():
-        row = session.execute(
-            select(RoleAssignment, OrganizationMembership, UserAccount)
-            .join(
-                Role,
-                and_(
-                    Role.organization_id == RoleAssignment.organization_id,
-                    Role.id == RoleAssignment.role_id,
-                ),
-            )
-            .join(
-                OrganizationMembership,
-                and_(
-                    OrganizationMembership.organization_id == RoleAssignment.organization_id,
-                    OrganizationMembership.id == RoleAssignment.membership_id,
-                ),
-            )
-            .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
-            .where(
-                RoleAssignment.organization_id == organization_id,
-                RoleAssignment.membership_id == membership.id,
-                Role.is_system_role,
-            )
-            .order_by(RoleAssignment.id.desc())
-            .limit(1)
-        ).one()
-    return _super_admin_row(*row)
 
 
 @authority_operation

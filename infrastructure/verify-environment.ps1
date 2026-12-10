@@ -15,17 +15,22 @@
 
 param(
     [int]$Port = 3317,
-    [string]$RestoreCheck
+    [string]$RestoreCheck,
+    [string[]]$PytestArgs = @('-q')
 )
 
 $ErrorActionPreference = 'Stop'
 
 $infrastructure = $PSScriptRoot
 $backend = Join-Path (Split-Path $infrastructure -Parent) 'backend'
-$name = 'school-erp-verify-' + [guid]::NewGuid().ToString('n').Substring(0, 8)
+$runId = [guid]::NewGuid().ToString('n').Substring(0, 8)
+$name = "school-erp-verify-$runId"
 $container = "$name-db"
 $volume = "$name-data"
+$devDb = "school_erp_v_${runId}_dev"
+$testDb = "school_erp_v_${runId}_test"
 $work = Join-Path ([System.IO.Path]::GetTempPath()) $name
+$identityFile = Join-Path $work 'disposable-env.json'
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 if ($Port -eq 3306) { throw 'Port 3306 belongs to the developer database.' }
@@ -36,7 +41,12 @@ $variables = 'SCHOOL_ERP_CONTAINER', 'SCHOOL_ERP_HOME', 'SCHOOL_ERP_DB_PORT',
     'SCHOOL_ERP_DB_APP_USER', 'SCHOOL_ERP_DB_APP_PASSWORD', 'SCHOOL_ERP_DB_MIGRATOR_USER',
     'SCHOOL_ERP_DB_MIGRATOR_PASSWORD', 'SCHOOL_ERP_DB_AUTHORITY_USER',
     'SCHOOL_ERP_DB_AUTHORITY_PASSWORD', 'SCHOOL_ERP_RUN_DB_TESTS',
-    'SCHOOL_ERP_REQUIRE_DB_TESTS', 'SCHOOL_ERP_DISPOSABLE'
+    'SCHOOL_ERP_REQUIRE_DB_TESTS', 'SCHOOL_ERP_DISPOSABLE',
+    'SCHOOL_ERP_ENV_CLASS', 'SCHOOL_ERP_DISPOSABLE_RUN_ID',
+    'SCHOOL_ERP_DISPOSABLE_IDENTITY_FILE',
+    'SCHOOL_ERP_PERSISTENT_MIGRATION_APPROVED',
+    'SCHOOL_ERP_PERSISTENT_MIGRATION_TARGET',
+    'SCHOOL_ERP_PERSISTENT_BACKUP_VERIFIED'
 $saved = @{}
 foreach ($variable in $variables) {
     $saved[$variable] = [Environment]::GetEnvironmentVariable($variable)
@@ -141,10 +151,25 @@ volumes:
     name: $volume
 "@
     [System.IO.File]::WriteAllText((Join-Path $work 'override.yaml'), $override, $utf8NoBom)
+    $identityPayload = @{
+        run_id = $runId
+        env_class = 'disposable_verification'
+        container = $container
+        volume = $volume
+        host = '127.0.0.1'
+        port = $Port
+        dev_database = $devDb
+        test_database = $testDb
+    } | ConvertTo-Json -Compress
+    [System.IO.File]::WriteAllText($identityFile, $identityPayload, $utf8NoBom)
     $env:SCHOOL_ERP_CONTAINER = $container
     $env:SCHOOL_ERP_HOME = $work
     $env:SCHOOL_ERP_DB_PORT = "$Port"
     $env:SCHOOL_ERP_SECRETS_DIR = Join-Path $work 'secrets'
+    $env:SCHOOL_ERP_ENV_CLASS = 'disposable_verification'
+    $env:SCHOOL_ERP_DISPOSABLE = '1'
+    $env:SCHOOL_ERP_DISPOSABLE_RUN_ID = $runId
+    $env:SCHOOL_ERP_DISPOSABLE_IDENTITY_FILE = $identityFile
 
     Step 'Start MariaDB on an empty volume'
     docker volume create $volume | Out-Null
@@ -155,12 +180,12 @@ volumes:
     Invoke-RootSql 'SELECT VERSION();'
 
     Step 'Provision, migrate, grant (repeated to prove it is safe)'
-    & (Join-Path $infrastructure 'provision-database.ps1')  # warns: not migrated yet
-    Update-Schema 'school_erp_dev'
-    Update-Schema 'school_erp_test'
-    & (Join-Path $infrastructure 'provision-database.ps1')
-    & (Join-Path $infrastructure 'provision-database.ps1')
-    Update-Schema 'school_erp_dev'
+    & (Join-Path $infrastructure 'provision-database.ps1') -DevDatabase $devDb -TestDatabase $testDb  # warns: not migrated yet
+    Update-Schema $devDb
+    Update-Schema $testDb
+    & (Join-Path $infrastructure 'provision-database.ps1') -DevDatabase $devDb -TestDatabase $testDb
+    & (Join-Path $infrastructure 'provision-database.ps1') -DevDatabase $devDb -TestDatabase $testDb
+    Update-Schema $devDb
     Invoke-Backend alembic current
     Invoke-Backend alembic check
     $roots = Invoke-RootSql "SELECT GROUP_CONCAT(host ORDER BY host) FROM mysql.user WHERE user = 'root';"
@@ -171,15 +196,19 @@ volumes:
     Step 'All tests; a skipped test fails the run'
     $env:SCHOOL_ERP_RUN_DB_TESTS = '1'
     $env:SCHOOL_ERP_REQUIRE_DB_TESTS = '1'
-    Invoke-Backend pytest -q
-    $env:SCHOOL_ERP_RUN_DB_TESTS = $null
-    $env:SCHOOL_ERP_REQUIRE_DB_TESTS = $null
+    $env:SCHOOL_ERP_DB_NAME = $testDb
+    try {
+        Invoke-Backend pytest @PytestArgs
+    } finally {
+        $env:SCHOOL_ERP_DB_NAME = $null
+        $env:SCHOOL_ERP_RUN_DB_TESTS = $null
+        $env:SCHOOL_ERP_REQUIRE_DB_TESTS = $null
+    }
 
     Step 'Back up synthetic data, restore it elsewhere, compare'
-    $env:SCHOOL_ERP_DISPOSABLE = '1'
     Invoke-Backend python -m tests.seed_restore_drill
-    $before = Get-Fingerprint 'school_erp_dev'
-    docker exec $container sh -c 'MYSQL_PWD=$(cat $MARIADB_ROOT_PASSWORD_FILE) exec mariadb-dump -uroot --single-transaction --routines --events --result-file=/tmp/backup.sql school_erp_dev'
+    $before = Get-Fingerprint $devDb
+    docker exec $container sh -c "MYSQL_PWD=`$(cat `$MARIADB_ROOT_PASSWORD_FILE) exec mariadb-dump -uroot --single-transaction --routines --events --result-file=/tmp/backup.sql $devDb"
     Assert-Success 'Backup'
     $dump = Join-Path $work 'backup.sql'
     docker cp "${container}:/tmp/backup.sql" $dump
@@ -190,16 +219,16 @@ volumes:
     Write-Host $before
 
     Step 'Recover in place: replace the (disposable) database from the dump and re-grant'
-    Restore-Dump $dump 'school_erp_dev'
-    & (Join-Path $infrastructure 'provision-database.ps1')
+    Restore-Dump $dump $devDb
+    & (Join-Path $infrastructure 'provision-database.ps1') -DevDatabase $devDb -TestDatabase $testDb
     Invoke-Backend alembic check
-    if ((Get-Fingerprint 'school_erp_dev') -cne $before) { throw 'The recovered database differs.' }
+    if ((Get-Fingerprint $devDb) -cne $before) { throw 'The recovered database differs.' }
 
     Step 'Data survives a restart'
     docker restart $container | Out-Null
     Assert-Success 'Restart'
     Wait-Healthy
-    if ((Get-Fingerprint 'school_erp_dev') -cne $before) { throw 'Data changed across a restart.' }
+    if ((Get-Fingerprint $devDb) -cne $before) { throw 'Data changed across a restart.' }
     Write-Host 'Unchanged after restart.'
 
     Step 'A damaged backup is detected and fails to restore'
@@ -219,17 +248,17 @@ volumes:
     Invoke-Native { docker exec $container sh -c "$rootClient school_erp_damaged < /tmp/damaged.sql 2>/dev/null" }
     if ($LASTEXITCODE -eq 0) { throw 'A truncated dump restored without an error.' }
     Invoke-RootSql 'DROP DATABASE school_erp_damaged;' | Out-Null
-    if ((Get-Fingerprint 'school_erp_dev') -cne $before) { throw 'The source database changed.' }
+    if ((Get-Fingerprint $devDb) -cne $before) { throw 'The source database changed.' }
     Write-Host 'Rejected, and the source database is unchanged.'
 
     if ($RestoreCheck) {
         Step "Rehearsal: restore $(Split-Path $RestoreCheck -Leaf), then migrate the copy"
-        Restore-Dump $RestoreCheck 'school_erp_dev'
-        Write-Host "Restored as taken:`n$(Get-Fingerprint 'school_erp_dev')"
-        Update-Schema 'school_erp_dev'
+        Restore-Dump $RestoreCheck $devDb
+        Write-Host "Restored as taken:`n$(Get-Fingerprint $devDb)"
+        Update-Schema $devDb
         Invoke-Backend alembic check
-        & (Join-Path $infrastructure 'provision-database.ps1')
-        Write-Host "After upgrade:`n$(Get-Fingerprint 'school_erp_dev')"
+        & (Join-Path $infrastructure 'provision-database.ps1') -DevDatabase $devDb -TestDatabase $testDb
+        Write-Host "After upgrade:`n$(Get-Fingerprint $devDb)"
     }
 
     $failed = $false

@@ -9,12 +9,17 @@ from __future__ import annotations
 import os
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.audit.denials import record_auth_security_event
+from app.audit.models import DENIED
 from app.authn.csrf import CSRF_HEADER_NAME, verify_csrf_token
 from app.authn.models import AuthSession
 from app.authn.service import lookup_valid_session
+from app.db.columns import UTC_NOW
 from app.db.session import get_authority_session
+from app.organizations.models import ACTIVE
 
 SESSION_COOKIE_NAME = "school_erp_session"
 _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -82,3 +87,5 @@ def require_csrf(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "CSRF_INVALID", "message": "Invalid or missing CSRF token."},
         )
+
+

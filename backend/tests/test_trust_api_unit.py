@@ -32,6 +32,10 @@ def test_health_and_openapi_routes() -> None:
     assert "get" in openapi["paths"]["/api/v1/auth/login"]
     assert "get" in openapi["paths"]["/api/v1/auth/login/csrf"]
     assert "post" in openapi["paths"]["/api/v1/auth/login/username"]
+    assert "post" in openapi["paths"]["/api/v1/auth/login/email/otp"]
+    assert "post" in openapi["paths"]["/api/v1/auth/login/email/verify"]
+    assert "post" in openapi["paths"]["/api/v1/auth/login/mobile/otp"]
+    assert "post" in openapi["paths"]["/api/v1/auth/login/mobile/verify"]
     assert "post" in openapi["paths"]["/api/v1/auth/callback"]
     assert "get" in openapi["paths"]["/api/v1/auth/session"]
     assert "get" in openapi["paths"]["/api/v1/auth/csrf"]
@@ -39,6 +43,19 @@ def test_health_and_openapi_routes() -> None:
     assert "post" in openapi["paths"]["/api/v1/auth/logout"]
     assert "post" in openapi["paths"]["/api/v1/auth/username-availability"]
     assert "post" in openapi["paths"]["/api/v1/auth/register/username"]
+    assert "post" in openapi["paths"]["/api/v1/auth/register/email"]
+    assert "post" in openapi["paths"]["/api/v1/auth/register/email/otp"]
+    assert "post" in openapi["paths"]["/api/v1/auth/register/email/verify"]
+    assert "post" in openapi["paths"]["/api/v1/auth/register/mobile"]
+    assert "post" in openapi["paths"]["/api/v1/auth/register/mobile/otp"]
+    assert "post" in openapi["paths"]["/api/v1/auth/register/mobile/verify"]
+    assert "post" in openapi["paths"]["/api/v1/auth/password/forgot"]
+    assert "post" in openapi["paths"]["/api/v1/auth/password/reset"]
+    assert "get" in openapi["paths"]["/api/v1/auth/contacts"]
+    assert "post" in openapi["paths"]["/api/v1/auth/contacts/email/link"]
+    assert "post" in openapi["paths"]["/api/v1/auth/contacts/email/verify"]
+    assert "post" in openapi["paths"]["/api/v1/auth/contacts/mobile/link"]
+    assert "post" in openapi["paths"]["/api/v1/auth/contacts/mobile/verify"]
     assert "post" in openapi["paths"]["/api/v1/invitations/check"]
     assert "post" in openapi["paths"]["/api/v1/invitations/accept"]
 
@@ -254,17 +271,67 @@ def test_password_hashing_and_minimum_baseline_validation() -> None:
         with pytest.raises(InvalidInput):
             validate_password(bad_pw, username="priya.patel", first_name="Priya", last_name="Patel")
 
-    client = TestClient(create_app())
+    client = TestClient(create_app(), base_url="https://testserver")
+    register_payload = {
+        "first_name": "Priya",
+        "last_name": "Patel",
+        "username": "priya.patel",
+        "password": "Strong Passphrase Over 15",
+        "password_confirmation": "Different Passphrase 15",
+    }
+    # AUTH-SEC-002: public registration is a mutation and needs the pre-auth CSRF pair.
+    assert client.post("/api/v1/auth/register/username", json=register_payload).status_code == 403
+    csrf_token = client.get("/api/v1/auth/login/csrf").json()["csrf_token"]
     assert (
         client.post(
             "/api/v1/auth/register/username",
-            json={
-                "first_name": "Priya",
-                "last_name": "Patel",
-                "username": "priya.patel",
-                "password": "Strong Passphrase Over 15",
-                "password_confirmation": "Different Passphrase 15",
-            },
+            json=register_payload,
+            headers={"X-CSRF-Token": csrf_token},
         ).status_code
         == 422
     )
+
+
+def test_username_availability_opens_no_session_until_input_is_accepted(monkeypatch) -> None:
+    """Rejected requests (422, 429) must not touch the database; accepted ones must."""
+    from unittest.mock import MagicMock
+
+    from app.audit.denials import RateLimiter
+    from app.authn import accounts as authn_accounts
+    from app.db.session import get_session
+
+    opened: list[object] = []
+
+    def counting_session():
+        session = MagicMock(name="session")
+        opened.append(session)
+        yield session
+
+    monkeypatch.setattr(
+        authn_accounts,
+        "check_username_availability",
+        lambda session, username: {"username": username, "available": True},
+    )
+    app = create_app()
+    app.dependency_overrides[get_session] = counting_session
+    app.state.username_availability_limiter = RateLimiter(
+        window=60, per_key=3, per_actor=3, total=50
+    )
+    client = TestClient(app, base_url="https://testserver")
+
+    for bad in ("", "admin", "bad..name"):
+        assert client.post("/api/v1/auth/username-availability", json={"username": bad}).status_code == 422
+    assert client.post("/api/v1/auth/username-availability", json={}).status_code == 422
+    assert opened == []
+
+    app.state.username_availability_limiter = RateLimiter(
+        window=60, per_key=1, per_actor=1, total=50
+    )
+    ok = client.post("/api/v1/auth/username-availability", json={"username": "arjun.k"})
+    assert ok.status_code == 200
+    assert ok.headers["Cache-Control"] == "no-store"
+    assert len(opened) == 1
+
+    limited = client.post("/api/v1/auth/username-availability", json={"username": "arjun.k"})
+    assert limited.status_code == 429
+    assert len(opened) == 1

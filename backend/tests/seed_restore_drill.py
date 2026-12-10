@@ -12,26 +12,40 @@ from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy.orm import sessionmaker
 
+from app.authn import service as authn_service
 from app.authz import service as authz
 from app.authz.context import AuthContext, PlatformContext, ScopeType
 from app.db.config import app_settings, authority_settings, migrator_settings
 from app.db.engine import create_database_engine
+from app.db.safety import UnsafeTargetError, validate_disposable_target, validate_settings_consistency
 from app.organizations import service
 from app.platform import admin, emergency, support
 from app.platform import service as platform_service
 from app.platform.models import SECURITY, SUPPORT
+from tests.org_support import verified_user
 
 
 def main() -> int:
-    if os.environ.get("SCHOOL_ERP_DISPOSABLE") != "1" or app_settings().port == 3306:
-        print("Refusing: this is only for a disposable database.", file=sys.stderr)
+    try:
+        app_cfg = app_settings()
+        authority_cfg = authority_settings()
+        migrator_cfg = migrator_settings()
+        validate_settings_consistency(app_cfg, authority_cfg, migrator_cfg)
+        validate_disposable_target(app_cfg, expected_role="seed")
+    except UnsafeTargetError as error:
+        print(f"Refusing: {error}", file=sys.stderr)
         return 2
 
-    privileged = sessionmaker(create_database_engine(migrator_settings()), expire_on_commit=False)
-    application = sessionmaker(create_database_engine(app_settings()), expire_on_commit=False)
+    privileged = sessionmaker(create_database_engine(migrator_cfg), expire_on_commit=False)
+    # ``info["migrator"]`` lets the shared ``verified_user`` helper create the account.
+    application = sessionmaker(
+        create_database_engine(app_cfg),
+        expire_on_commit=False,
+        info={"migrator": privileged},
+    )
 
     authority = sessionmaker(
-        create_database_engine(authority_settings()), expire_on_commit=False
+        create_database_engine(authority_cfg), expire_on_commit=False
     )
 
     def run(sessions, function, *args, **kwargs):
@@ -51,12 +65,21 @@ def main() -> int:
         display_name="Drill",
         timezone="Asia/Kolkata",
     )
-    member = run(
+    # FOUNDATION-FIX-002: an appointment is an invitation only. It creates no account and
+    # no membership; a verified account for the invited email must accept it.
+    invitation = run(
         application,
         platform_service.appoint_first_administrator,
         platform,
         organization_id=organization.id,
         login_email="admin@drill.test",
+    )
+    admin_user_id = verified_user(application, "admin@drill.test")
+    _accepted, member, _assignment = run(
+        application,
+        authn_service.accept_invitation_by_id,
+        invitation_id=invitation.id,
+        accepting_user_id=admin_user_id,
     )
     context = AuthContext(
         actor_user_id=member.user_id, organization_id=organization.id, scope=ScopeType.TENANT

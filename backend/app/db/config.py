@@ -12,12 +12,38 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from enum import StrEnum
 
 from sqlalchemy.engine import URL
 
 
+class EnvironmentClass(StrEnum):
+    """Explicit database environment classification (INC-001)."""
+
+    PERSISTENT_LOCAL_DEV = "persistent_local_dev"
+    PERSISTENT_LOCAL_TEST = "persistent_local_test"
+    DISPOSABLE_VERIFICATION = "disposable_verification"
+    STAGING = "staging"
+    PRODUCTION = "production"
+
+
 class DatabaseConfigError(RuntimeError):
     """Configuration is missing or invalid. Messages never include values of secrets."""
+
+
+def environment_class(env: Mapping[str, str] | None = None) -> EnvironmentClass:
+    """Return the validated environment classification, failing closed if missing or unknown."""
+    env = os.environ if env is None else env
+    raw = env.get("SCHOOL_ERP_ENV_CLASS", "").strip()
+    if not raw:
+        raise DatabaseConfigError("Missing database environment classification: SCHOOL_ERP_ENV_CLASS")
+    try:
+        return EnvironmentClass(raw)
+    except ValueError as error:
+        allowed = ", ".join(item.value for item in EnvironmentClass)
+        raise DatabaseConfigError(
+            f"Unknown SCHOOL_ERP_ENV_CLASS {raw!r}; expected one of: {allowed}"
+        ) from error
 
 
 @dataclass(frozen=True, slots=True)

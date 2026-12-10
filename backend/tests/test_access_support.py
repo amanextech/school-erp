@@ -189,22 +189,55 @@ def test_only_an_authorized_customer_user_may_grant(sessions: Sessions, world) -
 
 def test_grants_need_a_real_operator_and_own_school(sessions: Sessions, world) -> None:
     a, b, operator, _ = world
-    with pytest.raises(NotFound):
-        _grant(sessions, a, a.admin.user_id)
+    with pytest.raises(NotFound):  # someone else's ordinary user is not an operator
+        _grant(sessions, a, b.admin.user_id)
     with pytest.raises(NotFound):
         _grant(sessions, a, operator, scope=ScopeType.SCHOOL, school_id=b.schools[0].id)
+
+
+def test_nobody_authorizes_support_for_themselves_or_as_platform_staff(
+    sessions: Sessions, world
+) -> None:
+    """FOUNDATION-FIX-001 F-08: explicit, not only structural."""
+    a, _, operator, migrator = world
+    with pytest.raises(AccessDenied) as own:
+        _grant(sessions, a, a.admin.user_id)
+    assert own.value.reason == "SELF_GRANT_FORBIDDEN"
+    # Even if a tenant administrator's account were somehow also a platform operator
+    # (structurally prevented elsewhere), it still could not authorize anyone.
+    with migrator() as s, s.begin():
+        s.execute(
+            text(
+                "INSERT INTO platform_operator (user_id, status, row_version) "
+                "VALUES (:u, 'ACTIVE', 1)"
+            ),
+            {"u": a.admin.user_id},
+        )
+    with pytest.raises(AccessDenied) as staff:
+        _grant(sessions, a, operator)
+    assert staff.value.reason == "SELF_GRANT_FORBIDDEN"
+    assert run(sessions, support.list_support_grants, a.context) == []
 
 
 def test_a_replayed_request_makes_no_second_grant(sessions: Sessions, world) -> None:
     a, _, operator, _ = world
     request = _request(operator)
-    run(sessions, support.authorize_support, a.context, **request)
-    with pytest.raises(Conflict):
-        run(sessions, support.authorize_support, a.context, **request)
+    first = run(sessions, support.authorize_support, a.context, **request)
+    # FOUNDATION-FIX-001 F-08: a retry with the same key returns the grant already made.
+    again = run(sessions, support.authorize_support, a.context, **request)
+    assert again.id == first.id
+    with pytest.raises(Conflict):  # the same key for something different is refused
+        run(
+            sessions,
+            support.authorize_support,
+            a.context,
+            **(request | {"actions": ["school.view"]}),
+        )
+    fixed = _request(operator, correlation_id=str(uuid.UUID(int=7)))
     outcomes = race(
-        [lambda: _grant(sessions, a, operator, correlation_id=str(uuid.UUID(int=7)))] * 4
+        [lambda: run(sessions, support.authorize_support, a.context, **fixed)] * 4
     )
-    assert outcomes.count("saved") == 1 and set(outcomes) == {"saved", "Conflict"}, outcomes
+    assert set(outcomes) == {"saved"}, outcomes  # every concurrent retry gets the one grant
     assert len(run(sessions, support.list_support_grants, a.context)) == 2
 
 

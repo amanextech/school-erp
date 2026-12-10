@@ -18,6 +18,8 @@ from app.validation import email_value, instant_value, text_value
 
 _VERIFICATION_SEAL = object()
 _NATIVE_VERIFICATION_SEAL = object()
+_MOBILE_VERIFICATION_SEAL = object()
+_EMAIL_VERIFICATION_SEAL = object()
 
 
 @runtime_checkable
@@ -26,6 +28,192 @@ class PasswordCredentialVerifier(Protocol):
 
     @property
     def method(self) -> str: ...
+
+
+@runtime_checkable
+class MobileOtpService(Protocol):
+    """Boundary contract for AUTH-007 OTP issuance, SMS delivery, and verification."""
+
+    @property
+    def provider_name(self) -> str: ...
+
+    def issue_registration_otp(self, *, intent_id: int, mobile_number: str) -> int: ...
+
+    def verify_registration_otp(
+        self, *, intent_id: int, otp_code: str
+    ) -> bool: ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SmsDeliveryResult:
+    """Outcome of attempting to hand off an OTP SMS to an external provider."""
+
+    status: str  # "SENT" | "REJECTED" | "TEMPORARY_FAILURE" | "TIMEOUT"
+    provider_message_id: str | None = None
+    error_code: str | None = None
+
+
+@runtime_checkable
+class SmsDeliveryAdapter(Protocol):
+    """Provider-independent SMS delivery interface (no live vendor coupled here)."""
+
+    @property
+    def provider_name(self) -> str: ...
+
+    def send_otp(
+        self,
+        *,
+        mobile_number: str,
+        otp_code: str,
+        purpose: str,
+        expires_in_seconds: int,
+    ) -> SmsDeliveryResult: ...
+
+    def send_password_recovery(
+        self,
+        *,
+        mobile_number: str,
+        reset_token: str,
+        expires_in_seconds: int,
+    ) -> SmsDeliveryResult: ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EmailDeliveryResult:
+    """Outcome of attempting to hand off an OTP email to an external provider (AUTH-009)."""
+
+    status: str  # "SENT" | "REJECTED" | "TEMPORARY_FAILURE" | "TIMEOUT"
+    provider_message_id: str | None = None
+    error_code: str | None = None
+
+
+@runtime_checkable
+class EmailDeliveryAdapter(Protocol):
+    """Provider-independent email delivery interface for AUTH-009 (no live vendor coupled)."""
+
+    @property
+    def provider_name(self) -> str: ...
+
+    def send_otp(
+        self,
+        *,
+        email: str,
+        otp_code: str,
+        purpose: str,
+        expires_in_seconds: int,
+    ) -> EmailDeliveryResult: ...
+
+    def send_password_recovery(
+        self,
+        *,
+        email: str,
+        reset_token: str,
+        expires_in_seconds: int,
+    ) -> EmailDeliveryResult: ...
+
+
+@runtime_checkable
+class MobileOtpVerifier(Protocol):
+    """Contract for trusted mobile OTP verification services."""
+
+    @property
+    def method(self) -> str: ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VerifiedMobileIdentity:
+    """Immutable, sealed outcome of mobile OTP verification."""
+
+    user_id: int
+    auth_time: datetime
+    amr: frozenset[str] = frozenset({"otp"})
+    _seal: object = field(repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self._seal is not _MOBILE_VERIFICATION_SEAL:
+            raise AccessDenied(
+                "VerifiedMobileIdentity can only be constructed by a trusted verifier."
+            )
+        if not isinstance(self.user_id, int) or isinstance(self.user_id, bool) or self.user_id < 1:
+            raise InvalidInput("user_id must be a positive integer.")
+        object.__setattr__(self, "auth_time", instant_value(self.auth_time, "auth_time"))
+        if not isinstance(self.amr, frozenset) or not all(
+            isinstance(item, str) and item.strip() for item in self.amr
+        ):
+            raise InvalidInput("amr must be a frozenset of non-empty strings.")
+
+
+def build_verified_mobile_identity(
+    verifier: MobileOtpVerifier,
+    *,
+    user_id: int,
+    auth_time: datetime,
+) -> VerifiedMobileIdentity:
+    """Construct a ``VerifiedMobileIdentity`` on behalf of a trusted OTP verifier."""
+    if not isinstance(verifier, MobileOtpVerifier) or verifier.method != "mobile_otp":
+        raise AccessDenied("A trusted MobileOtpVerifier is required.")
+    if auth_time.tzinfo is None:
+        auth_time_utc = auth_time.replace(tzinfo=UTC)
+    else:
+        auth_time_utc = auth_time.astimezone(UTC)
+    return VerifiedMobileIdentity(
+        user_id=user_id,
+        auth_time=auth_time_utc,
+        amr=frozenset({"otp"}),
+        _seal=_MOBILE_VERIFICATION_SEAL,
+    )
+
+
+@runtime_checkable
+class EmailOtpVerifier(Protocol):
+    """Contract for trusted email OTP verification services."""
+
+    @property
+    def method(self) -> str: ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VerifiedEmailIdentity:
+    """Immutable, sealed outcome of email OTP verification."""
+
+    user_id: int
+    auth_time: datetime
+    amr: frozenset[str] = frozenset({"otp"})
+    _seal: object = field(repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if self._seal is not _EMAIL_VERIFICATION_SEAL:
+            raise AccessDenied(
+                "VerifiedEmailIdentity can only be constructed by a trusted verifier."
+            )
+        if not isinstance(self.user_id, int) or isinstance(self.user_id, bool) or self.user_id < 1:
+            raise InvalidInput("user_id must be a positive integer.")
+        object.__setattr__(self, "auth_time", instant_value(self.auth_time, "auth_time"))
+        if not isinstance(self.amr, frozenset) or not all(
+            isinstance(item, str) and item.strip() for item in self.amr
+        ):
+            raise InvalidInput("amr must be a frozenset of non-empty strings.")
+
+
+def build_verified_email_identity(
+    verifier: EmailOtpVerifier,
+    *,
+    user_id: int,
+    auth_time: datetime,
+) -> VerifiedEmailIdentity:
+    """Construct a ``VerifiedEmailIdentity`` on behalf of a trusted email OTP verifier."""
+    if not isinstance(verifier, EmailOtpVerifier) or verifier.method != "email_otp":
+        raise AccessDenied("A trusted EmailOtpVerifier is required.")
+    if auth_time.tzinfo is None:
+        auth_time_utc = auth_time.replace(tzinfo=UTC)
+    else:
+        auth_time_utc = auth_time.astimezone(UTC)
+    return VerifiedEmailIdentity(
+        user_id=user_id,
+        auth_time=auth_time_utc,
+        amr=frozenset({"otp"}),
+        _seal=_EMAIL_VERIFICATION_SEAL,
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -120,11 +308,6 @@ class VerifiedIdentity:
             isinstance(item, str) and item.strip() for item in self.amr
         ):
             raise InvalidInput("amr must be a frozenset of non-empty strings.")
-
-    @property
-    def has_mfa(self) -> bool:
-        """Whether the provider asserted a multi-factor authentication method."""
-        return bool(self.amr & {"mfa", "totp", "otp", "hwk", "webauthn"})
 
 
 def build_verified_identity(

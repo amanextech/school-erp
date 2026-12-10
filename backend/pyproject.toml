@@ -6,6 +6,7 @@ dependencies = [
     "alembic>=1.13,<2",
     "argon2-cffi>=25.1.0",
     "fastapi[standard]>=0.165.2",
+    "phonenumbers>=9.0.45",
     "pymysql>=1.1,<2",
     "sqlalchemy>=2.0,<3",
     "tzdata>=2026.6",

@@ -10,15 +10,18 @@ the emergency suspension in ``app.platform.emergency``.
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from datetime import timedelta
+
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.audit.denials import guarded
 from app.audit.events import platform_event, tenant_event
 from app.authz.access import lock_organization
 from app.authz.context import PlatformContext, ScopeType
-from app.authz.models import OrganizationMembership, Role, RoleAssignment, UserAccount
-from app.authz.service import new_member
+from app.authn.models import UserInvitation
+from app.authn.tokens import generate_token
+from app.authz.models import Role, RoleAssignment, UserAccount
 from app.db.columns import UTC_NOW
 from app.db.transaction import authority_operation, service_transaction
 from app.errors import AccessDenied, Conflict, NotFound
@@ -57,19 +60,34 @@ def require_platform_owner(session: Session, context: object) -> None:
     require_platform_role(session, context, OWNER)
 
 
+FIRST_ADMIN_INVITATION_DAYS = 30
+
+
 @authority_operation
 @guarded("platform.organization.appoint_administrator")
 def appoint_first_administrator(
-    session: Session, context: PlatformContext, *, organization_id: int, login_email: str
-) -> OrganizationMembership:
-    """Create a new organization's first administrator, once.
+    session: Session,
+    context: PlatformContext,
+    *,
+    organization_id: int,
+    login_email: str,
+    valid_for: timedelta = timedelta(days=FIRST_ADMIN_INVITATION_DAYS),
+) -> UserInvitation:
+    """Invite the person who will be an organization's first administrator, once.
 
-    Refused if the organization has ever had one, so this is not a way back into a
-    running tenant. The account is new and unverified: it can do nothing until
-    Milestone 1B authenticates its owner.
+    An appointment creates **no account and no membership**. It records a pending
+    invitation for the email address; the person accepts it after signing in as the
+    account that holds that address as a *verified* contact (registering first or later,
+    or already having an account). Only then does the membership and administrator role
+    attach, to that one global account. An address that has merely been typed confers
+    nothing (RISK-003).
+
+    Refused if the organization has ever had an administrator, so this is not a way back
+    into a running tenant. While no administrator exists, appointing again replaces the
+    earlier pending invitation (so a mistyped address cannot lock the organization).
     """
     _platform_only(context)
-    login_email = email_value(login_email)
+    login_email = email_value(login_email).lower()
     with service_transaction(session):
         organization = lock_organization(session, organization_id, exclusive=True)
         require_platform_owner(session, context)
@@ -91,27 +109,65 @@ def appoint_first_administrator(
             .limit(1)
         ):
             raise Conflict("The organization has already had an administrator.")
-        membership = new_member(session, organization_id, login_email, context.actor_user_id)
-        session.flush()
-        assignment = RoleAssignment(
+        if session.scalar(
+            select(PlatformOperator.id)
+            .join(UserAccount, UserAccount.id == PlatformOperator.user_id)
+            .where(func.lower(UserAccount.login_email) == login_email)
+            .limit(1)
+        ):
+            raise Conflict("Platform operator accounts cannot be appointed to an organization.")
+        now = session.scalar(select(UTC_NOW))
+        superseded = session.scalars(
+            select(UserInvitation)
+            .where(
+                UserInvitation.organization_id == organization_id,
+                UserInvitation.role_id == role.id,
+                UserInvitation.status == "PENDING",
+            )
+            .with_for_update()
+        ).all()
+        for earlier in superseded:
+            earlier.status = "REVOKED"
+            earlier.revoked_at = now
+            earlier.revoked_by_user_id = context.actor_user_id
+            tenant_event(
+                session,
+                context,
+                "invitation.revoked",
+                earlier,
+                organization_id=organization_id,
+                changes={"status": "REVOKED", "reason": "SUPERSEDED_BY_NEW_APPOINTMENT"},
+            )
+        _plaintext, digest = generate_token()  # never shown: acceptance is by verified email
+        invitation = UserInvitation(
             organization_id=organization_id,
-            membership_id=membership.id,
+            invited_email=login_email,
             role_id=role.id,
             scope_type=ScopeType.TENANT.value,
-            starts_at=session.scalar(select(UTC_NOW)),
-            created_by_user_id=context.actor_user_id,
+            school_id=None,
+            invited_by_membership_id=None,
+            invited_by_user_id=context.actor_user_id,
+            token_hash=digest,
+            expires_at=now + valid_for,
+            status="PENDING",
         )
-        session.add(assignment)
-        action = "organization.first_administrator_appointed"
+        session.add(invitation)
+        session.flush()
+        action = "organization.first_administrator_invited"
         tenant_event(
             session,
             context,
             action,
-            assignment,
+            invitation,
             organization_id=organization_id,
-            changes={"membership_id": membership.id, "role_id": role.id},
+            changes={"role_id": role.id, "scope_type": ScopeType.TENANT.value},
         )
         platform_event(
-            session, context, action, membership, organization_id=organization_id
+            session,
+            context,
+            action,
+            organization,
+            organization_id=organization_id,
+            changes={"invitation_id": invitation.id},
         )
-    return membership
+    return invitation

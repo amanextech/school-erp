@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
-from app.audit.denials import RateLimiter, record_refusal
+from app.audit.denials import record_auth_security_event, record_refusal
+from app.audit.models import DENIED, SUCCESS
+from app.authn.abuse import (
+    InMemorySharedRateLimiterBackend,
+    SharedRateLimiter,
+    SharedRateLimiterBackend,
+)
 from app.api.dependencies import (
     SESSION_COOKIE_NAME,
     cookie_secure_enabled,
@@ -22,12 +32,50 @@ from app.api.schemas import (
     AuthMeOut,
     AuthSessionOut,
     AuthUserOut,
+    ContactLinkEmailIn,
+    ContactLinkEmailVerifyIn,
+    ContactLinkMobileIn,
+    ContactLinkMobileVerifyIn,
+    ContactLinkOtpOut,
+    ContactStatusOut,
     CsrfTokenOut,
+    EmailLoginOtpIn,
+    EmailLoginOtpRequestOut,
+    EmailLoginVerifyIn,
+    EmailOtpChallengeOut,
+    EmailRegisterCompleteOut,
+    EmailRegisterIn,
+    EmailRegisterOtpIn,
+    EmailRegisterOut,
+    EmailRegisterVerifyIn,
     ErrorResponse,
     InvitationAcceptOut,
+    MyInvitationListOut,
+    MyInvitationOut,
     InvitationCheckOut,
     InvitationTokenIn,
     LogoutOut,
+    MobileLoginOtpIn,
+    MobileLoginOtpRequestOut,
+    ReauthOtpIn,
+    ReauthOtpOut,
+    MobileLoginVerifyIn,
+    MobileRegisterCompleteOut,
+    MobileRegisterIn,
+    MobileRegisterOtpIn,
+    MobileRegisterOut,
+    MobileRegisterVerifyIn,
+    OtpChallengeOut,
+    PasswordChangeIn,
+    PasswordChangeOut,
+    PasswordForgotIn,
+    PasswordForgotOut,
+    PasswordResetIn,
+    PasswordResetOut,
+    ReauthenticateIn,
+    SessionListOut,
+    SessionRevokeOut,
+    SessionSummaryOut,
     UsernameAvailabilityIn,
     UsernameAvailabilityOut,
     UsernameLoginIn,
@@ -36,6 +84,7 @@ from app.api.schemas import (
 )
 from app.authn import accounts as authn_accounts
 from app.authn import service as authn_service
+from app.authn.contracts import EmailDeliveryAdapter, SmsDeliveryAdapter
 from app.authn.csrf import (
     CSRF_HEADER_NAME,
     LOGIN_CSRF_COOKIE_NAME,
@@ -45,7 +94,11 @@ from app.authn.csrf import (
     verify_login_csrf_token,
 )
 from app.authn.models import AuthSession, UserInvitation
+from app.authn.emails import mask_email_address, normalize_email_address
+from app.authn.otp import EmailDeliveryError, OtpCooldownError, SmsDeliveryError
+from app.authn.phones import mask_mobile_number, normalize_mobile_number
 from app.authn.policy import SessionPolicy
+from app.authn.proxy import resolve_client_ip
 from app.authn.tokens import hash_token
 from app.authz.access import resolve
 from app.authz.context import AuthContext, ScopeType
@@ -56,12 +109,181 @@ from app.errors import AccessDenied, Conflict, InvalidInput, NotFound
 from app.organizations.models import ACTIVE, Organization
 from app.platform.models import PlatformOperator, PlatformRoleAssignment
 
+logger = logging.getLogger(__name__)
+
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
 invitations_router = APIRouter(prefix="/invitations", tags=["invitations"])
-USERNAME_AVAILABILITY_LIMITER = RateLimiter(window=60, per_key=15, per_actor=20, total=600)
-USERNAME_REGISTER_LIMITER = RateLimiter(window=300, per_key=5, per_actor=5, total=200)
-LOGIN_FAILURE_LIMITER = RateLimiter(window=300, per_key=5, per_actor=20, total=500)
-LOGIN_TARGET_LIMITER = RateLimiter(window=300, per_key=15, per_actor=15, total=1000)
+_DEFAULT_LIMITER_BACKEND = InMemorySharedRateLimiterBackend()
+USERNAME_AVAILABILITY_LIMITER = SharedRateLimiter(
+    namespace="username_availability", backend=_DEFAULT_LIMITER_BACKEND, window=60, per_key=15, per_actor=20
+)
+USERNAME_REGISTER_LIMITER = SharedRateLimiter(
+    namespace="username_register", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=5
+)
+MOBILE_REGISTER_LIMITER = SharedRateLimiter(
+    namespace="mobile_register", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=5
+)
+EMAIL_REGISTER_LIMITER = SharedRateLimiter(
+    namespace="email_register", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=5
+)
+EMAIL_OTP_ISSUE_LIMITER = SharedRateLimiter(
+    namespace="email_otp_issue", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=10
+)
+EMAIL_OTP_VERIFY_LIMITER = SharedRateLimiter(
+    namespace="email_otp_verify", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=15
+)
+MOBILE_OTP_ISSUE_LIMITER = SharedRateLimiter(
+    namespace="mobile_otp_issue", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=10
+)
+MOBILE_OTP_VERIFY_LIMITER = SharedRateLimiter(
+    namespace="mobile_otp_verify", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=15
+)
+PASSWORD_FORGOT_LIMITER = SharedRateLimiter(
+    namespace="password_forgot", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=10
+)
+PASSWORD_RESET_LIMITER = SharedRateLimiter(
+    namespace="password_reset", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=10
+)
+CREDENTIAL_IP_LIMITER = SharedRateLimiter(
+    namespace="credential_ip", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=10
+)
+CONTACT_LINK_LIMITER = SharedRateLimiter(
+    namespace="contact_link", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=10
+)
+CREDENTIAL_ACCOUNT_LIMITER = SharedRateLimiter(
+    namespace="credential_account", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=10
+)
+LOGIN_FAILURE_LIMITER = SharedRateLimiter(
+    namespace="login_failure", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=20
+)
+LOGIN_TARGET_LIMITER = SharedRateLimiter(
+    namespace="login_target", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=30, per_actor=30
+)
+
+
+def configure_auth_rate_limiters(
+    app,
+    backend: SharedRateLimiterBackend | None,
+) -> None:
+    """Bind shared-state rate limiters to ``app.state`` for all auth endpoints."""
+    app.state.rate_limiter_backend = backend
+    app.state.username_availability_limiter = SharedRateLimiter(
+        namespace="username_availability", backend=backend, window=60, per_key=15, per_actor=20
+    )
+    app.state.username_register_limiter = SharedRateLimiter(
+        namespace="username_register", backend=backend, window=300, per_key=5, per_actor=5
+    )
+    app.state.mobile_register_limiter = SharedRateLimiter(
+        namespace="mobile_register", backend=backend, window=300, per_key=5, per_actor=5
+    )
+    app.state.email_register_limiter = SharedRateLimiter(
+        namespace="email_register", backend=backend, window=300, per_key=5, per_actor=5
+    )
+    app.state.email_otp_issue_limiter = SharedRateLimiter(
+        namespace="email_otp_issue", backend=backend, window=300, per_key=5, per_actor=10
+    )
+    app.state.email_otp_verify_limiter = SharedRateLimiter(
+        namespace="email_otp_verify", backend=backend, window=300, per_key=5, per_actor=15
+    )
+    app.state.mobile_otp_issue_limiter = SharedRateLimiter(
+        namespace="mobile_otp_issue", backend=backend, window=300, per_key=5, per_actor=10
+    )
+    app.state.mobile_otp_verify_limiter = SharedRateLimiter(
+        namespace="mobile_otp_verify", backend=backend, window=300, per_key=5, per_actor=15
+    )
+    app.state.password_forgot_limiter = SharedRateLimiter(
+        namespace="password_forgot", backend=backend, window=300, per_key=5, per_actor=10
+    )
+    app.state.password_reset_limiter = SharedRateLimiter(
+        namespace="password_reset", backend=backend, window=300, per_key=5, per_actor=10
+    )
+    app.state.credential_ip_limiter = SharedRateLimiter(
+        namespace="credential_ip", backend=backend, window=300, per_key=5, per_actor=10
+    )
+    app.state.contact_link_limiter = SharedRateLimiter(
+        namespace="contact_link", backend=backend, window=300, per_key=5, per_actor=10
+    )
+    # Per-account (cross-IP) bounds on live-credential guessing by a session holder.
+    app.state.credential_account_limiter = SharedRateLimiter(
+        namespace="credential_account", backend=backend, window=300, per_key=5, per_actor=10
+    )
+    app.state.login_failure_limiter = SharedRateLimiter(
+        namespace="login_failure", backend=backend, window=300, per_key=5, per_actor=20
+    )
+    app.state.login_target_limiter = SharedRateLimiter(
+        namespace="login_target", backend=backend, window=300, per_key=30, per_actor=30
+    )
+
+
+@contextmanager
+def _background_authority_session(app) -> Iterator[Session]:
+    """Open an authority session for work that runs after the response (honors overrides)."""
+    provider = app.dependency_overrides.get(get_authority_session, get_authority_session)
+    generator = provider()
+    session = next(generator)
+    try:
+        yield session
+    finally:
+        generator.close()
+
+
+def _run_login_otp_delivery(app, pending, sms_adapter, email_adapter) -> None:
+    try:
+        with _background_authority_session(app) as session:
+            authn_accounts.dispatch_login_otp_delivery(
+                session, pending=pending, sms_adapter=sms_adapter, email_adapter=email_adapter
+            )
+    except Exception:  # noqa: BLE001 - nothing can be reported to the caller any more
+        logger.exception("login OTP delivery job failed")
+
+
+def _run_recovery_delivery(app, pending, email_adapter, sms_adapter) -> None:
+    try:
+        with _background_authority_session(app) as session:
+            authn_accounts.dispatch_password_recovery_delivery(
+                session, pending=pending, email_adapter=email_adapter, sms_adapter=sms_adapter
+            )
+    except Exception:  # noqa: BLE001
+        logger.exception("password recovery delivery job failed")
+
+
+def _client_ip(request: Request) -> str:
+    return resolve_client_ip(request, getattr(request.app.state, "trusted_proxy_config", None))
+
+
+def _rate_limited(message: str, window: float) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        headers={"Retry-After": str(int(window)), "Cache-Control": "no-store"},
+        detail={"code": "RATE_LIMITED", "message": message},
+    )
+
+
+def _guard_credential_attempts(
+    request: Request, auth_session: AuthSession, operation: str, message: str
+) -> str:
+    """Reject early when either the (IP, account) or the account-wide failure bound is spent.
+
+    The account-wide bucket is keyed on the user alone, so rotating source IPs does not
+    reset a live-credential guessing budget (password or OTP reauthentication, password change).
+    """
+    client_key = _client_ip(request)
+    ip_limiter = getattr(request.app.state, "credential_ip_limiter", CREDENTIAL_IP_LIMITER)
+    account_limiter = getattr(request.app.state, "credential_account_limiter", CREDENTIAL_ACCOUNT_LIMITER)
+    if ip_limiter.is_limited(
+        client_key, f"{operation}:{auth_session.user_id}"
+    ) or account_limiter.is_limited(f"user:{auth_session.user_id}", operation):
+        raise _rate_limited(message, ip_limiter.window)
+    return client_key
+
+
+def _record_credential_failure(
+    request: Request, auth_session: AuthSession, operation: str, client_key: str
+) -> None:
+    ip_limiter = getattr(request.app.state, "credential_ip_limiter", CREDENTIAL_IP_LIMITER)
+    account_limiter = getattr(request.app.state, "credential_account_limiter", CREDENTIAL_ACCOUNT_LIMITER)
+    ip_limiter.admit(client_key, f"{operation}:{auth_session.user_id}")
+    account_limiter.admit(f"user:{auth_session.user_id}", operation)
 
 
 def _safe_next_path(next_path: str | None) -> str:
@@ -80,12 +302,22 @@ def _mask_email(email: str) -> str:
     return f"{local[0]}***@{domain}"
 
 
-def _session_out(auth_session: AuthSession, *, redirect_to: str | None = None) -> AuthSessionOut:
+def _session_out(
+    auth_session: AuthSession,
+    *,
+    session: Session | None = None,
+    redirect_to: str | None = None,
+) -> AuthSessionOut:
     policy = SessionPolicy()
     idle_exp = (
         auth_session.last_activity_at + policy.idle_timeout
         if policy.idle_timeout is not None
         else None
+    )
+    now = (
+        session.scalar(select(UTC_NOW))
+        if session is not None
+        else datetime.now(timezone.utc).replace(tzinfo=None)
     )
     return AuthSessionOut(
         id=auth_session.id,
@@ -94,7 +326,10 @@ def _session_out(auth_session: AuthSession, *, redirect_to: str | None = None) -
         last_activity_at=auth_session.last_activity_at,
         expires_at=auth_session.expires_at,
         idle_expires_at=idle_exp,
-        mfa_verified=auth_session.mfa_verified_at is not None,
+        auth_method=authn_accounts.session_auth_method(auth_session),
+        reauthenticated_at=authn_accounts.reauth_evidence_at(auth_session),
+        reauth_expires_at=authn_accounts.reauth_expires_at(auth_session),
+        reauth_fresh=authn_accounts._has_fresh_reauth(auth_session, now),
         redirect_to=redirect_to,
     )
 
@@ -232,7 +467,7 @@ def login_with_username(
         )
 
     safe_next = _safe_next_path(payload.next)
-    client_key = request.client.host if request.client and request.client.host else "unknown"
+    client_key = _client_ip(request)
     try:
         target_key = authn_accounts.normalize_username(payload.username)
     except InvalidInput:
@@ -287,6 +522,14 @@ def login_with_username(
         identity,
         policy=policy,
     )
+    record_auth_security_event(
+        authority_session,
+        action_code="auth.login.username",
+        outcome=SUCCESS,
+        reason_code="PASSWORD_VERIFIED",
+        actor_type="USER",
+        actor_id=identity.user_id,
+    )
     max_age = int(policy.absolute_timeout.total_seconds())
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
@@ -318,10 +561,11 @@ def login_with_username(
 def get_current_session(
     response: Response,
     auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
 ) -> AuthSessionOut:
     """Return the active authentication session status and expiration metadata."""
     response.headers["Cache-Control"] = "no-store"
-    return _session_out(auth_session)
+    return _session_out(auth_session, session=session)
 
 
 @auth_router.get(
@@ -404,6 +648,7 @@ def get_current_user(
                     legal_name=org.legal_name,
                     display_name=org.display_name,
                     organization_status=org.status,
+                    organization_type=org.organization_type,
                     membership_id=membership.id,
                     membership_status=membership.membership_status,
                     tenant_permissions=sorted(access.tenant),
@@ -422,9 +667,11 @@ def get_current_user(
             last_name=user.last_name,
             login_email=user.login_email,
             email_verified=user.email_verified_at is not None,
+            mobile_number=user.mobile_number,
+            mobile_verified=user.mobile_verified_at is not None,
             account_status=user.account_status,
         ),
-        session=_session_out(auth_session),
+        session=_session_out(auth_session, session=session),
         is_platform_operator=op is not None,
         platform_roles=platform_roles,
         memberships=memberships_out,
@@ -456,11 +703,23 @@ def logout(
     return LogoutOut(status="signed_out")
 
 
+def _require_pre_auth_csrf(
+    login_csrf_cookie: str | None = Cookie(default=None, alias=LOGIN_CSRF_COOKIE_NAME),
+    x_csrf_token: str | None = Header(default=None, alias=CSRF_HEADER_NAME),
+) -> None:
+    if not verify_login_csrf_token(x_csrf_token, login_csrf_cookie):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": "CSRF_INVALID", "message": "Invalid or missing CSRF token."},
+        )
+
+
 def _validate_username_availability_request(
     request: Request,
     payload: UsernameAvailabilityIn,
 ) -> str:
-    client_key = request.client.host if request.client and request.client.host else "unknown"
+    client_key = _client_ip(request)
     limiter = getattr(
         request.app.state, "username_availability_limiter", USERNAME_AVAILABILITY_LIMITER
     )
@@ -476,6 +735,24 @@ def _validate_username_availability_request(
     return authn_accounts.normalize_username(payload.username)
 
 
+def _username_availability_session(
+    request: Request,
+    normalized_username: str = Depends(_validate_username_availability_request),
+) -> Iterator[tuple[str, Session]]:
+    """Open the database session only once the request has passed validation.
+
+    FastAPI still resolves sibling dependencies when one of them fails validation, so a
+    separate ``Depends(get_session)`` would open a session for a request that is then
+    rejected with 422 (or 429). Here the session belongs to a dependency that runs only
+    after the rate limit and the username have been accepted. ``get_session`` is used
+    unchanged, including any ``dependency_overrides`` entry, so commit/rollback and
+    cleanup behave exactly as for an ordinary ``Depends(get_session)``.
+    """
+    provider = request.app.dependency_overrides.get(get_session, get_session)
+    with contextmanager(provider)() as session:
+        yield normalized_username, session
+
+
 @auth_router.post(
     "/username-availability",
     response_model=UsernameAvailabilityOut,
@@ -485,45 +762,27 @@ def _validate_username_availability_request(
     },
 )
 def check_username_availability_endpoint(
-    request: Request,
     response: Response,
-    normalized_username: str = Depends(_validate_username_availability_request),
-    school_erp_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+    validated: tuple[str, Session] = Depends(_username_availability_session),
 ) -> UsernameAvailabilityOut:
-    """Check whether a normalized user-chosen username is currently available."""
-    if school_erp_session:
-        auth_dep = request.app.dependency_overrides.get(
-            get_authority_session, get_authority_session
-        )
-        auth_gen = auth_dep()
-        authority_session = next(auth_gen)
-        try:
-            auth_sess = require_authenticated_session(school_erp_session, authority_session)
-            require_csrf(
-                request,
-                school_erp_session=school_erp_session,
-                x_csrf_token=request.headers.get(CSRF_HEADER_NAME),
-                auth_session=auth_sess,
-            )
-        finally:
-            auth_gen.close()
+    """Check whether a user-chosen username is currently available.
 
-    session_dep = request.app.dependency_overrides.get(get_session, get_session)
-    sess_gen = session_dep()
-    session = next(sess_gen)
-    try:
-        response.headers["Cache-Control"] = "no-store"
-        result = authn_accounts.check_username_availability(session, normalized_username)
-        return UsernameAvailabilityOut(**result)
-    finally:
-        sess_gen.close()
+    Public, read-only and side-effect free: it needs no CSRF token and ignores any
+    session cookie (a stale or valid cookie neither blocks nor authorizes the call).
+    Risk is bounded by the per-IP shared rate limit; it intentionally reveals only
+    whether a normalized username is free, which registration needs anyway.
+    """
+    normalized_username, session = validated
+    response.headers["Cache-Control"] = "no-store"
+    result = authn_accounts.check_username_availability(session, normalized_username)
+    return UsernameAvailabilityOut(**result)
 
 
 def _validate_username_register_request(
     request: Request,
     payload: UsernameRegisterIn,
 ) -> UsernameRegisterIn:
-    client_key = request.client.host if request.client and request.client.host else "unknown"
+    client_key = _client_ip(request)
     limiter = getattr(request.app.state, "username_register_limiter", USERNAME_REGISTER_LIMITER)
     if limiter.admit(client_key, "username_register") is None:
         raise HTTPException(
@@ -556,50 +815,1014 @@ def _validate_username_register_request(
     "/register/username",
     response_model=UsernameRegisterOut,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(_require_pre_auth_csrf)],
     responses={
+        403: {"model": ErrorResponse, "description": "Invalid or missing pre-auth CSRF token"},
         409: {"model": ErrorResponse},
         422: {"model": ErrorResponse},
         429: {"model": ErrorResponse, "description": "Rate limit exceeded"},
     },
 )
 def register_username_endpoint(
-    request: Request,
     response: Response,
     payload: UsernameRegisterIn = Depends(_validate_username_register_request),
-    school_erp_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+    authority_session: Session = Depends(get_authority_session),
 ) -> UsernameRegisterOut:
-    """Register a new account with user-chosen username and Argon2id password."""
-    auth_dep = request.app.dependency_overrides.get(
-        get_authority_session, get_authority_session
+    """Register a new account with a user-chosen username and Argon2id password.
+
+    A state-changing public endpoint: it requires the same pre-authentication CSRF
+    pair as every other registration/login route (``GET /auth/login/csrf`` cookie plus
+    ``X-CSRF-Token`` header). Session cookies are ignored entirely, so a stale or valid
+    session neither blocks registration nor is used as authority for it.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    account = authn_accounts.register_username_password_account(
+        authority_session,
+        first_name=payload.first_name,
+        last_name=payload.last_name,
+        username=payload.username,
+        password=payload.password,
     )
-    auth_gen = auth_dep()
-    authority_session = next(auth_gen)
+    return UsernameRegisterOut(
+        user_id=account.id,
+        username=account.username,
+        first_name=account.first_name,
+        last_name=account.last_name,
+        account_status=account.account_status,
+    )
+
+
+def _validate_mobile_register_request(
+    request: Request,
+    payload: MobileRegisterIn,
+    login_csrf_cookie: str | None = Cookie(default=None, alias=LOGIN_CSRF_COOKIE_NAME),
+    x_csrf_token: str | None = Header(default=None, alias=CSRF_HEADER_NAME),
+) -> MobileRegisterIn:
+    if not verify_login_csrf_token(x_csrf_token, login_csrf_cookie):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": "CSRF_INVALID", "message": "Invalid or missing CSRF token."},
+        )
+    client_key = _client_ip(request)
+    limiter = getattr(request.app.state, "mobile_register_limiter", MOBILE_REGISTER_LIMITER)
+    if limiter.admit(client_key, "mobile_register") is None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(int(limiter.window)), "Cache-Control": "no-store"},
+            detail={
+                "code": "RATE_LIMITED",
+                "message": "Too many registration attempts. Please try again later.",
+            },
+        )
+    if not payload.first_name.strip() or not payload.last_name.strip():
+        raise InvalidInput("first_name and last_name are required.")
+    from app.authn.phones import normalize_mobile_number
+
+    normalize_mobile_number(payload.mobile_number)
+    return payload
+
+
+@auth_router.post(
+    "/register/mobile",
+    response_model=MobileRegisterOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        403: {"model": ErrorResponse, "description": "Invalid or missing CSRF token"},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse, "description": "Rate limit exceeded"},
+    },
+)
+def register_mobile_endpoint(
+    response: Response,
+    payload: MobileRegisterIn = Depends(_validate_mobile_register_request),
+    authority_session: Session = Depends(get_authority_session),
+) -> MobileRegisterOut:
+    """Begin mobile registration in PENDING_OTP state (OTP delivery deferred to AUTH-007)."""
+    result = authn_accounts.begin_mobile_registration(
+        authority_session,
+        first_name=payload.first_name,
+        last_name=payload.last_name,
+        mobile_number=payload.mobile_number,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return MobileRegisterOut(**result)
+
+
+def _require_sms_adapter(request: Request) -> SmsDeliveryAdapter:
+    adapter = getattr(request.app.state, "sms_delivery_adapter", None)
+    if not isinstance(adapter, SmsDeliveryAdapter):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            headers={"Cache-Control": "no-store"},
+            detail={
+                "code": "SMS_PROVIDER_NOT_CONFIGURED",
+                "message": "SMS delivery provider is not configured.",
+            },
+        )
+    return adapter
+
+
+@auth_router.post(
+    "/register/mobile/otp",
+    response_model=OtpChallengeOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(_require_pre_auth_csrf)],
+    responses={
+        403: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def request_mobile_registration_otp(
+    request: Request,
+    response: Response,
+    payload: MobileRegisterOtpIn,
+    authority_session: Session = Depends(get_authority_session),
+) -> OtpChallengeOut:
+    """Issue or resend a registration OTP for a pending mobile registration intent."""
+    adapter = _require_sms_adapter(request)
+    client_key = _client_ip(request)
+    limiter = getattr(request.app.state, "mobile_otp_issue_limiter", MOBILE_OTP_ISSUE_LIMITER)
+    if limiter.admit(client_key, "mobile_register_otp") is None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(int(limiter.window)), "Cache-Control": "no-store"},
+            detail={
+                "code": "RATE_LIMITED",
+                "message": "Too many OTP requests. Please try again later.",
+            },
+        )
     try:
-        if school_erp_session:
-            auth_sess = require_authenticated_session(school_erp_session, authority_session)
-            require_csrf(
-                request,
-                school_erp_session=school_erp_session,
-                x_csrf_token=request.headers.get(CSRF_HEADER_NAME),
-                auth_session=auth_sess,
-            )
-        response.headers["Cache-Control"] = "no-store"
-        account = authn_accounts.register_username_password_account(
+        result = authn_accounts.issue_mobile_registration_otp(
             authority_session,
-            first_name=payload.first_name,
-            last_name=payload.last_name,
-            username=payload.username,
-            password=payload.password,
+            intent_token=payload.intent_token,
+            sms_adapter=adapter,
         )
-        return UsernameRegisterOut(
-            user_id=account.id,
-            username=account.username,
-            first_name=account.first_name,
-            last_name=account.last_name,
-            account_status=account.account_status,
+    except OtpCooldownError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(exc.retry_after_seconds), "Cache-Control": "no-store"},
+            detail={"code": "OTP_COOLDOWN", "message": str(exc)},
+        ) from None
+    except SmsDeliveryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": "SMS_DELIVERY_FAILED", "message": str(exc)},
+        ) from None
+    except AccessDenied as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": "INVALID_REGISTRATION_INTENT", "message": str(exc)},
+        ) from None
+
+    response.headers["Cache-Control"] = "no-store"
+    return OtpChallengeOut(**result)
+
+
+@auth_router.post(
+    "/register/mobile/verify",
+    response_model=MobileRegisterCompleteOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(_require_pre_auth_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+    },
+)
+def verify_mobile_registration_otp(
+    request: Request,
+    response: Response,
+    payload: MobileRegisterVerifyIn,
+    authority_session: Session = Depends(get_authority_session),
+) -> MobileRegisterCompleteOut:
+    """Verify a registration OTP and create the verified UserAccount without issuing a session."""
+    client_key = _client_ip(request)
+    limiter = getattr(request.app.state, "mobile_otp_verify_limiter", MOBILE_OTP_VERIFY_LIMITER)
+    if limiter.is_limited(client_key, "mobile_register_verify"):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(int(limiter.window)), "Cache-Control": "no-store"},
+            detail={
+                "code": "RATE_LIMITED",
+                "message": "Too many verification attempts. Please try again later.",
+            },
         )
-    finally:
-        auth_gen.close()
+    try:
+        account = authn_accounts.complete_mobile_registration(
+            authority_session,
+            intent_token=payload.intent_token,
+            otp_code=payload.otp_code,
+        )
+    except AccessDenied:
+        limiter.admit(client_key, "mobile_register_verify")
+        record_refusal(authority_session, None, "auth.register.mobile.verify", "INVALID_OTP")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": "INVALID_OTP", "message": "Invalid or expired verification code."},
+        ) from None
+
+    response.headers["Cache-Control"] = "no-store"
+    return MobileRegisterCompleteOut(
+        user_id=account.id,
+        first_name=account.first_name or "",
+        last_name=account.last_name or "",
+        masked_mobile=mask_mobile_number(account.mobile_number or ""),
+        mobile_verified=account.mobile_verified_at is not None,
+        account_status=account.account_status,
+    )
+
+
+@auth_router.post(
+    "/login/mobile/otp",
+    response_model=MobileLoginOtpRequestOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(_require_pre_auth_csrf)],
+    responses={
+        403: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def request_mobile_login_otp(
+    request: Request,
+    response: Response,
+    payload: MobileLoginOtpIn,
+    background_tasks: BackgroundTasks,
+    authority_session: Session = Depends(get_authority_session),
+) -> MobileLoginOtpRequestOut:
+    """Request a login OTP. The response is identical for every number (no existence oracle).
+
+    A code is dispatched after the response, only for an eligible account outside the
+    resend cooldown. ``OTP_REQUESTED`` does not assert delivery.
+    """
+    adapter = _require_sms_adapter(request)
+    normalized_mobile = normalize_mobile_number(payload.mobile_number)
+    client_key = _client_ip(request)
+    limiter = getattr(request.app.state, "mobile_otp_issue_limiter", MOBILE_OTP_ISSUE_LIMITER)
+    if limiter.admit(client_key, normalized_mobile) is None:
+        raise _rate_limited("Too many OTP requests. Please try again later.", limiter.window)
+    result, pending = authn_accounts.issue_mobile_login_otp(
+        authority_session, mobile_number=normalized_mobile
+    )
+    if pending is not None:
+        background_tasks.add_task(_run_login_otp_delivery, request.app, pending, adapter, None)
+    response.headers["Cache-Control"] = "no-store"
+    return MobileLoginOtpRequestOut(**result)
+
+
+@auth_router.post(
+    "/login/mobile/verify",
+    response_model=AuthSessionOut,
+    dependencies=[Depends(_require_pre_auth_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+    },
+)
+def verify_mobile_login_otp(
+    request: Request,
+    response: Response,
+    payload: MobileLoginVerifyIn,
+    school_erp_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+    authority_session: Session = Depends(get_authority_session),
+) -> AuthSessionOut:
+    """Verify a login OTP and establish an HttpOnly same-origin session."""
+    safe_next = _safe_next_path(payload.next)
+    client_key = _client_ip(request)
+    try:
+        target_key = normalize_mobile_number(payload.mobile_number)
+    except InvalidInput:
+        target_key = "__invalid__"
+
+    failure_limiter = getattr(request.app.state, "login_failure_limiter", LOGIN_FAILURE_LIMITER)
+    target_limiter = getattr(request.app.state, "login_target_limiter", LOGIN_TARGET_LIMITER)
+    if failure_limiter.is_limited(client_key, target_key) or target_limiter.is_limited(
+        target_key, "mobile_login_failure"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={
+                "Retry-After": str(int(failure_limiter.window)),
+                "Cache-Control": "no-store",
+            },
+            detail={
+                "code": "RATE_LIMITED",
+                "message": "Too many login attempts. Please try again later.",
+            },
+        )
+
+    try:
+        identity = authn_accounts.authenticate_mobile_otp(
+            authority_session,
+            mobile_number=payload.mobile_number,
+            otp_code=payload.otp_code,
+        )
+    except AccessDenied:
+        failure_limiter.admit(client_key, target_key)
+        target_limiter.admit(target_key, "mobile_login_failure")
+        record_refusal(authority_session, None, "auth.login.mobile", "INVALID_CREDENTIALS")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            headers={"Cache-Control": "no-store"},
+            detail={
+                "code": "INVALID_CREDENTIALS",
+                "message": "Invalid mobile number or verification code.",
+            },
+        ) from None
+
+    if school_erp_session:
+        try:
+            authn_service.revoke_session(
+                authority_session,
+                token=school_erp_session,
+                reason="REAUTHENTICATED",
+            )
+        except (NotFound, Conflict, InvalidInput):
+            pass
+
+    policy = SessionPolicy()
+    auth_session, plaintext = authn_service.issue_session_for_mobile_identity(
+        authority_session,
+        identity,
+        policy=policy,
+    )
+    record_auth_security_event(
+        authority_session,
+        action_code="auth.login.mobile",
+        outcome=SUCCESS,
+        reason_code="MOBILE_OTP_VERIFIED",
+        actor_type="USER",
+        actor_id=identity.user_id,
+    )
+    max_age = int(policy.absolute_timeout.total_seconds())
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=plaintext,
+        max_age=max_age,
+        path="/",
+        domain=None,
+        secure=cookie_secure_enabled(),
+        httponly=True,
+        samesite="lax",
+    )
+    response.delete_cookie(
+        key=LOGIN_CSRF_COOKIE_NAME,
+        path="/",
+        domain=None,
+        secure=cookie_secure_enabled(),
+        httponly=True,
+        samesite="lax",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return _session_out(auth_session, redirect_to=safe_next)
+
+
+def _validate_email_register_request(
+    request: Request,
+    payload: EmailRegisterIn,
+) -> EmailRegisterIn:
+    client_key = _client_ip(request)
+    limiter = getattr(request.app.state, "email_register_limiter", EMAIL_REGISTER_LIMITER)
+    if limiter.admit(client_key, "email_register") is None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(int(limiter.window)), "Cache-Control": "no-store"},
+            detail={
+                "code": "RATE_LIMITED",
+                "message": "Too many registration attempts. Please try again later.",
+            },
+        )
+    if not payload.first_name.strip() or not payload.last_name.strip():
+        raise InvalidInput("first_name and last_name are required.")
+    normalize_email_address(payload.email)
+    return payload
+
+
+@auth_router.post(
+    "/register/email",
+    response_model=EmailRegisterOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(_require_pre_auth_csrf)],
+    responses={
+        403: {"model": ErrorResponse, "description": "Invalid or missing CSRF token"},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse, "description": "Rate limit exceeded"},
+    },
+)
+def register_email_endpoint(
+    response: Response,
+    payload: EmailRegisterIn = Depends(_validate_email_register_request),
+    authority_session: Session = Depends(get_authority_session),
+) -> EmailRegisterOut:
+    """Begin email registration in PENDING_OTP state (OTP delivery deferred to AUTH-009)."""
+    result = authn_accounts.begin_email_registration(
+        authority_session,
+        first_name=payload.first_name,
+        last_name=payload.last_name,
+        email=payload.email,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return EmailRegisterOut(**result)
+
+
+def _require_email_adapter(request: Request) -> EmailDeliveryAdapter:
+    adapter = getattr(request.app.state, "email_delivery_adapter", None)
+    if not isinstance(adapter, EmailDeliveryAdapter):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            headers={"Cache-Control": "no-store"},
+            detail={
+                "code": "EMAIL_PROVIDER_NOT_CONFIGURED",
+                "message": "Email delivery provider is not configured.",
+            },
+        )
+    return adapter
+
+
+@auth_router.post(
+    "/register/email/otp",
+    response_model=EmailOtpChallengeOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(_require_pre_auth_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def request_email_registration_otp(
+    request: Request,
+    response: Response,
+    payload: EmailRegisterOtpIn,
+    authority_session: Session = Depends(get_authority_session),
+) -> EmailOtpChallengeOut:
+    """Issue or resend a registration OTP for a pending email registration intent."""
+    adapter = _require_email_adapter(request)
+    client_key = _client_ip(request)
+    limiter = getattr(request.app.state, "email_otp_issue_limiter", EMAIL_OTP_ISSUE_LIMITER)
+    if limiter.admit(client_key, "email_register_otp") is None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(int(limiter.window)), "Cache-Control": "no-store"},
+            detail={
+                "code": "RATE_LIMITED",
+                "message": "Too many OTP requests. Please try again later.",
+            },
+        )
+    try:
+        result = authn_accounts.issue_email_registration_otp(
+            authority_session,
+            intent_token=payload.intent_token,
+            email_adapter=adapter,
+        )
+    except OtpCooldownError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(exc.retry_after_seconds), "Cache-Control": "no-store"},
+            detail={"code": "OTP_COOLDOWN", "message": str(exc)},
+        ) from None
+    except EmailDeliveryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": "EMAIL_DELIVERY_FAILED", "message": str(exc)},
+        ) from None
+    except AccessDenied as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": "INVALID_REGISTRATION_INTENT", "message": str(exc)},
+        ) from None
+
+    response.headers["Cache-Control"] = "no-store"
+    return EmailOtpChallengeOut(**result)
+
+
+@auth_router.post(
+    "/register/email/verify",
+    response_model=EmailRegisterCompleteOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(_require_pre_auth_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+    },
+)
+def verify_email_registration_otp(
+    request: Request,
+    response: Response,
+    payload: EmailRegisterVerifyIn,
+    authority_session: Session = Depends(get_authority_session),
+) -> EmailRegisterCompleteOut:
+    """Verify an email registration OTP and create the verified UserAccount without a session."""
+    client_key = _client_ip(request)
+    limiter = getattr(request.app.state, "email_otp_verify_limiter", EMAIL_OTP_VERIFY_LIMITER)
+    if limiter.is_limited(client_key, "email_register_verify"):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(int(limiter.window)), "Cache-Control": "no-store"},
+            detail={
+                "code": "RATE_LIMITED",
+                "message": "Too many verification attempts. Please try again later.",
+            },
+        )
+    try:
+        account = authn_accounts.complete_email_registration(
+            authority_session,
+            intent_token=payload.intent_token,
+            otp_code=payload.otp_code,
+        )
+    except AccessDenied:
+        limiter.admit(client_key, "email_register_verify")
+        record_refusal(authority_session, None, "auth.register.email.verify", "INVALID_OTP")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": "INVALID_OTP", "message": "Invalid or expired verification code."},
+        ) from None
+
+    response.headers["Cache-Control"] = "no-store"
+    return EmailRegisterCompleteOut(
+        user_id=account.id,
+        first_name=account.first_name or "",
+        last_name=account.last_name or "",
+        masked_email=mask_email_address(account.login_email or ""),
+        email_verified=account.email_verified_at is not None,
+        account_status=account.account_status,
+    )
+
+
+@auth_router.post(
+    "/login/email/otp",
+    response_model=EmailLoginOtpRequestOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(_require_pre_auth_csrf)],
+    responses={
+        403: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def request_email_login_otp(
+    request: Request,
+    response: Response,
+    payload: EmailLoginOtpIn,
+    background_tasks: BackgroundTasks,
+    authority_session: Session = Depends(get_authority_session),
+) -> EmailLoginOtpRequestOut:
+    """Request an email login OTP with the same privacy-neutral behavior as mobile."""
+    adapter = _require_email_adapter(request)
+    normalized_email = normalize_email_address(payload.email)
+    client_key = _client_ip(request)
+    limiter = getattr(request.app.state, "email_otp_issue_limiter", EMAIL_OTP_ISSUE_LIMITER)
+    if limiter.admit(client_key, normalized_email) is None:
+        raise _rate_limited("Too many OTP requests. Please try again later.", limiter.window)
+    result, pending = authn_accounts.issue_email_login_otp(
+        authority_session, email=normalized_email
+    )
+    if pending is not None:
+        background_tasks.add_task(_run_login_otp_delivery, request.app, pending, None, adapter)
+    response.headers["Cache-Control"] = "no-store"
+    return EmailLoginOtpRequestOut(**result)
+
+
+@auth_router.post(
+    "/login/email/verify",
+    response_model=AuthSessionOut,
+    dependencies=[Depends(_require_pre_auth_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+    },
+)
+def verify_email_login_otp(
+    request: Request,
+    response: Response,
+    payload: EmailLoginVerifyIn,
+    school_erp_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+    authority_session: Session = Depends(get_authority_session),
+) -> AuthSessionOut:
+    """Verify an email login OTP and establish an HttpOnly same-origin session."""
+    safe_next = _safe_next_path(payload.next)
+    client_key = _client_ip(request)
+    try:
+        target_key = normalize_email_address(payload.email)
+    except InvalidInput:
+        target_key = "__invalid__"
+
+    failure_limiter = getattr(request.app.state, "login_failure_limiter", LOGIN_FAILURE_LIMITER)
+    target_limiter = getattr(request.app.state, "login_target_limiter", LOGIN_TARGET_LIMITER)
+    if failure_limiter.is_limited(client_key, target_key) or target_limiter.is_limited(
+        target_key, "email_login_failure"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={
+                "Retry-After": str(int(failure_limiter.window)),
+                "Cache-Control": "no-store",
+            },
+            detail={
+                "code": "RATE_LIMITED",
+                "message": "Too many login attempts. Please try again later.",
+            },
+        )
+
+    try:
+        identity = authn_accounts.authenticate_email_otp(
+            authority_session,
+            email=payload.email,
+            otp_code=payload.otp_code,
+        )
+    except AccessDenied:
+        failure_limiter.admit(client_key, target_key)
+        target_limiter.admit(target_key, "email_login_failure")
+        record_refusal(authority_session, None, "auth.login.email", "INVALID_CREDENTIALS")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            headers={"Cache-Control": "no-store"},
+            detail={
+                "code": "INVALID_CREDENTIALS",
+                "message": "Invalid email address or verification code.",
+            },
+        ) from None
+
+    if school_erp_session:
+        try:
+            authn_service.revoke_session(
+                authority_session,
+                token=school_erp_session,
+                reason="REAUTHENTICATED",
+            )
+        except (NotFound, Conflict, InvalidInput):
+            pass
+
+    policy = SessionPolicy()
+    auth_session, plaintext = authn_service.issue_session_for_email_identity(
+        authority_session,
+        identity,
+        policy=policy,
+    )
+    record_auth_security_event(
+        authority_session,
+        action_code="auth.login.email",
+        outcome=SUCCESS,
+        reason_code="EMAIL_OTP_VERIFIED",
+        actor_type="USER",
+        actor_id=identity.user_id,
+    )
+    max_age = int(policy.absolute_timeout.total_seconds())
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=plaintext,
+        max_age=max_age,
+        path="/",
+        domain=None,
+        secure=cookie_secure_enabled(),
+        httponly=True,
+        samesite="lax",
+    )
+    response.delete_cookie(
+        key=LOGIN_CSRF_COOKIE_NAME,
+        path="/",
+        domain=None,
+        secure=cookie_secure_enabled(),
+        httponly=True,
+        samesite="lax",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return _session_out(auth_session, redirect_to=safe_next)
+
+
+@auth_router.post(
+    "/password/forgot",
+    response_model=PasswordForgotOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(_require_pre_auth_csrf)],
+    responses={
+        403: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def forgot_password_endpoint(
+    request: Request,
+    response: Response,
+    payload: PasswordForgotIn,
+    background_tasks: BackgroundTasks,
+    authority_session: Session = Depends(get_authority_session),
+) -> PasswordForgotOut:
+    """Start password recovery. The response is generic and never reflects eligibility.
+
+    The recovery token is delivered after the response; a provider failure is recorded
+    internally and never surfaced. A 503 is returned only when no delivery provider is
+    configured at all, which is deployment state and independent of the account.
+    """
+    client_key = _client_ip(request)
+    limiter = getattr(request.app.state, "password_forgot_limiter", PASSWORD_FORGOT_LIMITER)
+    target_key = payload.identifier.strip().lower()[:64] or "__empty__"
+    if limiter.admit(client_key, target_key) is None:
+        raise _rate_limited(
+            "Too many password recovery requests. Please try again later.", limiter.window
+        )
+
+    email_adapter = getattr(request.app.state, "email_delivery_adapter", None)
+    sms_adapter = getattr(request.app.state, "sms_delivery_adapter", None)
+    try:
+        result, pending = authn_accounts.request_password_recovery(
+            authority_session,
+            identifier=payload.identifier,
+            email_adapter=email_adapter,
+            sms_adapter=sms_adapter,
+        )
+    except (EmailDeliveryError, SmsDeliveryError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            headers={"Cache-Control": "no-store"},
+            detail={
+                "code": "RECOVERY_PROVIDER_NOT_CONFIGURED",
+                "message": "Password recovery delivery is not available.",
+            },
+        ) from None
+    if pending is not None:
+        background_tasks.add_task(
+            _run_recovery_delivery, request.app, pending, email_adapter, sms_adapter
+        )
+    response.headers["Cache-Control"] = "no-store"
+    return PasswordForgotOut(**result)
+
+
+@auth_router.post(
+    "/password/reset",
+    response_model=PasswordResetOut,
+    dependencies=[Depends(_require_pre_auth_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+    },
+)
+def reset_password_endpoint(
+    request: Request,
+    response: Response,
+    payload: PasswordResetIn,
+    authority_session: Session = Depends(get_authority_session),
+) -> PasswordResetOut:
+    """Complete password reset using a single-use recovery token and AUTH-010 policy."""
+    client_key = _client_ip(request)
+    limiter = getattr(request.app.state, "password_reset_limiter", PASSWORD_RESET_LIMITER)
+    if limiter.is_limited(client_key, "password_reset"):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(int(limiter.window)), "Cache-Control": "no-store"},
+            detail={
+                "code": "RATE_LIMITED",
+                "message": "Too many password reset attempts. Please try again later.",
+            },
+        )
+    if payload.new_password != payload.new_password_confirmation:
+        raise InvalidInput("Password and password confirmation do not match.")
+
+    try:
+        authn_accounts.reset_password_with_token(
+            authority_session,
+            token=payload.token,
+            new_password=payload.new_password,
+        )
+    except AccessDenied:
+        limiter.admit(client_key, "password_reset")
+        record_refusal(authority_session, None, "auth.password.reset", "INVALID_RECOVERY_TOKEN")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            headers={"Cache-Control": "no-store"},
+            detail={
+                "code": "INVALID_RECOVERY_TOKEN",
+                "message": "Invalid or expired password recovery token.",
+            },
+        ) from None
+
+    response.headers["Cache-Control"] = "no-store"
+    return PasswordResetOut(
+        message="Password has been reset. Please sign in with your new password."
+    )
+
+
+# --- AUTH-020: Verified Contact Linking ---
+
+
+@auth_router.get(
+    "/contacts",
+    response_model=ContactStatusOut,
+    responses={401: {"model": ErrorResponse}},
+)
+def get_contacts_endpoint(
+    response: Response,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> ContactStatusOut:
+    """Return masked verified email and mobile status for the current account."""
+    response.headers["Cache-Control"] = "no-store"
+    return ContactStatusOut(**authn_accounts.get_contact_link_status(session, auth_session=auth_session))
+
+
+@auth_router.post(
+    "/contacts/email/link",
+    response_model=ContactLinkOtpOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def link_email_initiate_endpoint(
+    request: Request,
+    response: Response,
+    payload: ContactLinkEmailIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> ContactLinkOtpOut:
+    """Send an OTP to link a verified email address to the authenticated account."""
+    adapter = _require_email_adapter(request)
+    client_key = _client_ip(request)
+    limiter = getattr(request.app.state, "contact_link_limiter", CONTACT_LINK_LIMITER)
+    if limiter.admit(client_key, f"link_email:{auth_session.user_id}") is None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(int(limiter.window)), "Cache-Control": "no-store"},
+            detail={"code": "RATE_LIMITED", "message": "Too many contact-linking requests."},
+        )
+    try:
+        res = authn_accounts.initiate_contact_link(
+            authority_session,
+            auth_session=auth_session,
+            channel="EMAIL",
+            target=payload.email,
+            email_adapter=adapter,
+        )
+    except EmailDeliveryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": "EMAIL_DELIVERY_FAILED", "message": str(exc)},
+        ) from None
+    except AccessDenied as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": exc.reason, "message": str(exc)},
+        ) from None
+    response.headers["Cache-Control"] = "no-store"
+    return ContactLinkOtpOut(**res)
+
+
+@auth_router.post(
+    "/contacts/email/verify",
+    response_model=ContactStatusOut,
+    dependencies=[Depends(require_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    },
+)
+def link_email_verify_endpoint(
+    response: Response,
+    payload: ContactLinkEmailVerifyIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> ContactStatusOut:
+    """Verify OTP and activate the linked verified email on the current account."""
+    try:
+        authn_accounts.verify_contact_link(
+            authority_session,
+            auth_session=auth_session,
+            channel="EMAIL",
+            target=payload.email,
+            otp_code=payload.otp_code,
+        )
+    except AccessDenied as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": exc.reason, "message": str(exc)},
+        ) from None
+    response.headers["Cache-Control"] = "no-store"
+    return ContactStatusOut(
+        **authn_accounts.get_contact_link_status(authority_session, auth_session=auth_session)
+    )
+
+
+@auth_router.post(
+    "/contacts/mobile/link",
+    response_model=ContactLinkOtpOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def link_mobile_initiate_endpoint(
+    request: Request,
+    response: Response,
+    payload: ContactLinkMobileIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> ContactLinkOtpOut:
+    """Send an OTP to link a verified mobile number to the authenticated account."""
+    adapter = _require_sms_adapter(request)
+    client_key = _client_ip(request)
+    limiter = getattr(request.app.state, "contact_link_limiter", CONTACT_LINK_LIMITER)
+    if limiter.admit(client_key, f"link_mobile:{auth_session.user_id}") is None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(int(limiter.window)), "Cache-Control": "no-store"},
+            detail={"code": "RATE_LIMITED", "message": "Too many contact-linking requests."},
+        )
+    try:
+        res = authn_accounts.initiate_contact_link(
+            authority_session,
+            auth_session=auth_session,
+            channel="SMS",
+            target=payload.mobile_number,
+            sms_adapter=adapter,
+        )
+    except SmsDeliveryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": "SMS_DELIVERY_FAILED", "message": str(exc)},
+        ) from None
+    except AccessDenied as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": exc.reason, "message": str(exc)},
+        ) from None
+    response.headers["Cache-Control"] = "no-store"
+    return ContactLinkOtpOut(**res)
+
+
+@auth_router.post(
+    "/contacts/mobile/verify",
+    response_model=ContactStatusOut,
+    dependencies=[Depends(require_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    },
+)
+def link_mobile_verify_endpoint(
+    response: Response,
+    payload: ContactLinkMobileVerifyIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> ContactStatusOut:
+    """Verify OTP and activate the linked verified mobile number on the current account."""
+    try:
+        authn_accounts.verify_contact_link(
+            authority_session,
+            auth_session=auth_session,
+            channel="SMS",
+            target=payload.mobile_number,
+            otp_code=payload.otp_code,
+        )
+    except AccessDenied as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": exc.reason, "message": str(exc)},
+        ) from None
+    response.headers["Cache-Control"] = "no-store"
+    return ContactStatusOut(
+        **authn_accounts.get_contact_link_status(authority_session, auth_session=auth_session)
+    )
 
 
 @invitations_router.post(
@@ -680,6 +1903,51 @@ def check_invitation(
     )
 
 
+@invitations_router.get("/mine", response_model=MyInvitationListOut)
+def list_my_invitations(
+    response: Response,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> MyInvitationListOut:
+    """Invitations addressed to the signed-in account's own verified email."""
+    response.headers["Cache-Control"] = "no-store"
+    items = authn_service.list_invitations_for_user(session, auth_session.user_id)
+    return MyInvitationListOut(items=[MyInvitationOut(**i) for i in items], total=len(items))
+
+
+@invitations_router.post(
+    "/{invitation_id}/accept",
+    response_model=InvitationAcceptOut,
+    dependencies=[Depends(require_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    },
+)
+def accept_my_invitation_endpoint(
+    invitation_id: int,
+    response: Response,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> InvitationAcceptOut:
+    """Accept an invitation addressed to this account's own verified email."""
+    response.headers["Cache-Control"] = "no-store"
+    invitation, membership, assignment = authn_service.accept_invitation_by_id(
+        authority_session,
+        invitation_id=invitation_id,
+        accepting_user_id=auth_session.user_id,
+    )
+    return InvitationAcceptOut(
+        organization_id=invitation.organization_id,
+        membership_id=membership.id,
+        role_assignment_id=assignment.id,
+        scope_type=invitation.scope_type,
+        school_id=invitation.school_id,
+        redirect_to=f"/trusts/{invitation.organization_id}",
+    )
+
+
 @invitations_router.post(
     "/accept",
     response_model=InvitationAcceptOut,
@@ -709,3 +1977,204 @@ def accept_invitation_endpoint(
         school_id=invitation.school_id,
         redirect_to=f"/trusts/{invitation.organization_id}",
     )
+
+
+@auth_router.post(
+    "/reauthenticate/otp",
+    response_model=ReauthOtpOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def request_reauth_otp_endpoint(
+    request: Request,
+    response: Response,
+    payload: ReauthOtpIn,
+    background_tasks: BackgroundTasks,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> ReauthOtpOut:
+    """Send a code to the account's own verified email/mobile so it can reauthenticate.
+
+    For accounts that cannot use a password. The destination is never client-supplied.
+    """
+    adapter = (
+        _require_sms_adapter(request) if payload.channel == "SMS" else _require_email_adapter(request)
+    )
+    limiter = getattr(request.app.state, "contact_link_limiter", CONTACT_LINK_LIMITER)
+    if limiter.admit(_client_ip(request), f"reauth_otp:{auth_session.user_id}") is None:
+        raise _rate_limited("Too many verification requests. Please try again later.", limiter.window)
+    try:
+        body, pending = authn_accounts.issue_reauth_otp(
+            authority_session, auth_session=auth_session, channel=payload.channel
+        )
+    except AccessDenied as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": exc.reason, "message": str(exc)},
+        ) from None
+    background_tasks.add_task(
+        _run_login_otp_delivery,
+        request.app,
+        pending,
+        adapter if payload.channel == "SMS" else None,
+        adapter if payload.channel == "EMAIL" else None,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return ReauthOtpOut(**body)
+
+
+@auth_router.post(
+    "/reauthenticate",
+    response_model=AuthSessionOut,
+    dependencies=[Depends(require_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+    },
+)
+def reauthenticate_endpoint(
+    request: Request,
+    response: Response,
+    payload: ReauthenticateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> AuthSessionOut:
+    """Verify live password or verified-contact OTP proof to refresh reauthentication."""
+    client_key = _guard_credential_attempts(
+        request, auth_session, "reauth", "Too many reauthentication attempts."
+    )
+    try:
+        updated = authn_accounts.reauthenticate_session(
+            authority_session,
+            auth_session=auth_session,
+            password=payload.password,
+            otp_channel=payload.otp_channel,
+            otp_code=payload.otp_code,
+        )
+    except AccessDenied as exc:
+        _record_credential_failure(request, auth_session, "reauth", client_key)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": exc.reason, "message": str(exc)},
+        ) from None
+    response.headers["Cache-Control"] = "no-store"
+    return _session_out(updated, session=authority_session)
+
+
+@auth_router.post(
+    "/password/change",
+    response_model=PasswordChangeOut,
+    dependencies=[Depends(require_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+    },
+)
+def change_password_endpoint(
+    request: Request,
+    response: Response,
+    payload: PasswordChangeIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> PasswordChangeOut:
+    """Change the authenticated user's password after verifying current password."""
+    if payload.new_password != payload.new_password_confirmation:
+        raise InvalidInput("New password and confirmation do not match.")
+    client_key = _guard_credential_attempts(
+        request, auth_session, "pw_change", "Too many password change attempts."
+    )
+    try:
+        authn_accounts.change_authenticated_password(
+            authority_session,
+            auth_session=auth_session,
+            current_password=payload.current_password,
+            new_password=payload.new_password,
+        )
+    except AccessDenied as exc:
+        _record_credential_failure(request, auth_session, "pw_change", client_key)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": exc.reason, "message": str(exc)},
+        ) from None
+    response.headers["Cache-Control"] = "no-store"
+    return PasswordChangeOut(status="password_changed")
+
+
+@auth_router.get(
+    "/sessions",
+    response_model=SessionListOut,
+    responses={401: {"model": ErrorResponse}},
+)
+def list_sessions_endpoint(
+    response: Response,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> SessionListOut:
+    """List active sessions belonging strictly to the authenticated account."""
+    rows = authn_accounts.list_user_sessions(session, auth_session=auth_session)
+    response.headers["Cache-Control"] = "no-store"
+    return SessionListOut(
+        items=[
+            SessionSummaryOut(
+                id=s.id,
+                status=s.status,
+                auth_method=authn_accounts.session_auth_method(s),
+                reauthenticated_at=authn_accounts.reauth_evidence_at(s),
+                issued_at=s.issued_at,
+                last_activity_at=s.last_activity_at,
+                expires_at=s.expires_at,
+                is_current=(s.id == auth_session.id),
+            )
+            for s in rows
+        ],
+        total=len(rows),
+    )
+
+
+@auth_router.post(
+    "/sessions/{session_id}/revoke",
+    response_model=SessionRevokeOut,
+    dependencies=[Depends(require_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+    },
+)
+def revoke_session_endpoint(
+    session_id: int,
+    response: Response,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> SessionRevokeOut:
+    """Revoke one active session owned by the authenticated account."""
+    revoked, already_revoked = authn_accounts.revoke_user_session(
+        authority_session,
+        auth_session=auth_session,
+        target_session_id=session_id,
+    )
+    if revoked.id == auth_session.id:
+        response.delete_cookie(
+            key=SESSION_COOKIE_NAME,
+            path="/",
+            domain=None,
+            secure=cookie_secure_enabled(),
+            httponly=True,
+            samesite="lax",
+        )
+    response.headers["Cache-Control"] = "no-store"
+    return SessionRevokeOut(id=revoked.id, status="REVOKED", already_revoked=already_revoked)

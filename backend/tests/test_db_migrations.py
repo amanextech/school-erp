@@ -30,7 +30,18 @@ ACCESS = {
     "support_access_grant",
     "support_access_grant_action",
 }
-AUTHN = {"external_identity", "auth_session", "user_invitation", "password_credential"}
+AUTHN = {
+    "external_identity",
+    "auth_session",
+    "user_invitation",
+    "password_credential",
+    "mobile_registration_intent",
+    "mobile_otp_challenge",
+    "email_registration_intent",
+    "email_otp_challenge",
+    "password_recovery_token",
+    "contact_link_challenge",
+}
 EVENTS = {
     "audit_event",
     "security_event",
@@ -41,8 +52,9 @@ EVENTS = {
     "notification_obligation",
 }
 REVIEW = {"suspension_review", "recovery_case"}
-EVERYTHING = HIERARCHY | ACCESS | EVENTS | REVIEW | AUTHN | {"alembic_version"}
-HEAD = "0009"
+APPROVALS = {"approval_request", "approval_decision"}
+EVERYTHING = HIERARCHY | ACCESS | EVENTS | REVIEW | AUTHN | APPROVALS | {"alembic_version"}
+HEAD = "0020"
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -421,3 +433,202 @@ def test_unexpected_database_is_refused(migrator_test_settings: DatabaseSettings
     settings = replace(migrator_test_settings, database="mysql")
     with pytest.raises(RuntimeError, match="Refusing to migrate"):
         command.upgrade(_config(settings), "head")
+
+
+def test_0017_removes_mfa_schema_but_refuses_to_destroy_enrolled_factors(
+    migrator_test_settings: DatabaseSettings,
+    migrator_engine: Engine,
+    monkeypatch,
+) -> None:
+    """AUTH-SEC-004: migration 0017 drops TOTP/MFA structures behind a data-retirement guard."""
+    config = _config(migrator_test_settings)
+    command.upgrade(config, "head")
+    command.downgrade(config, "0016")  # recreates the (empty) MFA structures
+    assert "mfa_factor" in _tables(migrator_engine)
+    with migrator_engine.connect() as connection:
+        columns = {c["name"] for c in inspect(connection).get_columns("auth_session")}
+    assert {"mfa_verified_at", "mfa_method"} <= columns
+
+    with migrator_engine.begin() as connection:
+        uid = connection.execute(
+            text(
+                "INSERT INTO user_account (login_email, account_status, row_version)"
+                " VALUES ('mfa.legacy@test.org', 'ACTIVE', 1)"
+            )
+        ).lastrowid
+        connection.execute(
+            text(
+                "INSERT INTO mfa_factor (user_id, factor_type, status, secret_ciphertext,"
+                " confirmed_at, row_version) VALUES (:u, 'TOTP', 'ACTIVE', :s, UTC_TIMESTAMP(6), 1)"
+            ),
+            {"u": uid, "s": b"\x00" * 40},
+        )
+
+    # Without recorded approval nothing is destroyed and the revision does not move.
+    monkeypatch.delenv("SCHOOL_ERP_APPROVE_MFA_DATA_RETIREMENT", raising=False)
+    with pytest.raises(Exception) as refused:
+        command.upgrade(config, "head")
+    assert "data-retirement approval" in str(refused.value)
+    assert _revisions(migrator_engine) == ["0016"]
+    assert _count(migrator_engine, "SELECT COUNT(*) FROM mfa_factor") == 1
+
+    # With explicit approval the schema is removed and unrelated data survives.
+    monkeypatch.setenv("SCHOOL_ERP_APPROVE_MFA_DATA_RETIREMENT", "1")
+    command.upgrade(config, "head")
+    assert _revisions(migrator_engine) == [HEAD]
+    assert "mfa_factor" not in _tables(migrator_engine)
+    with migrator_engine.connect() as connection:
+        columns = {c["name"] for c in inspect(connection).get_columns("auth_session")}
+        assert not {"mfa_verified_at", "mfa_method"} & columns
+        assert {"auth_method", "last_reauthenticated_at"} <= columns
+    assert _count(migrator_engine, f"SELECT COUNT(*) FROM user_account WHERE id = {uid}") == 1
+    command.check(config)  # models and database agree
+
+    # Reversible: downgrade restores the empty structures, upgrade removes them again.
+    command.downgrade(config, "0016")
+    assert "mfa_factor" in _tables(migrator_engine)
+    command.upgrade(config, "head")
+    assert "mfa_factor" not in _tables(migrator_engine)
+
+
+@pytest.fixture(autouse=True)
+def fresh_pools(request: pytest.FixtureRequest):
+    """Tests that rebuild or alter tables must not leave pooled connections holding old definitions."""
+    if "migrator_engine" not in request.fixturenames:
+        yield
+        return
+    app_engine = request.getfixturevalue("app_engine")
+    authority_engine = request.getfixturevalue("authority_engine")
+    app_engine.dispose()
+    authority_engine.dispose()
+    try:
+        yield
+    finally:
+        app_engine.dispose()
+        authority_engine.dispose()
+
+
+def _insert_org(connection, kind: str, name: str, **extra) -> int:
+    columns = {"organization_type": kind, "legal_name": name, "display_name": name,
+               "timezone": "Asia/Kolkata", "status": "ACTIVE", "row_version": 1} | extra
+    names = ", ".join(columns)
+    marks = ", ".join(f":{key}" for key in columns)
+    return connection.execute(
+        text(f"INSERT INTO organization ({names}) VALUES ({marks})"), columns
+    ).lastrowid
+
+
+def _insert_school(connection, org: int, code: str, **extra) -> int:
+    columns = {"organization_id": org, "school_code": code, "legal_name": code,
+               "display_name": code, "status": "ACTIVE", "row_version": 1} | extra
+    names = ", ".join(columns)
+    marks = ", ".join(f":{key}" for key in columns)
+    return connection.execute(
+        text(f"INSERT INTO school ({names}) VALUES ({marks})"), columns
+    ).lastrowid
+
+
+def test_0019_refuses_a_crowded_standalone_organization_then_backfills_school_type(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine,
+    fresh_pools
+) -> None:
+    """FOUNDATION-FIX-001 F-10: no school is ever deleted to make the key fit."""
+    config = _config(migrator_test_settings)
+    command.upgrade(config, "head")
+    command.downgrade(config, "0018")
+    with migrator_engine.begin() as connection:
+        trust = _insert_org(connection, "TRUST", "A Trust")
+        solo = _insert_org(connection, "STANDALONE_SCHOOL", "A School")
+        _insert_school(connection, trust, "T1")
+        _insert_school(connection, trust, "T2")
+        _insert_school(connection, solo, "ONE")
+        extra = _insert_school(connection, solo, "TWO")
+
+    with pytest.raises(RuntimeError, match="more than one school"):
+        command.upgrade(config, "head")
+    assert _revisions(migrator_engine) == ["0018"]
+    assert _count(migrator_engine, "SELECT COUNT(*) FROM school") == 4  # nothing was touched
+
+    with migrator_engine.begin() as connection:  # the Product Owner's decision, applied
+        connection.execute(text("DELETE FROM school WHERE id = :i"), {"i": extra})
+    command.upgrade(config, "head")
+    assert _revisions(migrator_engine) == [HEAD]
+    with migrator_engine.connect() as connection:
+        types = dict(connection.execute(text("SELECT school_code, organization_type FROM school")).all())
+    assert types == {"T1": "TRUST", "T2": "TRUST", "ONE": "STANDALONE_SCHOOL"}
+    with migrator_engine.connect() as connection:
+        rows = connection.execute(text("SELECT status, onboarding_status FROM organization")).all()
+    assert {tuple(row) for row in rows} == {("ACTIVE", "COMPLETE")}  # existing tenants unchanged
+    with pytest.raises(Exception), migrator_engine.begin() as connection:
+        _insert_school(connection, solo, "THREE", organization_type="STANDALONE_SCHOOL")
+    command.check(config)
+
+
+def test_0019_downgrade_refuses_to_lose_onboarding_state_and_is_reversible(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine,
+    fresh_pools
+) -> None:
+    config = _config(migrator_test_settings)
+    command.upgrade(config, "head")
+    with migrator_engine.begin() as connection:
+        pending = _insert_org(
+            connection, "STANDALONE_SCHOOL", "Unfinished", status="INACTIVE",
+            onboarding_status="PENDING", onboarding_key="00000000-0000-0000-0000-000000000001",
+        )
+    with pytest.raises(RuntimeError, match="still being onboarded"):
+        command.downgrade(config, "0018")
+    assert _revisions(migrator_engine) == ["0019"]  # 0020 was undone first; 0019 refused
+    with migrator_engine.begin() as connection:
+        connection.execute(text("DELETE FROM organization WHERE id = :i"), {"i": pending})
+    command.downgrade(config, "0018")
+    with migrator_engine.connect() as connection:
+        columns = {c["name"] for c in inspect(connection).get_columns("organization")}
+        school_columns = {c["name"] for c in inspect(connection).get_columns("school")}
+    assert not {"onboarding_status", "onboarding_key"} & columns
+    assert not {"organization_type", "standalone_slot"} & school_columns
+    command.upgrade(config, "head")
+    command.check(config)
+
+
+def test_0018_downgrade_refuses_to_destroy_approvals_and_standalone_classification(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine,
+    fresh_pools
+) -> None:
+    config = _config(migrator_test_settings)
+    command.upgrade(config, "head")
+    command.downgrade(config, "0018")
+    with migrator_engine.begin() as connection:
+        solo = _insert_org(connection, "STANDALONE_SCHOOL", "Keep Me")
+    with pytest.raises(RuntimeError, match="Refusing to downgrade 0018"):
+        command.downgrade(config, "0017")
+    assert _revisions(migrator_engine) == ["0018"]
+    with migrator_engine.begin() as connection:
+        connection.execute(text("DELETE FROM organization WHERE id = :i"), {"i": solo})
+    command.downgrade(config, "0017")
+    assert "approval_request" not in _tables(migrator_engine)
+    command.upgrade(config, "head")
+    assert _tables(migrator_engine) == EVERYTHING
+
+
+def test_0018_is_self_contained_and_frozen() -> None:
+    """The applied migration must not follow later changes to application constants."""
+    source = (BACKEND / "migrations" / "versions" / "0018_approvals_and_org_classification.py").read_text(
+        encoding="utf-8"
+    )
+    assert "from app" not in source and "import app" not in source
+
+
+def test_0020_downgrade_refuses_while_platform_invitations_exist(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine, fresh_pools
+) -> None:
+    config = _config(migrator_test_settings)
+    command.upgrade(config, "head")
+    with migrator_engine.connect() as connection:
+        columns = {c["name"]: c for c in inspect(connection).get_columns("user_invitation")}
+    assert "invited_by_user_id" in columns and columns["invited_by_membership_id"]["nullable"]
+    command.downgrade(config, "0019")  # no platform-invited rows: reversible
+    with migrator_engine.connect() as connection:
+        columns = {c["name"] for c in inspect(connection).get_columns("user_invitation")}
+    assert "invited_by_user_id" not in columns
+    command.upgrade(config, "head")
+    command.check(config)

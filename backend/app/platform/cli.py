@@ -20,12 +20,9 @@ from sqlalchemy.orm import Session
 
 from app.db.config import migrator_settings
 from app.db.engine import create_database_engine
+from app.db.safety import UnsafeTargetError, validate_migration_target
 from app.errors import ServiceError
 from app.platform import admin
-
-# Local environments only, as for migrations. Widen deliberately.
-ALLOWED_DATABASES = frozenset({"school_erp_dev", "school_erp_test"})
-LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -45,8 +42,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     settings = migrator_settings()
-    if settings.database not in ALLOWED_DATABASES or settings.host not in LOOPBACK_HOSTS:
-        print("Refusing to administer an unexpected database.", file=sys.stderr)
+    try:
+        validate_migration_target(settings)
+    except UnsafeTargetError as error:
+        print(f"Refusing to administer an unexpected database: {error}", file=sys.stderr)
         return 2
 
     engine = create_database_engine(settings, pooled=False)

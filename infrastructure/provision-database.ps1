@@ -29,7 +29,19 @@
 # A disposable environment may point elsewhere with SCHOOL_ERP_CONTAINER,
 # SCHOOL_ERP_HOME and SCHOOL_ERP_DB_PORT; without them the local developer one is used.
 
+param(
+    [string]$DevDatabase = 'school_erp_dev',
+    [string]$TestDatabase = 'school_erp_test'
+)
+
 $ErrorActionPreference = 'Stop'
+
+if ($DevDatabase -notmatch '^[a-z0-9_]+$' -or $TestDatabase -notmatch '^[a-z0-9_]+$') {
+    throw 'Database names must contain only lowercase letters, digits, and underscores.'
+}
+if ($DevDatabase -eq $TestDatabase) {
+    throw 'DevDatabase and TestDatabase must be distinct.'
+}
 
 $container = if ($env:SCHOOL_ERP_CONTAINER) { $env:SCHOOL_ERP_CONTAINER } else { 'school-erp-mariadb' }
 $root = if ($env:SCHOOL_ERP_HOME) { $env:SCHOOL_ERP_HOME } else { Join-Path $env:LOCALAPPDATA 'SchoolERP' }
@@ -54,13 +66,15 @@ $appWrites = [ordered]@{
     school                   = '*', 'school_code, legal_name, display_name, status, contact_email, contact_phone, contact_address, updated_at, row_version'
     campus                   = '*', 'campus_code, name, address_json, status, updated_at, row_version'
     school_campus_assignment = '*', 'ends_on, status, updated_at, row_version'
+    approval_request         = '*', 'status, decided_at, decided_by_user_id, decision_remarks, executed_at, executed_by_user_id, updated_at, row_version'
+    approval_decision        = '*', ''
     audit_event              = $events.audit_event, ''
     security_event           = $events.security_event, ''
     platform_security_event  = $events.platform_security_event, ''
 }
 $authorityWrites = [ordered]@{
-    organization                = '*', 'status, updated_at, row_version'
-    user_account                = '*', 'account_status, username, first_name, last_name, updated_at, row_version'
+    organization                = '*', 'status, onboarding_status, updated_at, row_version'
+    user_account                = '*', 'account_status, username, first_name, last_name, login_email, email_verified_at, mobile_number, mobile_verified_at, updated_at, row_version'
     organization_membership     = '*', 'membership_status, revoked_at, updated_at, row_version'
     role                        = '*', 'display_name, status, updated_at, row_version'
     role_permission             = '*', 'grant_status, updated_at, row_version'
@@ -73,9 +87,15 @@ $authorityWrites = [ordered]@{
     recovery_case               = '*', 'status, decided_by_operator_id, decided_at, decision_reason, updated_at, row_version'
     notification_obligation     = '*', ''
     external_identity           = '*', 'status, revoked_at, revocation_reason, updated_at, row_version'
-    auth_session                = '*', 'status, last_activity_at, revoked_at, revocation_reason, updated_at, row_version'
+    auth_session                = '*', 'status, last_activity_at, revoked_at, revocation_reason, last_reauthenticated_at, updated_at, row_version'
     user_invitation             = '*', 'status, revoked_at, revoked_by_user_id, accepted_at, accepted_by_user_id, updated_at, row_version'
     password_credential         = '*', 'password_hash, algorithm, password_updated_at, updated_at, row_version'
+    mobile_registration_intent  = '*', 'status, completed_at, completed_user_id, otp_challenge_id, updated_at, row_version'
+    mobile_otp_challenge        = '*', 'status, attempts_used, consumed_at, updated_at, row_version'
+    email_registration_intent   = '*', 'status, completed_at, completed_user_id, otp_challenge_id, updated_at, row_version'
+    email_otp_challenge         = '*', 'status, attempts_used, consumed_at, updated_at, row_version'
+    password_recovery_token     = '*', 'status, consumed_at, updated_at, row_version'
+    contact_link_challenge      = '*', 'status, attempts_used, consumed_at, updated_at, row_version'
     audit_event                 = $events.audit_event, ''
     security_event              = $events.security_event, ''
     platform_audit_event        = $events.platform_audit_event, ''
@@ -109,7 +129,7 @@ New-Item -ItemType Directory -Force $root | Out-Null
 $appPassword = Get-OrCreatePassword $appFile 'SCHOOL_ERP_DB_APP_PASSWORD' @(
     'SCHOOL_ERP_DB_HOST=127.0.0.1'
     "SCHOOL_ERP_DB_PORT=$port"
-    'SCHOOL_ERP_DB_NAME=school_erp_dev'
+    "SCHOOL_ERP_DB_NAME=$DevDatabase"
     'SCHOOL_ERP_DB_APP_USER=school_erp_app'
 )
 $migratorPassword = Get-OrCreatePassword $migratorFile 'SCHOOL_ERP_DB_MIGRATOR_PASSWORD' @(
@@ -119,10 +139,13 @@ $authorityPassword = Get-OrCreatePassword $authorityFile 'SCHOOL_ERP_DB_AUTHORIT
     'SCHOOL_ERP_DB_AUTHORITY_USER=school_erp_authority'
 )
 
+$devEscaped = $DevDatabase.Replace('_', '\_')
+$testEscaped = $TestDatabase.Replace('_', '\_')
+
 # `_` is a wildcard in a database-level GRANT, so it is escaped as `\_`.
 $sql = @"
-CREATE DATABASE IF NOT EXISTS school_erp_dev CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE DATABASE IF NOT EXISTS school_erp_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE IF NOT EXISTS $DevDatabase CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE IF NOT EXISTS $TestDatabase CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 CREATE USER IF NOT EXISTS 'school_erp_migrator'@'%' IDENTIFIED BY '$migratorPassword';
 CREATE USER IF NOT EXISTS 'school_erp_app'@'%' IDENTIFIED BY '$appPassword';
@@ -132,10 +155,10 @@ ALTER USER 'school_erp_app'@'%' IDENTIFIED BY '$appPassword';
 ALTER USER 'school_erp_authority'@'%' IDENTIFIED BY '$authorityPassword';
 
 GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES
-  ON ``school\_erp\_dev``.* TO 'school_erp_migrator'@'%';
+  ON ``$devEscaped``.* TO 'school_erp_migrator'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES
-  ON ``school\_erp\_test``.* TO 'school_erp_migrator'@'%';
-CREATE TABLE IF NOT EXISTS school_erp_test._t_scratch (id INT PRIMARY KEY, note VARCHAR(100)) ENGINE=InnoDB;
+  ON ``$testEscaped``.* TO 'school_erp_migrator'@'%';
+CREATE TABLE IF NOT EXISTS $TestDatabase._t_scratch (id INT PRIMARY KEY, note VARCHAR(100)) ENGINE=InnoDB;
 "@
 
 # The SQL goes through standard input so passwords never appear in a command line.
@@ -148,11 +171,11 @@ Write-Host 'School ERP databases and accounts are in place.'
 
 # Table privileges can only be granted once the migrations have created the tables.
 $query = "SELECT CONCAT(table_schema, '.', table_name) FROM information_schema.tables " +
-    "WHERE table_schema IN ('school_erp_dev', 'school_erp_test');"
+    "WHERE table_schema IN ('$DevDatabase', '$TestDatabase');"
 $existing = @($query | docker exec -i $container sh -c "$shell -N")
 if ($LASTEXITCODE -ne 0) { throw 'Could not list tables.' }
 $query = "SELECT CONCAT(table_schema, '.', table_name, '.', column_name) FROM information_schema.columns " +
-    "WHERE table_schema IN ('school_erp_dev', 'school_erp_test');"
+    "WHERE table_schema IN ('$DevDatabase', '$TestDatabase');"
 $columns = @($query | docker exec -i $container sh -c "$shell -N")
 if ($LASTEXITCODE -ne 0) { throw 'Could not list columns.' }
 
@@ -162,16 +185,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not list columns.' }
 $grants = @()
 foreach ($user in $writers.Keys) {
     $grants += "REVOKE ALL PRIVILEGES, GRANT OPTION FROM '$user'@'%';"
-    foreach ($database in 'school_erp_dev', 'school_erp_test') {
+    foreach ($database in $DevDatabase, $TestDatabase) {
         $grants += "GRANT SELECT ON ``$($database.Replace('_', '\_'))``.* TO '$user'@'%';"
     }
 }
-$grants += "GRANT INSERT, UPDATE, DELETE ON school_erp_test._t_scratch TO 'school_erp_app'@'%';"
+$grants += "GRANT INSERT, UPDATE, DELETE ON $TestDatabase._t_scratch TO 'school_erp_app'@'%';"
 
 $missing = @()
 $count = 0
 foreach ($user in $writers.Keys) {
-    foreach ($database in 'school_erp_dev', 'school_erp_test') {
+    foreach ($database in $DevDatabase, $TestDatabase) {
         foreach ($table in $writers[$user].Keys) {
             if ($existing -notcontains "$database.$table") {
                 $missing += "$database.$table"

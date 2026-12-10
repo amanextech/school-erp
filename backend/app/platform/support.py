@@ -93,8 +93,40 @@ def authorize_support(
         access.require("support_grant.authorize")
         for code in codes:
             access.require(code, school_id)
+        # Platform staff never authorize their own (or any) support access: the customer does.
+        if operator_user_id == context.actor_user_id or session.scalar(
+            select(PlatformOperator.id).where(PlatformOperator.user_id == context.actor_user_id)
+        ):
+            raise AccessDenied(
+                "Support access is authorized by the customer, never by or for the same person.",
+                reason="SELF_GRANT_FORBIDDEN",
+            )
         if organization.status != ACTIVE:
             raise Conflict("The organization is not active.")
+        # Idempotent on the caller's key: a retry returns the grant it already made.
+        repeat = session.scalar(
+            select(SupportAccessGrant).where(
+                SupportAccessGrant.organization_id == organization.id,
+                SupportAccessGrant.correlation_id == correlation_id,
+            )
+        )
+        if repeat is not None:
+            held = _actions_of(session, organization.id, repeat.id)
+            if (
+                repeat.authorized_by_membership_id != _membership_id(session, context)
+                or session.scalar(
+                    select(PlatformOperator.user_id).where(PlatformOperator.id == repeat.operator_id)
+                )
+                != operator_user_id
+                or repeat.scope_type != scope.value
+                or repeat.school_id != school_id
+                or held != codes
+                or repeat.expires_at != expires_at
+                or repeat.reason != reason
+                or repeat.renews_grant_id != renews_grant_id
+            ):
+                raise Conflict("Idempotency-Key was already used for a different support grant.")
+            return repeat
         if school_id is not None:
             school = session.scalar(
                 select(School).where(
@@ -188,6 +220,24 @@ def authorize_support(
             },
         )
     return grant
+
+
+def _actions_of(session: Session, organization_id: int, grant_id: int) -> frozenset[str]:
+    return frozenset(
+        session.scalars(
+            select(Permission.code)
+            .join(SupportAccessGrantAction, SupportAccessGrantAction.permission_id == Permission.id)
+            .where(
+                SupportAccessGrantAction.organization_id == organization_id,
+                SupportAccessGrantAction.grant_id == grant_id,
+            )
+        )
+    )
+
+
+def grant_actions(session: Session, organization_id: int, grant_id: int) -> frozenset[str]:
+    """The actions a grant covers (for responses; grants are never edited)."""
+    return _actions_of(session, organization_id, grant_id)
 
 
 def _record(

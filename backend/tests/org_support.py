@@ -14,9 +14,10 @@ from threading import Barrier, Thread
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.authn import service as authn_service
 from app.authz import service as authz
 from app.authz.context import AuthContext, PlatformContext, ScopeType
-from app.authz.models import OrganizationMembership, Role
+from app.authz.models import OrganizationMembership, Role, UserAccount
 from app.organizations import service
 from app.organizations.models import Campus, Organization, School
 from app.platform import admin, emergency
@@ -165,13 +166,39 @@ class Tenant:
         return self.admin.context
 
 
+def verified_user(sessions: Sessions, email: str) -> int:
+    """An ACTIVE account that has proved ownership of ``email`` (as registration does)."""
+    with sessions.kw["info"]["migrator"]() as s, s.begin():
+        user = UserAccount(login_email=email, account_status="ACTIVE")
+        s.add(user)
+        s.flush()
+        user_id = user.id
+        s.execute(
+            text("UPDATE user_account SET email_verified_at = UTC_TIMESTAMP(6) WHERE id = :i"),
+            {"i": user_id},
+        )
+    return user_id
+
+
 def appoint_admin(sessions: Sessions, organization_id: int, label: str = "admin") -> Person:
-    membership = run(
+    """Appoint the first administrator and have a verified account accept the invitation.
+
+    An appointment alone creates no account and no membership (FOUNDATION-FIX-002).
+    """
+    email = f"{label}@org{organization_id}.test"
+    invitation = run(
         sessions,
         platform_service.appoint_first_administrator,
         platform_of(sessions),
         organization_id=organization_id,
-        login_email=f"{label}@org{organization_id}.test",
+        login_email=email,
+    )
+    user_id = verified_user(sessions, email)
+    _invitation, membership, _assignment = run(
+        sessions,
+        authn_service.accept_invitation_by_id,
+        invitation_id=invitation.id,
+        accepting_user_id=user_id,
     )
     return Person(membership, tenant_context(organization_id, membership.user_id))
 
@@ -190,27 +217,40 @@ def make_organization(sessions: Sessions, label: str) -> Organization:
 def make_tenant(sessions: Sessions, label: str) -> Tenant:
     organization = make_organization(sessions, label)
     admin = appoint_admin(sessions, organization.id)
-    schools = [
-        run(
+    try:
+        schools = [
+            run(
+                sessions,
+                service.create_school,
+                admin.context,
+                school_code=f"S{number}",
+                legal_name=f"Synthetic School {label}{number}",
+                display_name=f"School {label}{number}",
+            )
+            for number in (1, 2)
+        ]
+        campuses = [
+            run(
+                sessions,
+                service.create_campus,
+                admin.context,
+                campus_code=f"C{n}",
+                name=f"Site {label}{n}",
+            )
+            for n in (1, 2)
+        ]
+    except Exception as error:
+        db_info = sql(sessions, "SELECT DATABASE(), CONNECTION_ID(), CURRENT_USER(), UTC_TIMESTAMP(6)")
+        roles = sql(
             sessions,
-            service.create_school,
-            admin.context,
-            school_code=f"S{number}",
-            legal_name=f"Synthetic School {label}{number}",
-            display_name=f"School {label}{number}",
+            "SELECT ra.id, ra.status, ra.scope_type, ra.starts_at, ra.ends_at"
+            " FROM role_assignment ra WHERE ra.organization_id = :o AND ra.membership_id = :m",
+            o=organization.id,
+            m=admin.membership.id,
         )
-        for number in (1, 2)
-    ]
-    campuses = [
-        run(
-            sessions,
-            service.create_campus,
-            admin.context,
-            campus_code=f"C{n}",
-            name=f"Site {label}{n}",
-        )
-        for n in (1, 2)
-    ]
+        raise RuntimeError(
+            f"make_tenant failed ({type(error).__name__}: {error}) | db_info={db_info!r} roles={roles!r}"
+        ) from error
     return Tenant(organization, admin, schools, campuses)
 
 

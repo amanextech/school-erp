@@ -10,7 +10,7 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 
 from app.errors import InvalidInput
 
-MIN_PASSWORD_LENGTH = 15
+MIN_PASSWORD_LENGTH = 12
 MAX_PASSWORD_LENGTH = 128
 
 # OWASP-aligned Argon2id parameters (64 MiB, 3 iterations, 2 lanes, 16-byte random salt).
@@ -25,15 +25,27 @@ _HASHER = PasswordHasher(
 
 _COMMON_PASSWORDS = frozenset(
     {
+        "123456789012",
+        "1234567890123",
         "123456789012345",
         "1234567890123456",
+        "admin1234567",
+        "administrator",
         "administrator123",
+        "changeme1234",
         "changeme1234567",
+        "letmein12345",
         "letmein12345678",
+        "password1234",
         "password1234567",
         "passwordpassword",
+        "qwerty123456",
+        "qwertyuiopas",
         "qwertyuiopasdfg",
+        "schoolerp123",
         "schoolerp123456",
+        "trustadmin12",
+        "welcome12345",
         "welcome12345678",
     }
 )
@@ -45,8 +57,10 @@ def validate_password(
     username: str | None = None,
     first_name: str | None = None,
     last_name: str | None = None,
+    email: str | None = None,
+    mobile_number: str | None = None,
 ) -> str:
-    """Enforce minimum baseline password safety without truncating or arbitrary symbol rules."""
+    """Enforce centralized password strength policy without silent trimming or complexity rules."""
     if not isinstance(password, str):
         raise InvalidInput("password must be a string.")
     if len(password) < MIN_PASSWORD_LENGTH:
@@ -66,10 +80,19 @@ def validate_password(
     if lowered in _COMMON_PASSWORDS:
         raise InvalidInput("This password is too common; choose a stronger passphrase.")
 
+    email_local = email.partition("@")[0] if email else None
+    mobile_digits = (
+        "".join(ch for ch in mobile_number if ch.isdigit()) if mobile_number else None
+    )
+    mobile_local = mobile_digits[-10:] if mobile_digits and len(mobile_digits) > 10 else None
+
     for label, token in (
         ("username", username),
         ("first name", first_name),
         ("last name", last_name),
+        ("email", email_local),
+        ("mobile number", mobile_digits),
+        ("mobile number", mobile_local),
     ):
         if token and len(token.strip()) >= 3 and token.strip().lower() in lowered:
             raise InvalidInput(f"password must not contain your {label}.")

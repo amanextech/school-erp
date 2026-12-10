@@ -7,14 +7,14 @@ from alembic import context
 from app.db.base import Base
 from app.db.config import migrator_settings
 from app.db.engine import create_database_engine
+from app.db.safety import validate_migration_target
 # Importing the model modules registers their tables.
+from app.approvals import models as _approval_models  # noqa: F401
 from app.audit import models as _audit_models  # noqa: F401
 from app.authn import models as _authn_models  # noqa: F401
 from app.authz import models as _authz_models  # noqa: F401
 from app.organizations import models as _organization_models  # noqa: F401
 from app.platform import models as _platform_models  # noqa: F401
-
-ALLOWED_DATABASES = frozenset({"school_erp_dev", "school_erp_test"})
 
 config = context.config
 if config.config_file_name is not None:
@@ -37,9 +37,8 @@ def run_offline() -> None:
 def run_online() -> None:
     # Tests pass settings explicitly; the command line uses the environment.
     settings = config.attributes.get("settings") or migrator_settings()
-    # Local databases only. Widen deliberately when another environment is approved.
-    if settings.database not in ALLOWED_DATABASES:
-        raise RuntimeError(f"Refusing to migrate unexpected database {settings.database!r}.")
+    env = config.attributes.get("env")
+    validate_migration_target(settings, env=env)
 
     engine = create_database_engine(settings, pooled=False)
     try:

@@ -10,7 +10,9 @@ from app.db.engine import create_database_engine
 pytestmark = pytest.mark.integration
 
 
-def test_server_identity_and_session_conventions(app_engine: Engine) -> None:
+def test_server_identity_and_session_conventions(
+    app_engine: Engine, app_test_settings: DatabaseSettings
+) -> None:
     with app_engine.connect() as connection:
         row = connection.execute(
             text(
@@ -20,7 +22,7 @@ def test_server_identity_and_session_conventions(app_engine: Engine) -> None:
         ).one()
     version, database, user, time_zone, charset, collation, db_collation = row
     assert version.startswith("11.8.10-MariaDB")
-    assert database == "school_erp_test"
+    assert database == app_test_settings.database
     assert user.startswith("school_erp_app@")
     assert time_zone == "+00:00"
     assert charset == "utf8mb4"

@@ -30,6 +30,7 @@ TENANT_SUBJECTS = frozenset(
         "role_assignment",
         "support_access_grant",
         "user_invitation",
+        "approval_request",
     }
 )
 PLATFORM_SUBJECTS = frozenset(
@@ -44,11 +45,26 @@ PLATFORM_SUBJECTS = frozenset(
         "auth_session",
         "user_account",
         "password_credential",
+        "mobile_registration_intent",
+        "mobile_otp_challenge",
+        "email_registration_intent",
+        "email_otp_challenge",
+        "password_recovery_token",
+        "contact_link_challenge",
     }
 )
 
 REDACTED_FIELDS = frozenset(
-    {"contact_email", "contact_phone", "contact_address", "address_json", "login_email", "invited_email"}
+    {
+        "contact_email",
+        "contact_phone",
+        "contact_address",
+        "address_json",
+        "login_email",
+        "invited_email",
+        "mobile_number",
+        "email",
+    }
 )
 
 

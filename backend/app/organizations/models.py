@@ -19,6 +19,7 @@ from sqlalchemy import (
     Index,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.mysql import TINYINT
 from sqlalchemy.orm import Mapped, mapped_column
@@ -29,6 +30,17 @@ from app.db.columns import ID, STATUS, TABLE_OPTIONS, Tracked
 ACTIVE = "ACTIVE"
 INACTIVE = "INACTIVE"
 CANCELLED = "CANCELLED"
+
+TRUST_ORGANIZATION = "TRUST"
+STANDALONE_SCHOOL_ORGANIZATION = "STANDALONE_SCHOOL"
+ORGANIZATION_TYPES = frozenset({TRUST_ORGANIZATION, STANDALONE_SCHOOL_ORGANIZATION})
+
+# A standalone school is created in two committed steps by two database identities
+# (organization by authority, school by app), so it is born INACTIVE with onboarding
+# PENDING and only becomes ACTIVE/COMPLETE once its one school exists.
+ONBOARDING_PENDING = "PENDING"
+ONBOARDING_COMPLETE = "COMPLETE"
+ONBOARDING_STATUSES = frozenset({ONBOARDING_PENDING, ONBOARDING_COMPLETE})
 
 # Organization, school and campus lifecycle.
 LIFECYCLE_STATUSES = frozenset({ACTIVE, INACTIVE})
@@ -47,12 +59,34 @@ class Organization(_Record, Base):
     __table_args__ = (
         CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="status"),
         CheckConstraint(
+            "organization_type IN ('TRUST', 'STANDALONE_SCHOOL')",
+            name="organization_type",
+        ),
+        CheckConstraint("onboarding_status IN ('PENDING', 'COMPLETE')", name="onboarding_status"),
+        # An organization that is still being onboarded is never operational, and only a
+        # standalone school is onboarded in steps.
+        CheckConstraint(
+            "onboarding_status = 'COMPLETE'"
+            " OR (status = 'INACTIVE' AND organization_type = 'STANDALONE_SCHOOL')",
+            name="onboarding_inactive",
+        ),
+        UniqueConstraint("id", "organization_type", name="uq_organization_id_type"),
+        UniqueConstraint("onboarding_key", name="uq_organization_onboarding_key"),
+        CheckConstraint(
             "CHAR_LENGTH(TRIM(legal_name)) > 0 AND CHAR_LENGTH(TRIM(display_name)) > 0",
             name="not_blank",
         ),
         TABLE_OPTIONS,
     )
 
+    organization_type: Mapped[str] = mapped_column(
+        String(32), default=TRUST_ORGANIZATION, server_default=text("'TRUST'")
+    )
+    onboarding_status: Mapped[str] = mapped_column(
+        String(16), default=ONBOARDING_COMPLETE, server_default=text("'COMPLETE'")
+    )
+    # Derived from the caller's Idempotency-Key; makes onboarding retries single-flight.
+    onboarding_key: Mapped[str | None] = mapped_column(String(36))
     legal_name: Mapped[str] = mapped_column(String(240))
     display_name: Mapped[str] = mapped_column(String(160))
     timezone: Mapped[str] = mapped_column(String(64))
@@ -66,6 +100,14 @@ class School(_Record, Base):
     __table_args__ = (
         UniqueConstraint("organization_id", "school_code"),
         UniqueConstraint("organization_id", "id"),
+        # The school repeats its organization's type, enforced by this key, so that the
+        # database can refuse a second school for a standalone-school organization.
+        ForeignKeyConstraint(
+            ["organization_id", "organization_type"],
+            ["organization.id", "organization.organization_type"],
+            name="fk_school_organization_type",
+        ),
+        UniqueConstraint("organization_id", "standalone_slot", name="uq_school_standalone_single"),
         CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="status"),
         CheckConstraint(
             "CHAR_LENGTH(TRIM(school_code)) > 0 AND CHAR_LENGTH(TRIM(legal_name)) > 0"
@@ -76,6 +118,13 @@ class School(_Record, Base):
     )
 
     organization_id: Mapped[int] = mapped_column(ID, ForeignKey("organization.id"))
+    organization_type: Mapped[str] = mapped_column(
+        String(32), default=TRUST_ORGANIZATION, server_default=text("'TRUST'")
+    )
+    standalone_slot: Mapped[int | None] = mapped_column(
+        TINYINT,
+        Computed("IF(organization_type = 'STANDALONE_SCHOOL', 1, NULL)", persisted=True),
+    )
     school_code: Mapped[str] = mapped_column(String(40))
     legal_name: Mapped[str] = mapped_column(String(200))
     display_name: Mapped[str] = mapped_column(String(200))

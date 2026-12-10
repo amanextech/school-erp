@@ -19,6 +19,20 @@ class OrganizationCreateIn(BaseModel):
     legal_name: str
     display_name: str
     timezone: str
+    # Standalone schools are created only through POST /organizations/standalone-school.
+    organization_type: Literal["TRUST"] = "TRUST"
+
+
+class StandaloneSchoolCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    school_code: str = Field(min_length=1, max_length=40)
+    legal_name: str = Field(min_length=1, max_length=200)
+    display_name: str = Field(min_length=1, max_length=160)
+    timezone: str = Field(min_length=1, max_length=64)
+    contact_email: str | None = Field(default=None, max_length=254)
+    contact_phone: str | None = Field(default=None, max_length=32)
+    contact_address: str | None = Field(default=None, max_length=500)
 
 
 class OrganizationUpdateIn(BaseModel):
@@ -44,6 +58,8 @@ class OrganizationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    organization_type: str = "TRUST"
+    onboarding_status: str = "COMPLETE"
     legal_name: str
     display_name: str
     timezone: str
@@ -54,6 +70,43 @@ class OrganizationOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     row_version: int
+
+
+class SchoolOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    school_code: str
+    legal_name: str
+    display_name: str
+    contact_email: str | None = None
+    contact_phone: str | None = None
+    contact_address: str | None = None
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    row_version: int
+
+
+class SchoolCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    school_code: str = Field(min_length=1, max_length=40)
+    legal_name: str = Field(min_length=1, max_length=200)
+    display_name: str = Field(min_length=1, max_length=200)
+
+
+class SchoolListOut(BaseModel):
+    items: list[SchoolOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class StandaloneSchoolOut(BaseModel):
+    organization: OrganizationOut
+    school: SchoolOut
 
 
 class OrganizationListOut(BaseModel):
@@ -274,7 +327,11 @@ class AuthSessionOut(BaseModel):
     last_activity_at: datetime
     expires_at: datetime
     idle_expires_at: datetime | None = None
-    mfa_verified: bool
+    auth_method: Literal["PASSWORD", "MOBILE_OTP", "EMAIL_OTP", "EXTERNAL_IDP"] | None = None
+    # Latest credential proof (login or explicit reauthentication); fresh for 15 minutes.
+    reauthenticated_at: datetime | None = None
+    reauth_expires_at: datetime | None = None
+    reauth_fresh: bool = False
     redirect_to: str | None = None
 
 
@@ -285,6 +342,8 @@ class AuthUserOut(BaseModel):
     last_name: str | None = None
     login_email: str | None = None
     email_verified: bool
+    mobile_number: str | None = None
+    mobile_verified: bool = False
     account_status: str
 
 
@@ -293,6 +352,7 @@ class AuthMeMembershipOut(BaseModel):
     legal_name: str
     display_name: str
     organization_status: str
+    organization_type: str
     membership_id: int
     membership_status: str
     tenant_permissions: list[str]
@@ -336,6 +396,25 @@ class InvitationCheckOut(BaseModel):
     masked_email: str
 
 
+class MyInvitationOut(BaseModel):
+    """An invitation addressed to the caller's verified email."""
+
+    id: int
+    organization_id: int
+    organization_name: str
+    role_name: str
+    is_super_admin: bool
+    scope_type: str
+    school_id: int | None = None
+    expires_at: datetime
+    state: str  # AVAILABLE | EXPIRED | REVOKED | ACCEPTED | ORGANIZATION_INACTIVE
+
+
+class MyInvitationListOut(BaseModel):
+    items: list[MyInvitationOut]
+    total: int
+
+
 class InvitationAcceptOut(BaseModel):
     organization_id: int
     membership_id: int
@@ -374,3 +453,398 @@ class UsernameRegisterOut(BaseModel):
     last_name: str
     account_status: str
     registration_status: Literal["REGISTERED"] = "REGISTERED"
+
+
+class MobileRegisterIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
+    mobile_number: str = Field(min_length=4, max_length=32)
+
+
+class MobileRegisterOut(BaseModel):
+    registration_status: Literal["PENDING_OTP"] = "PENDING_OTP"
+    next_step: Literal["OTP_VERIFICATION_REQUIRED"] = "OTP_VERIFICATION_REQUIRED"
+    otp_available: bool = False
+    masked_mobile: str
+    expires_at: datetime
+    intent_token: str
+
+
+class MobileRegisterOtpIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    intent_token: str = Field(min_length=1, max_length=256)
+
+
+class MobileRegisterVerifyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    intent_token: str = Field(min_length=1, max_length=256)
+    otp_code: str = Field(min_length=4, max_length=12)
+
+
+class MobileRegisterCompleteOut(BaseModel):
+    user_id: int
+    first_name: str
+    last_name: str
+    masked_mobile: str
+    mobile_verified: bool = True
+    account_status: str
+    registration_status: Literal["REGISTERED"] = "REGISTERED"
+
+
+class MobileLoginOtpIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mobile_number: str = Field(min_length=4, max_length=32)
+
+
+class MobileLoginVerifyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mobile_number: str = Field(min_length=4, max_length=32)
+    otp_code: str = Field(min_length=4, max_length=12)
+    next: str | None = None
+
+
+class OtpChallengeOut(BaseModel):
+    status: Literal["OTP_SENT"] = "OTP_SENT"
+    masked_mobile: str | None = None
+    expires_at: datetime
+    resend_available_at: datetime
+
+
+class MobileLoginOtpRequestOut(BaseModel):
+    """Privacy-neutral acknowledgement; identical for known, unknown and cooling-down numbers.
+
+    ``OTP_REQUESTED`` never asserts delivery: a code is dispatched only for an eligible
+    account, after this response, and the real outcome is recorded internally.
+    """
+
+    status: Literal["OTP_REQUESTED"] = "OTP_REQUESTED"
+    message: str = "If this number can sign in, a verification code will be sent."
+    masked_mobile: str | None = None
+    expires_at: datetime
+    resend_available_at: datetime
+
+
+class EmailLoginOtpRequestOut(BaseModel):
+    status: Literal["OTP_REQUESTED"] = "OTP_REQUESTED"
+    message: str = "If this email address can sign in, a verification code will be sent."
+    masked_email: str | None = None
+    expires_at: datetime
+    resend_available_at: datetime
+
+
+class EmailRegisterIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
+    email: str = Field(min_length=3, max_length=254)
+
+
+class EmailRegisterOut(BaseModel):
+    registration_status: Literal["PENDING_OTP"] = "PENDING_OTP"
+    next_step: Literal["OTP_VERIFICATION_REQUIRED"] = "OTP_VERIFICATION_REQUIRED"
+    otp_available: bool = False
+    masked_email: str
+    expires_at: datetime
+    intent_token: str
+
+
+class EmailRegisterOtpIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    intent_token: str = Field(min_length=1, max_length=256)
+
+
+class EmailRegisterVerifyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    intent_token: str = Field(min_length=1, max_length=256)
+    otp_code: str = Field(min_length=4, max_length=12)
+
+
+class EmailRegisterCompleteOut(BaseModel):
+    user_id: int
+    first_name: str
+    last_name: str
+    masked_email: str
+    email_verified: bool = True
+    account_status: str
+    registration_status: Literal["REGISTERED"] = "REGISTERED"
+
+
+class EmailLoginOtpIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=254)
+
+
+class EmailLoginVerifyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=254)
+    otp_code: str = Field(min_length=4, max_length=12)
+    next: str | None = None
+
+
+class EmailOtpChallengeOut(BaseModel):
+    status: Literal["OTP_SENT"] = "OTP_SENT"
+    masked_email: str | None = None
+    expires_at: datetime
+    resend_available_at: datetime
+
+
+class PasswordForgotIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    identifier: str = Field(min_length=1, max_length=254)
+
+
+class PasswordForgotOut(BaseModel):
+    status: Literal["RECOVERY_REQUESTED"] = "RECOVERY_REQUESTED"
+    message: str
+
+
+class PasswordResetIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(min_length=16, max_length=256)
+    new_password: str = Field(min_length=1, max_length=128)
+    new_password_confirmation: str = Field(min_length=1, max_length=128)
+
+
+class PasswordResetOut(BaseModel):
+    status: Literal["PASSWORD_RESET"] = "PASSWORD_RESET"
+    message: str
+
+
+class ReauthenticateIn(BaseModel):
+    """Exactly one proof: ``password``, or ``otp_channel`` with ``otp_code``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    password: str | None = Field(default=None, min_length=1, max_length=256)
+    otp_channel: Literal["EMAIL", "SMS"] | None = None
+    otp_code: str | None = Field(default=None, min_length=4, max_length=12)
+
+
+class ReauthOtpIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    channel: Literal["EMAIL", "SMS"]
+
+
+class ReauthOtpOut(BaseModel):
+    """Acknowledgement that a code is being sent to the account's own verified contact."""
+
+    status: Literal["OTP_REQUESTED"] = "OTP_REQUESTED"
+    channel: Literal["EMAIL", "SMS"]
+    masked_destination: str | None = None
+    expires_at: datetime
+    resend_available_at: datetime
+
+
+class PasswordChangeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
+    new_password_confirmation: str = Field(min_length=1, max_length=256)
+
+
+class PasswordChangeOut(BaseModel):
+    status: Literal["password_changed"] = "password_changed"
+
+
+class SessionSummaryOut(BaseModel):
+    id: int
+    status: str
+    # How the session was established. NULL only for sessions that predate migration 0016.
+    auth_method: Literal["PASSWORD", "MOBILE_OTP", "EMAIL_OTP", "EXTERNAL_IDP"] | None = None
+    reauthenticated_at: datetime | None = None
+    issued_at: datetime
+    last_activity_at: datetime
+    expires_at: datetime
+    is_current: bool
+
+
+class SessionListOut(BaseModel):
+    items: list[SessionSummaryOut]
+    total: int
+
+
+class SessionRevokeOut(BaseModel):
+    id: int
+    status: Literal["REVOKED"] = "REVOKED"
+    # True when the session was already revoked/ended before this call (idempotent repeat).
+    already_revoked: bool = False
+
+
+class ContactLinkEmailIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=254)
+
+
+class ContactLinkMobileIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mobile_number: str = Field(min_length=4, max_length=32)
+
+
+class ContactLinkEmailVerifyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=254)
+    otp_code: str = Field(min_length=4, max_length=12)
+
+
+class ContactLinkMobileVerifyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mobile_number: str = Field(min_length=4, max_length=32)
+    otp_code: str = Field(min_length=4, max_length=12)
+
+
+class ContactLinkOtpOut(BaseModel):
+    status: Literal["OTP_SENT"] = "OTP_SENT"
+    channel: Literal["EMAIL", "SMS"]
+    masked_target: str
+    expires_at: datetime
+
+
+class ContactStatusOut(BaseModel):
+    has_verified_email: bool
+    masked_email: str | None = None
+    has_verified_mobile: bool
+    masked_mobile: str | None = None
+
+
+class SupportGrantCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operator_user_id: int = Field(ge=1)
+    reason: str = Field(min_length=1, max_length=500)
+    actions: list[str] = Field(min_length=1)
+    scope_type: Literal["TENANT", "SCHOOL"] = "TENANT"
+    school_id: int | None = Field(default=None, ge=1)
+    starts_at: datetime | None = None
+    expires_at: datetime
+    renews_grant_id: int | None = Field(default=None, ge=1)
+
+
+class SupportGrantOut(BaseModel):
+    id: int
+    organization_id: int
+    scope_type: str
+    school_id: int | None = None
+    operator_id: int
+    authorized_by_membership_id: int
+    reason: str
+    actions: list[str]
+    status: str
+    starts_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None = None
+    revoked_by_membership_id: int | None = None
+    renews_grant_id: int | None = None
+    correlation_id: str
+    created_at: datetime
+    row_version: int
+
+
+class SupportGrantListOut(BaseModel):
+    items: list[SupportGrantOut]
+    total: int
+
+
+class ApprovalRequestCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_type: str = Field(min_length=1, max_length=64)
+    target_kind: str = Field(min_length=1, max_length=64)
+    target_id: int | None = Field(default=None, ge=1)
+    requested_action: str = Field(min_length=1, max_length=64)
+    reason: str = Field(min_length=1, max_length=500)
+    scope_type: Literal["TENANT", "SCHOOL"] = "TENANT"
+    school_id: int | None = Field(default=None, ge=1)
+    payload: dict[str, Any] | None = None
+    expires_at: datetime | None = None
+
+
+class ApprovalTypeOut(BaseModel):
+    request_type: str
+    description: str
+    target_kinds: list[str]
+    actions: list[str]
+    scopes: list[str]
+    create_permission: str
+    approve_permission: str
+    default_validity_seconds: int
+    max_validity_seconds: int
+
+
+class ApprovalTypeListOut(BaseModel):
+    items: list[ApprovalTypeOut]
+    total: int
+
+
+class ApprovalDecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    remarks: str | None = Field(default=None, max_length=500)
+
+
+class ApprovalDecisionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    actor_user_id: int
+    decision: str
+    remarks: str | None = None
+    created_at: datetime
+
+
+class ApprovalRequestOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    scope_type: str
+    school_id: int | None = None
+    request_type: str
+    target_kind: str
+    target_id: int | None = None
+    requested_action: str
+    payload_json: dict[str, Any] | None = None
+    reason: str
+    required_permission: str
+    requested_by_user_id: int
+    status: str
+    expires_at: datetime | None = None
+    decided_at: datetime | None = None
+    decided_by_user_id: int | None = None
+    decision_remarks: str | None = None
+    executed_at: datetime | None = None
+    executed_by_user_id: int | None = None
+    correlation_id: str
+    created_at: datetime
+    updated_at: datetime
+    row_version: int
+
+
+class ApprovalRequestDetailOut(BaseModel):
+    request: ApprovalRequestOut
+    history: list[ApprovalDecisionOut]
+
+
+class ApprovalRequestListOut(BaseModel):
+    items: list[ApprovalRequestOut]
+    total: int
+    limit: int
+    offset: int

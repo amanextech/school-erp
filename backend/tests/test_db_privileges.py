@@ -1,13 +1,26 @@
 """Least privilege. Probes are written so that nothing changes even if one succeeds
 unexpectedly (zero-row statements, or objects that are disposable)."""
 
+import os
 import re
 
 import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
+from app.db.safety import load_disposable_identity
+
 pytestmark = pytest.mark.integration
+
+
+def _configured_databases() -> tuple[str, str]:
+    if os.environ.get("SCHOOL_ERP_DISPOSABLE_IDENTITY_FILE"):
+        identity = load_disposable_identity()
+        return identity.dev_database, identity.test_database
+    return "school_erp_dev", "school_erp_test"
+
+
+DEV_DATABASE, TEST_DATABASE = _configured_databases()
 
 DENIED_CODES = {1044, 1045, 1142, 1143, 1227}
 
@@ -74,14 +87,40 @@ APP_WRITES = {
     ),
     "campus": ("*", {"campus_code", "name", "address_json", "status"} | COMMON),
     "school_campus_assignment": ("*", {"ends_on", "status"} | COMMON),
+    "approval_request": (
+        "*",
+        {
+            "status",
+            "decided_at",
+            "decided_by_user_id",
+            "decision_remarks",
+            "executed_at",
+            "executed_by_user_id",
+        }
+        | COMMON,
+    ),
+    "approval_decision": ("*", set()),
     **{
         table: (EVENT_INSERT[table], set())
         for table in ("audit_event", "security_event", "platform_security_event")
     },
 }
 AUTHORITY_WRITES = {
-    "organization": ("*", {"status"} | COMMON),
-    "user_account": ("*", {"account_status", "username", "first_name", "last_name"} | COMMON),
+    "organization": ("*", {"status", "onboarding_status"} | COMMON),
+    "user_account": (
+        "*",
+        {
+            "account_status",
+            "username",
+            "first_name",
+            "last_name",
+            "login_email",
+            "email_verified_at",
+            "mobile_number",
+            "mobile_verified_at",
+        }
+        | COMMON,
+    ),
     "organization_membership": ("*", {"membership_status", "revoked_at"} | COMMON),
     "role": ("*", {"display_name", "status"} | COMMON),
     "role_permission": ("*", {"grant_status"} | COMMON),
@@ -110,11 +149,36 @@ AUTHORITY_WRITES = {
     "external_identity": ("*", {"status", "revoked_at", "revocation_reason"} | COMMON),
     "auth_session": (
         "*",
-        {"status", "last_activity_at", "revoked_at", "revocation_reason"} | COMMON,
+        {"status", "last_activity_at", "revoked_at", "revocation_reason", "last_reauthenticated_at"}
+        | COMMON,
     ),
     "password_credential": (
         "*",
         {"password_hash", "algorithm", "password_updated_at"} | COMMON,
+    ),
+    "mobile_registration_intent": (
+        "*",
+        {"status", "completed_at", "completed_user_id", "otp_challenge_id"} | COMMON,
+    ),
+    "mobile_otp_challenge": (
+        "*",
+        {"status", "attempts_used", "consumed_at"} | COMMON,
+    ),
+    "email_registration_intent": (
+        "*",
+        {"status", "completed_at", "completed_user_id", "otp_challenge_id"} | COMMON,
+    ),
+    "email_otp_challenge": (
+        "*",
+        {"status", "attempts_used", "consumed_at"} | COMMON,
+    ),
+    "password_recovery_token": (
+        "*",
+        {"status", "consumed_at"} | COMMON,
+    ),
+    "contact_link_challenge": (
+        "*",
+        {"status", "attempts_used", "consumed_at"} | COMMON,
     ),
     "user_invitation": (
         "*",
@@ -125,7 +189,7 @@ AUTHORITY_WRITES = {
 }
 READ_ONLY = {"permission", "platform_operator", "platform_role_assignment", "platform_bootstrap"}
 EVERY_TABLE = sorted(APP_WRITES.keys() | AUTHORITY_WRITES.keys() | READ_ONLY)
-DATABASES = ["school_erp_dev", "school_erp_test"]
+DATABASES = [DEV_DATABASE, TEST_DATABASE]
 WRITERS = {
     "app_engine": ("school_erp_app", APP_WRITES),
     "authority_engine": ("school_erp_authority", AUTHORITY_WRITES),
@@ -161,12 +225,12 @@ def test_writer_grants_are_exactly_as_intended(
 
     expected_others = [
         f"GRANT USAGE ON *.* TO `{user}`@`%`",
-        _on("school_erp_dev", "SELECT", user),
-        _on("school_erp_test", "SELECT", user),
+        _on(DEV_DATABASE, "SELECT", user),
+        _on(TEST_DATABASE, "SELECT", user),
     ]
     if identity == "app_engine":
         expected_others.append(
-            f"GRANT INSERT, UPDATE, DELETE ON `school_erp_test`.`_t_scratch` TO `{user}`@`%`"
+            f"GRANT INSERT, UPDATE, DELETE ON `{TEST_DATABASE}`.`_t_scratch` TO `{user}`@`%`"
         )
     assert others == sorted(expected_others)
     assert tables == {
@@ -308,8 +372,8 @@ def test_migrator_grants_stop_at_the_school_erp_databases(migrator_engine: Engin
     assert _grants(migrator_engine) == sorted(
         [
             f"GRANT USAGE ON *.* TO `{user}`@`%`",
-            _on("school_erp_dev", ddl, user),
-            _on("school_erp_test", ddl, user),
+            _on(DEV_DATABASE, ddl, user),
+            _on(TEST_DATABASE, ddl, user),
         ]
     )
 
@@ -347,10 +411,10 @@ def test_application_cannot_write_migration_history(app_engine: Engine) -> None:
 def test_application_cannot_write_development_data(app_engine: Engine) -> None:
     _assert_denied(
         app_engine,
-        "INSERT INTO school_erp_dev.alembic_version (version_num)"
+        f"INSERT INTO {DEV_DATABASE}.alembic_version (version_num)"
         " SELECT 'x' FROM DUAL WHERE 1 = 0",
     )
-    _assert_denied(app_engine, "DELETE FROM school_erp_dev.alembic_version WHERE 1 = 0")
+    _assert_denied(app_engine, f"DELETE FROM {DEV_DATABASE}.alembic_version WHERE 1 = 0")
 
 
 @pytest.mark.parametrize("identity", ["app_engine", "authority_engine", "migrator_engine"])
@@ -360,4 +424,4 @@ def test_no_access_outside_school_erp(request: pytest.FixtureRequest, identity: 
     _assert_denied(engine, "CREATE DATABASE IF NOT EXISTS school_erp_privilege_probe")
     with engine.connect() as connection:
         visible = set(connection.scalars(text("SHOW DATABASES")))
-    assert visible == {"information_schema", "school_erp_dev", "school_erp_test"}
+    assert visible == {"information_schema", DEV_DATABASE, TEST_DATABASE}
