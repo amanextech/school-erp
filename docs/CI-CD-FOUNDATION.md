@@ -1,7 +1,23 @@
 # School ERP — CI/CD Foundation
 
+> **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
+
 This document describes the GitHub Actions CI foundation for `amanextech/school-erp`.
 No automated merging or deployment is configured.
+
+## Implementation status — 10 December 2026 (report-based update)
+
+| Area | Reported evidence and disposition |
+|---|---|
+| Authentication Framework AUTH-001–021 | Backend and frontend foundation development complete; username/password, email OTP and mobile OTP; no standalone TOTP/MFA; fresh reauthentication. |
+| Trust Foundation TRUST-001–014 | Foundation implemented, including standalone-school onboarding, school scopes, support grants, approvals infrastructure, verified-email administrator invitation; **no production approval policies registered yet**. |
+| Database schema | Repository Alembic head `0020`; **persistent** `school_erp_dev` last reported at `0005`, `school_erp_test` at `0019`. Neither is to be automatically upgraded, reset or downgraded. |
+| Latest backend qualification | Antigravity FOUNDATION-RCA-002 reported **1,203 passed, 0 failed, 0 skipped** in disposable verification `school-erp-verify-7a1fdff0`, plus migration check and backup/restore/restart/damaged-backup drills. Claude's GIT-AUDIT-001 questioned evidence coverage; **GIT-RECON-001 reconciled it** (the run started after the last source edit and covered the current source). |
+| Latest frontend qualification | Claude reported **283/283 Vitest**, successful TypeScript, ESLint and Next.js build during FOUNDATION-UI-REGRESSION-001. No hosted CI confirmation of these latest changes. |
+| Database safeguards | RCA-002 introduced environment classification, per-run disposable identity, unique disposable DB names and guarded migrations; safety negative tests reportedly passed. Persistent migration remains an explicit owner-controlled operation. |
+| Risk / incident | RISK-001 and RISK-002-B historical intermittent failures remain **OPEN** with test diagnostics; RISK-002-A error 123 is **explained** concurrency contention; RISK-003 invitation path resolved; INC-001 unauthorized migration is recorded with preventive controls, not undone. |
+| Git / release | Claude GIT-AUDIT-001 reported **157 outstanding files** (82 modified, 75 untracked), no staged changes, on `main` at `b504a3d`. GIT-RECON-001 and GIT-FINAL-FIX-001 completed (160 paths after documentation consolidation); the Product Owner authorized a direct-to-`main` foundation checkpoint (GIT-CHECKPOINT-001). No deployment authorization. |
+| Next activity | Foundation Git checkpoint on `main` (GIT-CHECKPOINT-001); development-machine migration starts only after verified backups and inventory. Admissions, Students and Fees remain planned, not delivered. |
 
 ## 1. Fast CI vs. Full CI
 
@@ -98,9 +114,9 @@ Database verification, from `D:\School-ERP` (needs Docker):
 
 ## 10. Known Limitations
 
-- **No backend application entrypoint yet:** Permanent FastAPI app smoke tests cannot run until one exists.
-- **No frontend unit or E2E test suite yet:** Only type-checking, linting, and production build are executed.
-- **MariaDB verification not yet run on a hosted runner:** the step was added on 2026-12-07 (Foundation 2B), extended by Foundation 2C, and verified only on a Windows developer machine with Windows PowerShell 5.1; `pwsh` on Linux has not been exercised. Hosted execution on Linux is pending Git authorization.
+- **Historical limitation, superseded as of 10 December 2026:** a FastAPI application entrypoint now exists; current CI must be inspected to establish whether live API smoke tests are included.
+- **Updated 10 December 2026:** frontend Vitest exists (283 tests reportedly passed locally). The workflows inspected in GIT-AUDIT-001 did not run Vitest; CI coverage enhancement remains pending authorization. E2E browser checks are separate from Vitest.
+- **Historical hosted-runner limitation (recheck on GitHub before claiming closure):** the step was added on 2026-12-07 (Foundation 2B), extended by Foundation 2C, and verified only on a Windows developer machine with Windows PowerShell 5.1; `pwsh` on Linux has not been exercised. Hosted execution on Linux is pending Git authorization.
 - **Hosted CI execution evidence:** The Checkpoint 002 record reports six successful checks and PR #1 merged to `main` at `0d21041` on 2026-12-07. This documentation-only update has not independently retrieved GitHub-hosted run logs or rerun CI. Future changes require fresh, run-specific verification.
 
 ## 11. GitHub CI Status and Future Validation
@@ -119,8 +135,12 @@ Database verification, from `D:\School-ERP` (needs Docker):
 
 ## Checkpoint 004-F — Future migration CI acceptance (documentation only)
 
-**Current-state gap reported by independent reviewers:** Fast CI path detection may not include `database/`, and current workflows do not provision MariaDB for migration/integration tests. This note is a **requirement for a future separately authorized CI change**, not evidence that the workflows were modified.
+**Historical checkpoint note, superseded by later workflow changes:** Earlier reviewers reported that Fast CI path detection may not include `database/`, and that workflows lacked MariaDB migration/integration verification. The newer workflow description in Section 4 includes MariaDB verification; inspect tracked YAML and hosted evidence before claiming that it runs correctly in CI. This note is a **requirement for a future separately authorized CI change**, not evidence that the workflows were modified.
 
 Before accepting M1A migrations, ensure `backend/` and relevant `database/` changes trigger validation, exercise MariaDB 11.8 compatibility, tenant/school composite key constraints, access-denial tests, migration rehearsal and restore/forward-repair procedures. Preserve existing Fast/Full CI obligations; no workflow changes or Git writes are included in this documentation alignment.
 
 **Update, 2026-12-07 (Foundation 2B):** the workflow change described above has been made locally under separate authorization (§4 item 5). It is not committed and has not run on GitHub.
+
+## CI reconciliation — 10 December 2026
+
+The current workflow definitions have not been independently executed in this documentation pass. Claude GIT-AUDIT-001 reported missing frontend Vitest in Fast/Full CI and a potential compatibility concern for the new per-run disposable-identity harness on Linux. **GIT-RECON-001 (completed):** the tracked workflows do not run Vitest, and the per-run disposable-identity harness has not yet been exercised by `pwsh` on a hosted Linux runner; both remain open and any workflow change needs separate authorization. Antigravity's `school-erp-verify-7a1fdff0` report (1,203 passed) was confirmed as a local Windows run against the current source. Do not claim a hosted run passed without its run ID and logs.

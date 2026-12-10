@@ -1,5 +1,7 @@
 # School ERP — Mandatory Agent Operating Instructions
 
+> **Governance update — 10 December 2026.** The Product Owner has designated `main` as the integration branch for the current Authentication, Trust and implemented School Foundation checkpoint. This is a limited exception to the normal feature-branch workflow, **not** blanket authorization for agents to execute Git operations. GIT-RECON-001 and GIT-FINAL-FIX-001 have completed; commit/push, hosted CI qualification and production release remain separately gated. This document reflects the supplied agent reports; no live repository, database or Git state was changed when preparing this revision.
+
 **Authority:** Approved product requirements and governance for the `D:\School-ERP` repository. Applies to **Antigravity**, **Claude**, and any other coding agent. Read at the start of **every assignment**, including documentation-only work. This is a living document; changes require Product Owner approval.
 
 ## Required reading, in order
@@ -22,22 +24,26 @@ If a required file is missing or unreadable, stop and report. If instructions co
 - **MVP:** Admissions, Student Management and Student Fee Management only, plus essential shared administration, authorization and automation foundations. Do not broaden into full accounting or other school modules without approval.
 - **Pilot:** three differently structured schools and approximately 3,000 **entirely synthetic** student records with realistic related admissions, guardians, academic and fee data, isolated from real customer data.
 
-## Authorized agent roles (current operating arrangement)
+## Authorized agent roles (current operating arrangement, updated 9 December 2026)
 
-- **Claude Desktop (Code) — Backend:** Responsible for Python/FastAPI backend development, MariaDB integration, database migrations, backend services, API development, backend tests and PDF/document generation when assigned.
-- **Antigravity — Frontend:** Responsible for Next.js, React, TypeScript, responsive web interfaces, frontend integrations and frontend tests. Future mobile frontend development may be assigned after separate authorization.
-- **Shared governance:** Both agents must read the root `AGENTS.md` and all relevant project architecture and governance documents before beginning every assigned task.
+Roles are assigned **per task** by the Product Owner. The list below records who holds which assignment now; it is **not a permanent allocation** and does not restrict which agent the Product Owner may assign to any area in future.
+
+- **Claude (Claude Code / Claude Desktop):** assigned Python/FastAPI backend development, MariaDB integration, database migrations, backend services, API development, backend tests and PDF/document generation, and — by explicit task assignment (FRONTEND-FOUNDATION-001, FOUNDATION-CLOSURE-001) — the Next.js frontend foundation work and its verification.
+- **Antigravity:** previously assigned the Next.js/React/TypeScript frontend and its tests (including the Cloudflare PQC proof of concept); may be assigned frontend or other work again. Future mobile frontend development may be assigned after separate authorization.
+- **Shared governance:** Every agent assigned to this repository, whichever stack, must read the root `AGENTS.md` and all relevant project architecture and governance documents before beginning every assigned task.
 - **Contract coordination:** Backend API contracts and frontend integration expectations must be agreed before dependent development work.
 - **Scope discipline:** Agents must work only within the specifically authorized task scope. Cross-stack changes require explicit authorization.
 - **Git restrictions:** Neither agent may stage, commit, push, merge, switch branches or otherwise modify Git repository state without explicit Product Owner authorization.
 - **Architecture approval boundary:** Checkpoint 003 architecture approval does not authorize application development, database migrations, infrastructure deployment or production changes.
 
-## Repository / Git governance
-- Single repository and working directory: `D:\School-ERP`; no worktrees.
-- `main` contains only approved, tested, integrated changes. Work on the authorized `feature/*` branch.
-- **No `git add`, commit, push, merge, rebase, branch changes, PR creation or other repository-state changes without explicit Product Owner authorization.** Read-only Git inspection is permitted. Never deploy or access production without authorization.
-- Follow the verified Fast CI and Full CI process and do not bypass required checks. Do not weaken CI to force green builds.
-- Local work may be performed as specifically assigned. Document every changed file, test result and known limitation.
+## Repository / Git governance — Product Owner decision, 10 December 2026
+- **Repository:** One repository at `D:\School-ERP`, with no worktrees.
+- **Foundation checkpoint on `main` (approved target branch):** The existing Authentication Framework, Trust Foundation, implemented School Foundation (organization/school/campus and shared platform capabilities), shared frontend design system, related backend/frontend tests, database migrations through `0020`, environment-safety infrastructure and approved/consolidated project documentation are to be integrated directly into `main`. The root-level `School_ERP_MVP_Activity_Tracker_Scope_Aligned.xlsx` is deliberately retained and approved for Git tracking. It must not be excluded or moved merely because it is an Excel workbook.
+- **Temporary branch-rule exception:** For this foundation integration only, the normal `feature/*` branch requirement is waived. The current work may remain on `main`; agents must not create or switch branches as an assumed prerequisite. This permits a Product Owner-authorized direct-to-`main` checkpoint, **not** unrestricted Git changes.
+- **Future business-module branches:** Once the verified foundation baseline is established on `main`, Admissions shall be developed on `feature/admissions`, Student Management on `feature/students`, and Student Fee Management on `feature/fees`, each originating from the accepted foundation baseline. Their eventual integration into `main` requires appropriate checks and explicit Product Owner approval. Branches are planned, not claimed to exist.
+- **Explicit authorization for each Git action:** No agent may run `git add`, commit, push, merge, rebase, reset, clean, branch creation/switch/deletion, PR creation or any other repository-state modification without the Product Owner's explicit authorization for that operation. Approval of a target branch or of workbook tracking **does not** itself authorize staging, committing or pushing. Read-only Git inspection is permitted.
+- **Integration quality:** `main` is intended to contain approved, tested, integrated changes. Observe the applicable Fast CI/Full CI checks; do not weaken or bypass them to obtain a passing status. No automatic deployment or production access is authorized.
+- **Scope and accountability:** Record every changed file, test result and known limitation. The foundation checkpoint does not represent implementation or acceptance of Admissions, Student Management or Student Fees, nor production readiness.
 
 ## Documentation discipline
 - Before each assignment: confirm which governing files were read and summarize relevant constraints in the final report.
@@ -62,3 +68,14 @@ If a required file is missing or unreadable, stop and report. If instructions co
 The binding product decision register now includes `004-F-01`–`004-F-08` (102 approved records total). For Release 1, role grants operate at organization/school level only; class/department-specific grants are deferred. This does **not** waive action permissions or student/guardian privacy. Staff-managed admissions only; no public parent portal. AMANEX customer-data support is exceptional and must be explicitly authorized, reasoned, scoped, expiring, revocable, audited and customer-visible.
 
 Never infer customer-data rights from global platform identity, a nullable school key, shared campus or a shared tenant-level student identity. Financial posting, refund rules and physical schema choices remain explicitly gated. Never treat this documentation pass as authority to edit application code, migrations, database, CI YAML or Git. Subsequent agents must read all aligned governing documents and distinguish approved product decisions from proposed engineering solutions.
+
+## Operational evidence checkpoint — 10 December 2026
+
+- Foundation AUTH/TRUST implementation has been locally qualified according to agent reports; do not interpret original Checkpoint 004 planning disclaimers as evidence that these foundations are still unimplemented. Admissions, student lifecycle and student fees remain future development.
+- FOUNDATION-RCA-002 implemented disposable test identity, migration-target guards and test-only diagnostics; follow the current guarded verification process. No automated tests against persistent `school_erp_dev` or `school_erp_test`.
+- Keep RISK-001 and RISK-002-B open until causation is established. Error 123 is an explained concurrency conflict, not a demonstrated storage failure.
+- GIT-RECON-001 reconciled FOUNDATION-RCA-002 against Antigravity’s successful post-edit disposable verification: **1,203 backend tests passed**, with migration, grants and recovery checks reported successful. GIT-FINAL-FIX-001 subsequently removed a stray test decorator (26 tests collected), updated the consolidated risk/incident register and corrected the backend README; it did **not** stage, commit or push.
+- The latest supplied GIT-FINAL-FIX-001 report found **160 outstanding paths** on `main` (82 modified, 75 untracked, 3 deleted; zero staged), including deliberate documentation consolidation and the root Excel tracker. These counts are a dated inventory, not a guarantee of present status.
+- **The Product Owner has explicitly approved the foundation checkpoint's target branch as `main`**. The previous `feature/*` branch restriction is waived only for this checkpoint; execution of any Git operation still requires separate approval. The three future business modules use their own planned feature branches.
+- The overall RISK-002 remains OPEN / MONITORING for unexplained intermittent authorization-fixture failures (`campus.manage` and `support_grant.view`). RISK-001 remains OPEN / MONITORING; neither historical failure should be treated as fixed merely because a later suite passed.
+- The destination-machine migration is deferred until Git review and separately verified backups of persistent databases, secrets and other non-Git assets.

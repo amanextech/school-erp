@@ -1,5 +1,7 @@
 # School ERP — Automation and Business Policy Charter
 
+> **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
+
 **Status:** Checkpoint 003-D principles approved; MariaDB-backed durable event/job mechanism approved by 004-D-03; implementation libraries, locking and retries remain subject to technical design. **As of:** 2026-12-07.
 
 

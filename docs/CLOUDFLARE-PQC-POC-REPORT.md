@@ -1,5 +1,7 @@
 # Cloudflare Hybrid Post-Quantum Proof of Concept — Technical Evidence Report
 
+> **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
+
 | Record | Value |
 |---|---|
 | Project | School Management ERP |
@@ -491,3 +493,7 @@ At the conclusion of testing, all three POC services remained running, four QUIC
 Acceptance is based on Antigravity's supplied reports and architectural review, not independent replication. Outstanding evidence gaps include raw log/script inspection, detailed resource utilization and connection-reuse methodology, browser-specific cryptographic selection, exact tunnel-selected groups, and independent resource-isolation inventory. No production workloads, real database, host-level failover, privacy compliance or comprehensive security audit were tested. No secret values or tunnel identifiers have been included. The report was generated as a standalone Markdown artifact; no changes to the main repository or running POC are required or authorized by its creation.
 
 **End of report.**
+
+## Documentation-status note — 10 December 2026
+
+This technical evidence report is **preserved as a standalone permanent POC record** and is not merged into production architecture decisions. Its four-gate measured results and limitations remain unchanged. Subsequent main School ERP Foundation/RCA work does not imply production adoption of Cloudflare, end-to-end PQC, or MariaDB coverage by this POC. The separately located `D:\School-ERP-PQC-POC` workspace, Docker stack and tunnel credentials must be inventoried separately during a development-machine migration.

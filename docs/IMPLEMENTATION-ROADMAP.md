@@ -1,7 +1,23 @@
 # School ERP — Living Roadmap and Checkpoint Status
 
-**As of:** 2026-12-07. Statuses are evidence-based; mark complete only after verified execution and Product Owner acceptance. Version updates are part of approved change requests.
+> **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
 
+**Original planning baseline:** 2026-12-07. **Status refreshed:** 2026-12-10. Statuses are evidence-based; mark complete only after verified execution and Product Owner acceptance. Version updates are part of approved change requests.
+
+
+## Implementation status — 10 December 2026 (report-based update)
+
+| Area | Reported evidence and disposition |
+|---|---|
+| Authentication Framework AUTH-001–021 | Backend and frontend foundation development complete; username/password, email OTP and mobile OTP; no standalone TOTP/MFA; fresh reauthentication. |
+| Trust Foundation TRUST-001–014 | Foundation implemented, including standalone-school onboarding, school scopes, support grants, approvals infrastructure, verified-email administrator invitation; **no production approval policies registered yet**. |
+| Database schema | Repository Alembic head `0020`; **persistent** `school_erp_dev` last reported at `0005`, `school_erp_test` at `0019`. Neither is to be automatically upgraded, reset or downgraded. |
+| Latest backend qualification | Antigravity FOUNDATION-RCA-002 reported **1,203 passed, 0 failed, 0 skipped** in disposable verification `school-erp-verify-7a1fdff0`, plus migration check and backup/restore/restart/damaged-backup drills. Claude's GIT-AUDIT-001 questioned evidence coverage; **GIT-RECON-001 reconciled it** (the run started after the last source edit and covered the current source). |
+| Latest frontend qualification | Claude reported **283/283 Vitest**, successful TypeScript, ESLint and Next.js build during FOUNDATION-UI-REGRESSION-001. No hosted CI confirmation of these latest changes. |
+| Database safeguards | RCA-002 introduced environment classification, per-run disposable identity, unique disposable DB names and guarded migrations; safety negative tests reportedly passed. Persistent migration remains an explicit owner-controlled operation. |
+| Risk / incident | RISK-001 and RISK-002-B historical intermittent failures remain **OPEN** with test diagnostics; RISK-002-A error 123 is **explained** concurrency contention; RISK-003 invitation path resolved; INC-001 unauthorized migration is recorded with preventive controls, not undone. |
+| Git / release | Claude GIT-AUDIT-001 reported **157 outstanding files** (82 modified, 75 untracked), no staged changes, on `main` at `b504a3d`. GIT-RECON-001 and GIT-FINAL-FIX-001 completed (160 paths after documentation consolidation); the Product Owner authorized a direct-to-`main` foundation checkpoint (GIT-CHECKPOINT-001). No deployment authorization. |
+| Next activity | Foundation Git checkpoint on `main` (GIT-CHECKPOINT-001); development-machine migration starts only after verified backups and inventory. Admissions, Students and Fees remain planned, not delivered. |
 
 ## Roadmap Status — Following Checkpoint 003 Approval
 
@@ -57,7 +73,7 @@ Technical design must not silently introduce new business policies.
 | Workstream | Approved decision IDs | Summary | Status |
 |---|---|---|---|
 | 004-A — Tenancy and core records | 004-A-01 through 004-A-05 | Shared MariaDB, many-to-many school/campus assignments, tenant-persistent student identity, historical enrollments and transactional numbering | Approved; detailed data model planned |
-| 004-B — Access and audit | 004-B-01 through 004-B-04 | Backend permission enforcement, scoped configurable roles, central secure-cookie sessions with privileged MFA and append-only audit | Approved; security specification planned |
+| 004-B — Access and audit | 004-B-01 through 004-B-04 | Backend permission enforcement, scoped configurable roles, central secure-cookie sessions (the privileged-MFA element was superseded by AUTH-SEC-004, 9 December 2026) and append-only audit | Approved; security specification planned |
 | 004-C — Student fees | 004-C-01 through 004-C-04 | Authoritative fee ledger, separate payment allocation, immutable financial correction history and versioned obligations | Approved; transaction specification planned |
 | 004-D — Policies and automation | 004-D-01 through 004-D-04 | Typed policy templates, shared approvals, durable MariaDB-backed Python jobs, regulation-first precedence | Approved; worker/rule contract planned |
 | 004-E — Delivery and interfaces | 004-E-01 through 004-E-04 | Versioned REST/OpenAPI, off-database private files, ordered migrations and incremental pilot qualification | Approved; interface/deployment specification planned |
@@ -65,19 +81,19 @@ Technical design must not silently introduce new business policies.
 **Next design artifacts (not implementation authorization):**
 
 1. MariaDB conceptual/logical ER model, including organization, school, campus assignments, student, admission, GR and enrollment; model tenant and school scopes explicitly.
-2. Security design covering permission catalog, delegated roles, query authorization, central sessions, secure cookies, CSRF considerations, privileged MFA and append-only audits.
+2. Security design covering permission catalog, delegated roles, query authorization, central sessions, secure cookies, CSRF considerations and append-only audits (privileged MFA withdrawn by AUTH-SEC-004, 9 December 2026).
 3. Student fee ledger, verified payments, allocations, policies, reversals/refunds and concurrency/numbering invariants.
 4. Typed policy schema, rule precedence/effective dates, central approval contracts, durable job/event lifecycle and idempotent worker handling.
 5. Versioned FastAPI REST/OpenAPI contracts, Next.js integration conventions and protected document access model.
 6. Migration/recovery strategy and synthetic three-school acceptance tests before separately authorizing code changes.
 
-**Still open:** Physical schema and migration library/ORM, detailed API schemas, GR/readmission legal interpretation, fee penalty legality, session/MFA implementation, job claim and retry mechanics, production hosting, private file storage provider and payment/messaging providers. These items are not silently approved.
+**Still open:** Physical schema and migration library/ORM, detailed API schemas, GR/readmission legal interpretation, fee penalty legality, session implementation (MFA withdrawn by AUTH-SEC-004), job claim and retry mechanics, production hosting, private file storage provider and payment/messaging providers. These items are not silently approved.
 
 ## Planned Implementation Sequence
 
 All feature milestones are planned and require separate authorization.
 
-### Milestone 1 — Shared Platform Foundations
+### Milestone 1 — Shared Platform Foundations (foundation delivered; broader academic/student configuration still planned)
 
 - Organization and school entities
 - Authentication and session management
@@ -215,11 +231,13 @@ Architecture approval and test completion do not independently authorize product
 
 **Agent Responsibilities — Approved Working Arrangement**
 
-- **Claude Desktop (Code):** Responsible for Python/FastAPI backend development, MariaDB integration, database migrations, backend services, API implementation, backend tests and PDF/document-generation functionality when assigned.
-- **Antigravity:** Responsible for the Next.js/React/TypeScript frontend, responsive web interfaces, frontend integrations and frontend tests. Future Android/iOS frontend work may be assigned after mobile development is separately authorized.
-- **Shared responsibility:** Both agents must read and follow `AGENTS.md` and all relevant architecture/governance documents before every assigned task.
+*Assignments are made per task by the Product Owner and are not permanent; the entries below record the arrangement at 9 December 2026 and do not restrict future agent choices (see root `AGENTS.md`).*
+
+- **Claude (Claude Code / Claude Desktop):** Python/FastAPI backend development, MariaDB integration, database migrations, backend services, API implementation, backend tests and PDF/document-generation functionality when assigned; and, by explicit task assignment (FRONTEND-FOUNDATION-001, FOUNDATION-CLOSURE-001), the Next.js frontend foundation and its verification.
+- **Antigravity:** previously assigned the Next.js/React/TypeScript frontend, responsive web interfaces, frontend integrations and frontend tests; may be assigned again. Future Android/iOS frontend work may be assigned after mobile development is separately authorized.
+- **Shared responsibility:** Every assigned agent must read and follow `AGENTS.md` and all relevant architecture/governance documents before every assigned task.
 - **Interface coordination:** Backend API contracts and frontend integration expectations must be documented and agreed before dependent implementation work.
-- **Git restrictions:** Neither agent may stage, commit, push, merge, switch branches or otherwise modify Git repository state without explicit Product Owner authorization.
+- **Git restrictions:** No agent may stage, commit, push, merge, switch branches or otherwise modify Git repository state without explicit Product Owner authorization.
 - **Implementation control:** No application feature implementation is authorized merely by Checkpoint 003 architecture approval.
 
 - Review → controlled implementation on approved `feature/*` branch → local checks → Product Owner authorizes Git commit/push → GitHub Fast CI → Full CI via PR → explicit Product Owner merge authorization → synchronize local `main`.
@@ -241,6 +259,6 @@ The approved Release 1 modules remain **Admissions, Student Management and Stude
 
 **Delivery dependencies to honor before claiming end-to-end acceptance:** (1) tenant/school + role/audit foundation; (2) auth/session security; (3) academic configuration and required shared approval/document/automation primitives; (4) applicant identity, school/student matching, admission/GR register rules, initial enrollment, and pre-admission payment ownership; (5) complete staff-operated admission journey including an optional offline exam, approval, verified payment where configured, confirmation and immutable documents; (6) remaining student and fee journeys; (7) three-school synthetic pilot and release qualification. The capabilities may be delivered in thin vertical slices; these are dependencies, **not automatic replacement of existing numbered milestones**.
 
-**Gate ownership:** M1A requires explicit role scope, platform versus tenant audit, default-deny tenant data access, toolchain/migration conventions and test design. M1B requires invitation/account linking, MFA, session/context switching, CSRF and tenant-safe frontend caching. Admission payment linkage, GR, fee ledger, refunds, and jobs must be closed before their relevant journeys. No DDL, code, CI YAML modifications, Git writes or deployment are authorized by these clarifications.
+**Gate ownership:** M1A requires explicit role scope, platform versus tenant audit, default-deny tenant data access, toolchain/migration conventions and test design. M1B requires invitation/account linking, session/context switching (MFA withdrawn by AUTH-SEC-004), CSRF and tenant-safe frontend caching. Admission payment linkage, GR, fee ledger, refunds, and jobs must be closed before their relevant journeys. No DDL, code, CI YAML modifications, Git writes or deployment are authorized by these clarifications.
 
 **Approved decisions added:** 004-F-01–004-F-08; total documented approved decisions becomes 102.

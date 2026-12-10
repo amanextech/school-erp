@@ -1,6 +1,22 @@
 # School ERP — Architecture Decision Register
 
+> **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
+
 **Status:** Approved baseline as of 2026-12-07: ADR-001 through ADR-014 (14), Checkpoint 003-A through 003-F (59), Checkpoint 004-A through 004-E (21), and Checkpoint 004-F (8) — **102 approved decision records total**. See the [roadmap](IMPLEMENTATION-ROADMAP.md) for verified foundation status.
+
+## Implementation status — 10 December 2026 (report-based update)
+
+| Area | Reported evidence and disposition |
+|---|---|
+| Authentication Framework AUTH-001–021 | Backend and frontend foundation development complete; username/password, email OTP and mobile OTP; no standalone TOTP/MFA; fresh reauthentication. |
+| Trust Foundation TRUST-001–014 | Foundation implemented, including standalone-school onboarding, school scopes, support grants, approvals infrastructure, verified-email administrator invitation; **no production approval policies registered yet**. |
+| Database schema | Repository Alembic head `0020`; **persistent** `school_erp_dev` last reported at `0005`, `school_erp_test` at `0019`. Neither is to be automatically upgraded, reset or downgraded. |
+| Latest backend qualification | Antigravity FOUNDATION-RCA-002 reported **1,203 passed, 0 failed, 0 skipped** in disposable verification `school-erp-verify-7a1fdff0`, plus migration check and backup/restore/restart/damaged-backup drills. Claude's GIT-AUDIT-001 questioned evidence coverage; **GIT-RECON-001 reconciled it** (the run started after the last source edit and covered the current source). |
+| Latest frontend qualification | Claude reported **283/283 Vitest**, successful TypeScript, ESLint and Next.js build during FOUNDATION-UI-REGRESSION-001. No hosted CI confirmation of these latest changes. |
+| Database safeguards | RCA-002 introduced environment classification, per-run disposable identity, unique disposable DB names and guarded migrations; safety negative tests reportedly passed. Persistent migration remains an explicit owner-controlled operation. |
+| Risk / incident | RISK-001 and RISK-002-B historical intermittent failures remain **OPEN** with test diagnostics; RISK-002-A error 123 is **explained** concurrency contention; RISK-003 invitation path resolved; INC-001 unauthorized migration is recorded with preventive controls, not undone. |
+| Git / release | Claude GIT-AUDIT-001 reported **157 outstanding files** (82 modified, 75 untracked), no staged changes, on `main` at `b504a3d`. GIT-RECON-001 and GIT-FINAL-FIX-001 completed (160 paths after documentation consolidation); the Product Owner authorized a direct-to-`main` foundation checkpoint (GIT-CHECKPOINT-001). No deployment authorization. |
+| Next activity | Foundation Git checkpoint on `main` (GIT-CHECKPOINT-001); development-machine migration starts only after verified backups and inventory. Admissions, Students and Fees remain planned, not delivered. |
 
 ## Existing architecture decisions
 
@@ -149,7 +165,7 @@ Physical schema, ORM and final entity relationships remain subject to Checkpoint
 
 ### E03 — Login and Account Security
 
-Secure authentication, password recovery, session management, privileged-user MFA and suitable verification of sensitive changes are required.
+Secure authentication, password recovery, session management and suitable verification of sensitive changes are required. *(The earlier "privileged-user MFA" wording is **superseded** by AUTH-SEC-004, 9 December 2026: no authenticator-app/TOTP or MFA requirement exists; sensitive changes use fresh reauthentication by password or a one-time code to the account's own verified email/mobile.)*
 
 ### E04 — Student Data Protection
 
@@ -225,7 +241,7 @@ Production deployment requires explicit owner authorization after acceptance, se
 |---|---|---|---|
 | **004-B-01** | APPROVED | Every relevant backend data operation enforces tenant scope, assigned-school scope and action-specific permissions. | Applies to reads, writes, background workers, files, reports, bulk actions and exports; frontend filtering alone is never security. Reject unauthorized scopes and test tenant/school isolation. |
 | **004-B-02** | APPROVED | Roles contain configurable permissions; user-role assignments are explicitly scoped to tenant and relevant school(s). | Preserve distinction between job designation and ERP role; trustee Super Admin is tenant-wide, principal Admin normally school-scoped; prevent self-elevation and unauthorized privilege grants. Exact permission catalog and delegation rules remain for design. |
-| **004-B-03** | APPROVED | Central authentication and session management with secure cookies, server-side access checks and MFA for privileged users. | Define secure session expiry, invalidation and recovery. Identity provider, MFA method, session persistence and browser/API topology remain open; do not imply that cookie security alone replaces CSRF defenses or authorization. |
+| **004-B-03** | APPROVED | Central authentication and session management with secure cookies, server-side access checks and ~~MFA for privileged users~~ *(MFA element superseded and removed by AUTH-SEC-004, 9 December 2026; see the AUTH-SEC-004 entry below)*. | Define secure session expiry, invalidation and recovery. Identity provider, session persistence and browser/API topology remain open (the MFA-method question is closed by removal); do not imply that cookie security alone replaces CSRF defenses or authorization. |
 | **004-B-04** | APPROVED | Sensitive audit events are **append-only** and capture actor, action, organization/school scope, timestamp, applicable policy version and relevant before/after context. | Protect audit records from ordinary edits/deletion; minimize sensitive payloads; support service actors, failures and correlation. Retention and tamper-evidence details remain for design/legal verification. |
 
 ### 004-C — Fee Ledger and Financial Integrity
@@ -261,7 +277,7 @@ The following remain **OPEN**, despite approval of the above direction. Document
 
 - **Data model:** entity/table names, FK/index designs, tenant-scoped uniqueness, transaction boundaries, campus assignment constraints, academic enrollment overlaps, identity-matching rules and numbering concurrency/sequence gaps.
 - **Fees:** ledger entry/obligation semantics, allocation transaction isolation, correction lineage, reconciliation strategy, historical recalculation cases and calculation rounding/edge cases.
-- **Security:** authentication provider/library, session persistence, secure cookie and CSRF model, MFA implementation, policy/role delegation matrix, audit retention and tamper resistance.
+- **Security:** authentication provider/library, session persistence, secure cookie and CSRF model, ~~MFA implementation~~ (withdrawn: AUTH-SEC-004), policy/role delegation matrix, audit retention and tamper resistance.
 - **Automation:** job schema, claim/lock semantics, retry/backoff limits, scheduler/tooling, error ownership, policy precedence conflict cases and cross-module event contracts.
 - **Integration:** endpoint request/response schemas and OpenAPI version policy, API deployment topology, private document storage provider, payment/messaging providers and external activation.
 - **Compliance:** applicable school GR/readmission rules, permitted fee penalties, children's data protection and retention requirements; confirm with appropriate authoritative sources before production.
@@ -334,7 +350,7 @@ Do not treat open technical details as permission to reopen already approved pro
 | **M1A — Roles & Scope (`004-F-01`)** | Single `role_assignment` table with `scope_type` (`TENANT` \| `SCHOOL`) and `CHECK ((scope_type = 'TENANT' AND school_id IS NULL) OR (scope_type = 'SCHOOL' AND school_id IS NOT NULL))`. Drop `school_access_assignment` and `role.is_super_admin` shortcut; use `role_permission` + protected system role. Block school-admin edits to tenant roles, delegation above assigner ceiling, self-elevation, and removing the last active Tenant Super Admin. | ACCEPTED (engineering baseline) | Test `CHECK` constraint, ceiling enforcement, self-elevation denial, and last-admin protection. |
 | **M1A — Platform Owner, Support & Bootstrap (`004-F-02`)** | Separate `platform_operator` / `platform_role_assignment` from tenant `organization_membership`. Platform identity has zero default tenant data access. Exceptional support uses `support_access_grant` (customer-authorized, scoped, reasoned, time-limited, revocable, customer-visible, audited). Bootstrap via CLI/single-use hashed token (no hardcoded/default passwords) to create initial Platform Owner, who provisions orgs and invites first Trust Super Admin. | ACCEPTED (engineering baseline) | Verify zero default tenant access, grant expiry/revocation fail-closed, and credential-free bootstrap. |
 | **M1A — Audit Ownership (`004-B-04`)** | **Option A: Separate `platform_audit_event` / `platform_security_event`** from tenant-scoped `audit_event` / `security_event` (`organization_id NOT NULL`). Capture `actor_type`, `actor_id`, `action_code`, `subject_kind`, `subject_id`, `occurred_at` (UTC), `correlation_id`, redacted `before_after_json`, and `policy_version_id`. Consequential mutations roll back if audit write fails; `app` DB role has `INSERT`/`SELECT` only. | ACCEPTED (engineering baseline) | Verify `app` DB role cannot `UPDATE`/`DELETE` audit rows and platform events never leak into tenant queries. |
-| **M1A — Minimum Shared API Conventions (`004-E-01`)** | `/api/v1/...` versioned REST; FastAPI OpenAPI 3.1 as contract source of truth; explicit server-validated org/school context; standard envelope `{ code, message, details, correlation_id }` (`400`/`422`, `401`, `403`, `404`, `409`); bounded `limit`/`offset` pagination `{ items, total, limit, offset }`; `Idempotency-Key` on retryable mutations; ISO-8601 UTC timestamps (`Z`); stringified `DECIMAL` for future money. | ACCEPTED (engineering baseline) | Lock OpenAPI conventions before M1A/M1B endpoint implementation; M1B cookies/CSRF/MFA remain gated on `G09`. |
+| **M1A — Minimum Shared API Conventions (`004-E-01`)** | `/api/v1/...` versioned REST; FastAPI OpenAPI 3.1 as contract source of truth; explicit server-validated org/school context; standard envelope `{ code, message, details, correlation_id }` (`400`/`422`, `401`, `403`, `404`, `409`); bounded `limit`/`offset` pagination `{ items, total, limit, offset }`; `Idempotency-Key` on retryable mutations; ISO-8601 UTC timestamps (`Z`); stringified `DECIMAL` for future money. | ACCEPTED (engineering baseline) | Lock OpenAPI conventions before M1A/M1B endpoint implementation; M1B cookies/CSRF remain gated on `G09` (the MFA element was withdrawn by AUTH-SEC-004, 9 December 2026). |
 
 ---
 
@@ -399,3 +415,22 @@ Local only: not committed, not run on hosted CI, not reachable over HTTP.
 - **M1B, before recovery can be completed:** authenticated operators; identity verification by someone other than the requester; the execution step itself; notice delivery to a contact that does not depend on the suspended administrator. **Until then an organization's only administrator cannot be restored through the application.**
 - **Release readiness:** legal verification of retention periods; finer retention categories, legal holds and any retention automation; tamper evidence against database administrators.
 - **OPEN:** what recovery should do if the suspended person can never be restored (appointing a successor is **not** approved).
+
+## AUTH-SEC-004 — Removal of TOTP/MFA (superseding entry, 9 December 2026)
+
+**Status:** Product Owner direction recorded in the AUTH-SEC-004 assignment. Append-only: earlier statements are not rewritten.
+
+- **Supersedes** the "MFA for privileged users" element of `004-B-03` and the MFA wording in the product-scope and Checkpoint 004 documents. Authenticator-app (TOTP) enrolment, verification, step-up, mandatory admin MFA, MFA recovery/removal and MFA key management are **removed, not deferred**. `004-B-03` otherwise stands (central authentication, secure cookies, server-side access checks).
+- **Retained protections:** username/password, mobile OTP and email OTP login and registration; password recovery and change; server-side sessions, logout and revocation; verified contact linking; role/permission and tenant/school scope enforcement; support-grant validation; business approvals; CSRF; rate limiting; security events and append-only audit.
+- **Reauthentication** replaces step-up: fresh password, or a one-time code to the account's own verified email/mobile, within 15 minutes.
+- **Schema:** forward-only migration `0017`; no historical migration or audit record is altered.
+- **Implication:** any future second-factor requirement needs a new Product Owner decision and a new design.
+
+## FOUNDATION-FIX-001 — Trust Foundation corrections (9 December 2026)
+
+**Status: engineering implementation record, PROPOSED for Product Owner confirmation. No product scope was added.**
+
+- **Standalone onboarding:** persisted state machine (`onboarding_status` PENDING -> COMPLETE; organization INACTIVE until complete) with a unique idempotency key, because least-privilege database roles forbid a single transaction. Retries resume; nothing is duplicated.
+- **One school per standalone-school organization:** enforced in the database (composite foreign key plus unique key on a generated column), not only in application code.
+- **Approvals:** authority comes from a server-side registry; clients cannot supply the approving permission. The production registry is intentionally empty until the Product Owner approves approval types.
+- **Migrations:** `0019` is forward-only; `0018` was made self-contained with a guarded downgrade (DDL unchanged).

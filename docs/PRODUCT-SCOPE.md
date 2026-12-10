@@ -1,7 +1,23 @@
 # School ERP — Product Scope and Pilot MVP
 
+> **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
+
 **Status:** Living product baseline. **Owner:** Product Owner. **As of:** 2026-12-07. Only changes explicitly approved by the Product Owner are binding.
 
+
+## Implementation status — 10 December 2026 (report-based update)
+
+| Area | Reported evidence and disposition |
+|---|---|
+| Authentication Framework AUTH-001–021 | Backend and frontend foundation development complete; username/password, email OTP and mobile OTP; no standalone TOTP/MFA; fresh reauthentication. |
+| Trust Foundation TRUST-001–014 | Foundation implemented, including standalone-school onboarding, school scopes, support grants, approvals infrastructure, verified-email administrator invitation; **no production approval policies registered yet**. |
+| Database schema | Repository Alembic head `0020`; **persistent** `school_erp_dev` last reported at `0005`, `school_erp_test` at `0019`. Neither is to be automatically upgraded, reset or downgraded. |
+| Latest backend qualification | Antigravity FOUNDATION-RCA-002 reported **1,203 passed, 0 failed, 0 skipped** in disposable verification `school-erp-verify-7a1fdff0`, plus migration check and backup/restore/restart/damaged-backup drills. Claude's GIT-AUDIT-001 questioned evidence coverage; **GIT-RECON-001 reconciled it** (the run started after the last source edit and covered the current source). |
+| Latest frontend qualification | Claude reported **283/283 Vitest**, successful TypeScript, ESLint and Next.js build during FOUNDATION-UI-REGRESSION-001. No hosted CI confirmation of these latest changes. |
+| Database safeguards | RCA-002 introduced environment classification, per-run disposable identity, unique disposable DB names and guarded migrations; safety negative tests reportedly passed. Persistent migration remains an explicit owner-controlled operation. |
+| Risk / incident | RISK-001 and RISK-002-B historical intermittent failures remain **OPEN** with test diagnostics; RISK-002-A error 123 is **explained** concurrency contention; RISK-003 invitation path resolved; INC-001 unauthorized migration is recorded with preventive controls, not undone. |
+| Git / release | Claude GIT-AUDIT-001 reported **157 outstanding files** (82 modified, 75 untracked), no staged changes, on `main` at `b504a3d`. GIT-RECON-001 and GIT-FINAL-FIX-001 completed (160 paths after documentation consolidation); the Product Owner authorized a direct-to-`main` foundation checkpoint (GIT-CHECKPOINT-001). No deployment authorization. |
+| Next activity | Foundation Git checkpoint on `main` (GIT-CHECKPOINT-001); development-machine migration starts only after verified backups and inventory. Admissions, Students and Fees remain planned, not delivered. |
 
 ## Product Vision
 
@@ -405,7 +421,7 @@ Authorized users can configure report type, frequency, recipients and secure del
 
 Reports must respect the recipient's data-access permissions.
 
-## Checkpoint 004 — Approved Technical Foundations (Not Implemented)
+## Checkpoint 004 — Approved Technical Foundations (historical design baseline; shared foundations partly implemented)
 
 The Product Owner approved decisions **004-A-01 through 004-E-04** on 2026-12-07. These decisions define *how* the previously approved Release 1 workflows will be supported; they do not introduce new modules or authorize application changes. The authoritative decision record is [Architecture Decisions — Checkpoint 004](ARCHITECTURE-DECISIONS.md#checkpoint-004--approved-technical-architecture-baseline).
 
@@ -421,7 +437,7 @@ The Product Owner approved decisions **004-A-01 through 004-E-04** on 2026-12-07
 
 - All backend reads, writes, exports, documents, background operations and reports must check tenant scope, school assignments and specific action permissions. UI display rules are not a substitute for backend enforcement.
 - Use **configurable permission-bearing roles** with explicit tenant- or school-scoped user assignments. Job designations are not permission grants. Trustee Super Admin and school-scoped Principal Admin defaults remain as approved.
-- Provide centralized authentication/session management with **secure cookies** and **MFA for privileged users**; finalize provider and detailed safeguards during technical design.
+- Provide centralized authentication/session management with **secure cookies** *(the earlier "MFA for privileged users" requirement was superseded and removed by AUTH-SEC-004, 9 December 2026; see `docs/ARCHITECTURE-DECISIONS.md`)*; finalize provider and detailed safeguards during technical design.
 - Capture consequential operations in **append-only audit records** with actor or service identity, action, organization/school context, timestamps, relevant changes and applied policy version. Minimize sensitive data in logs.
 
 ### Fees, Policies, APIs and Documents
