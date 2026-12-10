@@ -1,0 +1,178 @@
+# School ERP — Foundation Technical Risks and Incident History
+
+> **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
+
+**Record policy:** Live risks and historical incidents are different. The historical INC-001 entry is preserved verbatim in its section; only add dated notes for later corrections. The component classifications below do not mean every intermittent historical test failure is explained.
+
+## Current risk and incident summary (10 December 2026)
+
+| ID | Current disposition | Explanation |
+|---|---|---|
+| RISK-001 | OPEN — MONITORING | Sole-admin recovery intermittent conflict; root cause unknown, diagnostic instrumentation added. Later full runs passed (1,186 and 1,203); passing runs do not show the cause is gone. |
+| RISK-002 (overall) | OPEN / MONITORING | Parent entry. Stays open while RISK-002-B is unexplained. |
+| RISK-002-A | EXPLAINED — NOT AN ACTIVE DATABASE CORRUPTION DEFECT | MariaDB 11.8 handler error 123 (`HA_ERR_RECORD_CHANGED`) / SQL 1020 is expected snapshot-isolation contention, mapped to `ConcurrentUpdate`; no corruption was identified. |
+| RISK-002-B | OPEN — MONITORING | Intermittent authorization fixture failures: historical `AccessDenied campus.manage`, plus `AccessDenied support_grant.view` with empty tenant access in run `school-erp-verify-3c8e95da` (recorded by GIT-RECON-001). Root cause unconfirmed; no cross-tenant bypass demonstrated. |
+| RISK-003 | RESOLVED for exposed invitation flow | First-admin appointment uses verified-email invitation; placeholder helpers remain internal only. |
+| INC-001 | Historical incident, damage review closed; preventive guards implemented | Unauthorized schema migration on persistent `school_erp_test` from reported 0005 to 0019; no prior backup to prove original content. |
+
+**Evidence caution:** FOUNDATION-RCA-002 reported 1,203 passing backend tests including safeguards. GIT-AUDIT-001 questioned the provenance because it relied on earlier Claude verification timestamps.
+
+**Reconciliation note — 10 December 2026 (GIT-RECON-001):** the retained Antigravity log for run `school-erp-verify-7a1fdff0` shows the repository harness `infrastructure/verify-environment.ps1` (full suite, default `pytest -q`) starting at 03:48:15 UTC, after the last RCA-002 source edit (03:45:41 UTC). It records `0020 (head)`, a clean `alembic check`, 72 table grants, **1203 passed**, backup/restore, in-place recovery, restart persistence and damaged-backup rejection. No outstanding file changed after that run until the GIT-FINAL-FIX-001 corrections, which removed one stray test decorator and edited documentation only. Limitation: no content hashes were recorded; the conclusion rests on the session transcript, file times and the absence of later edits. Hosted CI has not run this code.
+
+---
+
+## Part I — Technical risk register (preserved source)
+
+## Foundation Technical Risks
+
+**Status:** living register. Created during FRONTEND-FOUNDATION-001 because no technical-risk
+register existed. Entries are **unresolved** unless a row says otherwise with evidence.
+Nothing here is an approved product decision.
+
+| ID | Area | Status | Raised |
+|----|------|--------|--------|
+| RISK-001 | Backend verification: intermittent sole-admin recovery failure | OPEN — MONITORING, root cause not established (diagnostics added in RCA-002) | FOUNDATION-FIX-001 |
+| RISK-002 | Intermittent anomalies in backend database verification (parent of A and B) | OPEN / MONITORING | FOUNDATION-FIX-001 |
+| RISK-002-A | MariaDB error 123 in concurrency tests | EXPLAINED — NOT AN ACTIVE DATABASE CORRUPTION DEFECT (expected `HA_ERR_RECORD_CHANGED` / SQL `1020`, RCA-001/002; recorded as RESOLVED in RCA-002, reclassified 10 December 2026) | FOUNDATION-FIX-001 |
+| RISK-002-B | Intermittent authorization fixture failures (`AccessDenied campus.manage`; `AccessDenied support_grant.view`) | OPEN — MONITORING, root cause not established (diagnostics + pool isolation added in RCA-002) | FOUNDATION-FIX-001 |
+| RISK-003 | Appointed administrator/invitee who self-registers gets a separate, access-less account | RESOLVED (FOUNDATION-FIX-002, with evidence below) | FOUNDATION-CLOSURE-001 |
+
+---
+
+### RISK-001 — Intermittent failure in the sole-admin recovery audit test
+
+- **Test:** `test_sole_admin_recovery::test_no_case_unless_everything_is_recorded[platform_audit_event…]`
+- **Observation:** failed intermittently in earlier verification runs. It passed in the final
+  full run of that period (1168 passed, 0 failed, 0 skipped).
+- **Later passing evidence (recorded 10 December 2026):** full disposable verification
+  `school-erp-verify-7e7aed93` (FOUNDATION-UI-REGRESSION-001): 1,186 passed, 0 failed, 0 skipped;
+  FOUNDATION-RCA-002 full verification `school-erp-verify-7a1fdff0`: 1,203 passed, 0 failed,
+  0 skipped. These are passing runs only; the historical failure has not been reproduced.
+- **Root cause:** **not established.** No fix is claimed. A single passing run does not show
+  that the cause is gone.
+- **Why it matters:** the test asserts that a recovery case cannot exist unless every required
+  audit record exists. An intermittent failure could mean a real ordering or atomicity gap in
+  audit recording, or could be a test-harness artefact. Which one is unknown.
+- **Next step (not yet done):** reproduce in isolation with repeated runs and capture the
+  failing parametrisation, database state and timing.
+- **RCA-001 / RCA-002 update (2026-12-10):** Independent investigation found no race or ordering
+  defect in `app/platform/recovery.py` (`_suspended_administrator` runs before `platform_audit_event`
+  inserts). No historical traceback was preserved. Test-only diagnostics (`_recovery_diagnostics`
+  in `backend/tests/test_sole_admin_recovery.py`) now capture suspension, membership, role
+  assignment, `UTC_TIMESTAMP(6)`, and connection state on any unexpected `Conflict`. Remains
+  **OPEN** until reproduced.
+- **Status: OPEN — MONITORING.** Nothing has been fixed; the diagnostics only make a recurrence
+  explainable.
+- **Decision requested:** none yet. Do not mark resolved until reproduced and explained.
+
+### RISK-002 — Intermittent anomalies in backend database verification (parent entry)
+
+- **Status: OPEN / MONITORING.** Groups two distinct findings recorded during FOUNDATION-FIX-001
+  and later runs. The parent stays open while any child is unexplained.
+- **RISK-002-A:** explained (below); not an active database corruption defect.
+- **RISK-002-B:** open (below); root cause unconfirmed.
+
+### RISK-002-A — MariaDB `Got error 123 when reading table` in concurrency tests (EXPLAINED)
+
+- **Observation:** `Got error 123 when reading table './school_erp_test/organization'` (17 entries
+  in `school-erp-iter-sec002-db`) and `'./school_erp_test/user_invitation'` (4 entries in
+  `school-erp-verify-7e7aed93`) appeared in MariaDB logs during passing runs.
+- **Root cause (confirmed in RCA-001 / RCA-002):** `perror 123` in MariaDB 11.8.10 is handler
+  error `HA_ERR_RECORD_CHANGED` ("Someone has changed the row since it was read"), which maps to
+  SQL error `1020` under `innodb_snapshot_isolation = ON` when `race(...)` concurrency tests run
+  concurrent `SELECT ... FOR UPDATE` on `organization` or `user_invitation`. `service_transaction`
+  catches `1020` and converts it to `ConcurrentUpdate` (`RETRYABLE = {1020, 1205, 1213}`). Zero
+  storage/engine corruption was found, and `school-erp-mariadb` logged zero `error 123` entries.
+- **Status: RESOLVED as expected concurrency contention (not a database or storage defect).**
+- **Reclassification — 10 December 2026 (GIT-FINAL-FIX-001):** classification is
+  **EXPLAINED — NOT AN ACTIVE DATABASE CORRUPTION DEFECT**. The explanation above stands; the
+  wording records that the log entry is expected under snapshot isolation rather than a fixed
+  defect. Two further entries on `user_invitation` appeared in run `school-erp-verify-3c8e95da`,
+  consistent with the same explanation.
+
+### RISK-002-B — Cross-tenant assignment test: `AccessDenied campus.manage` at fixture setup (OPEN)
+
+- **Test:** `test_org_isolation::test_database_rejects_cross_tenant_assignment[b-a-a]`
+- **Observation:** `AccessDenied campus.manage` raised while setting up the `world` fixture in an
+  earlier `FOUNDATION-FIX-001` run, not by the behaviour under test. No traceback was preserved.
+- **Security assessment (RCA-001 / RCA-002):** Code inspection of `app/authz/access.py` and
+  `test_org_isolation.py` confirmed **no cross-tenant authorization bypass** exists.
+- **Mitigation & diagnostics (RCA-002):** `fresh_pools` in `backend/tests/test_db_migrations.py`
+  was made `autouse` for all tests requesting `migrator_engine` (disposing `app_engine` and
+  `authority_engine` before and after DDL rebuilds, unrelated to `error 123`), and
+  `_campus_permission_diagnostics` in `backend/tests/test_org_isolation.py` now captures
+  non-sensitive membership, role assignment, `campus.manage` grant, and connection state if
+  fixture setup unexpectedly raises `AccessDenied`.
+- **Leftover for inspection:** Docker volume `school-erp-verify-0c8e1fe5-data`, from an
+  earlier verification run that did not clean up, was found on 10 December 2026 and remains
+  untouched for separate Product Owner disposition.
+- **Additional failure (found in GIT-RECON-001, recorded 10 December 2026):**
+  `test_access_support::test_a_grant_must_be_bounded[actions2]` failed in the first full
+  FOUNDATION-RCA-002 run, `school-erp-verify-3c8e95da`, with
+  `AccessDenied: Not permitted: support_grant.view.` raised by `list_support_grants`; the
+  freshly appointed tenant administrator resolved to `Access(tenant=frozenset(), schools={})`,
+  i.e. no permissions at all. Same symptom family as `campus.manage`: an administrator who
+  should hold permissions is denied. The run's log is retained outside the repository in the
+  Antigravity session record (`%USERPROFILE%\.gemini\antigravity\brain\a158f12f-…\.system_generated\tasks\task-195.log`).
+  The two other failures in that run had separate, fixed causes (the CLI guard refused the
+  bootstrap test; a misplaced test decorator caused two setup errors). The later focused run
+  `school-erp-verify-317ae4c1` (112 passed) and full run `school-erp-verify-7a1fdff0`
+  (1,203 passed) did not reproduce it.
+- **Hypothesis, not a finding:** a database snapshot/timing effect (for example a non-locking
+  read under REPEATABLE READ not seeing a just-committed role assignment) may be investigated.
+  It has not been demonstrated.
+- **Security assessment:** both observed failures are denials of access the administrator
+  should have had. No cross-tenant authorization bypass has been demonstrated.
+- **Status: OPEN — MONITORING.** Root cause unconfirmed.
+- **Decision requested:** none yet. Do not mark resolved until reproduced and explained.
+
+---
+
+### RISK-003 — Appointed email and self-registered account are different accounts
+
+- **Observed (real FastAPI + disposable MariaDB, browser):** a platform owner appointed `admin1@…` as first Super Administrator. That created a placeholder `user_account` (id 3) holding the membership, with no verified contact. The person then registered with the same email through the normal email-OTP flow and got a **new** account (id 4) with no membership. Signing in showed "No Trusts to show". Nothing linked the two accounts.
+- **Why it matters:** an appointed first administrator (and any invited staff member who registers first) cannot reach their access by self-registration. The authz service comment defers cross-account linking and consent to Milestone 1B.
+- **Root cause:** `appoint_first_administrator` (and the service helper `new_member`) created an *unverified placeholder* `user_account`, the membership and the admin role assignment up front. Registration never looks for or adopts a placeholder: it creates a second account for the verified address. Invitation tokens are never delivered, so token acceptance could not rescue it.
+- **Resolution (FOUNDATION-FIX-002, migration 0020):** an appointment is now a verified-email **invitation** and creates no account, membership or role. The person registers (or already has an account) and the verified account accepts it by id (`GET /invitations/mine`, `POST /invitations/{id}/accept`). Acceptance requires the caller's *verified* email to equal the invited email, an active non-suspended account, not a platform operator, and an active Trust. One global account, no merge, no transfer.
+- **Evidence:** `backend/tests/test_foundation_fix_002.py` (17 tests: appointment→registration, registration→appointment, multi-Trust, unverified/other-account/stranger refused, expired/revoked/repeated, concurrent acceptance, deactivated/suspended, cross-tenant, audit without email, HTTP session/CSRF) plus the existing suites updated to the invitation flow, and browser journeys on the disposable stack (see the FIX-002 completion report).
+- **Residual (documented, not part of this fix):** `authz.add_member`/`new_member` still create placeholder accounts. They are service-level only, not exposed by any HTTP route, and used by test fixtures; they must not be exposed without the same invitation linking. Appointment does not validate that the domain can register (e.g. `.test`).
+- **Status: RESOLVED for the appointment/invitation paths exposed by the API.**
+
+### Handling rules
+
+- Do not rerun the whole backend verification merely to close these entries.
+- Do not weaken or skip the tests involved to obtain a green run.
+- Any entry changes to *resolved* only with a reproduction, a stated cause and evidence.
+
+---
+
+## Part II — Incident register (preserved source)
+
+## Incident register
+
+**Status:** historical record. Entries are facts and evidence only; they are not product decisions
+and are **never rewritten** — corrections are added as dated notes. Separate from
+Part I of this document (open technical risks; formerly `FOUNDATION-TECHNICAL-RISKS.md`,
+now consolidated here).
+
+### INC-001 — Persistent `school_erp_test` migrated from `0005` to `0019` without authorization
+
+- **Raised:** FOUNDATION-FIX-001 (reported by the agent that did it); investigated in FOUNDATION-CLOSURE-001, 9 December 2026.
+- **What happened:** the persistent `school_erp_test` database (container `school-erp-mariadb`) was upgraded by Alembic from revision `0005` to `0019` as a side effect of backend verification work, without Product Owner authorization. `school_erp_dev` was **not** touched and remains at `0005`.
+- **Investigation (read-only; nothing was changed, restored or downgraded):**
+  1. Current revision: `school_erp_test` = `0019`; `school_erp_dev` = `0005`.
+  2. Tables: 38 in `school_erp_test` (25 in `school_erp_dev`). The 13 extra tables — and all `0006+` columns — carry creation times of 2026-12-09 13:36:18–19, a single burst, consistent with one `0005 -> 0019` run. The tables from `0001–0005` date from 2026-12-08 02:30–02:33; `_t_scratch` from 2026-12-07.
+  3. Pre-migration state: **cannot be established from the database or history.** No binary log (`log_bin=OFF`), no general log, no backup of `school_erp_test` (the dumps under `%LOCALAPPDATA%\SchoolERP\backups` are of `school_erp_dev` and the whole instance on 2026-12-07; none contain `school_erp_test` data). The `0005` starting revision rests on the agent's own report, not on independent evidence.
+  4. Additive or destructive: by reading the `0006–0019` migration code, the upgrade path is additive (new tables, columns, constraints). The only drop statements in upgrade code are in `0017` (drops `mfa_factor` and two `auth_session` columns; `mfa_factor` was created by `0015` in the same run and `0017` refuses to run if it holds rows without an explicit approval variable) and none rewrite existing data. `0019` runs one backfill `UPDATE school ...` and refuses if a standalone organization has several schools; `school` is empty. No `DELETE` or `TRUNCATE` is present.
+  5. Data effects: all application tables in `school_erp_test` are empty except `permission` (17 permission-catalogue rows, not application data) and `user_account` (1 row, id 816, `platform.example.com`, created 13:37:28, **after** the migration finished, i.e. a test-run artifact, not pre-migration data). The backend test suite is documented to share and empty this database's tables on every run, so it holds no durable data by design. No evidence of lost application or test data was found; the absence of any before-image means this is an absence of evidence, not proof.
+  6. Backup/recovery evidence: none for this database. A pre-migration dump was not taken.
+  7. Corrective action: **none is necessary on the evidence.** The state is a correctly migrated test schema. Recovery/downgrade was deliberately **not** performed (it would itself be an unauthorised write and the migrations' downgrades refuse in several cases). Residual action for the Product Owner: acknowledge the incident; decide whether the test database is formally disposable. The divergence between `school_erp_dev` (`0005`) and `school_erp_test` (`0019`) remains and `school_erp_dev` should be migrated only on the Product Owner's authorization after a dump (the README procedure).
+- **Process lesson:** take and verify a dump of any persistent database before running a migration against it, and run verification against a disposable instance (`infrastructure/verify-environment.ps1`).
+- **Status:** CLOSED as to damage assessment on the evidence above; authorization breach remains on record. Do not edit this entry; add dated notes below.
+
+#### Dated Note — 2026-12-10 (FOUNDATION-RCA-001 / FOUNDATION-RCA-002)
+
+- **Root cause confirmed:** `backend/tests/conftest.py` checked only `host in LOOPBACK_HOSTS` and forced `database="school_erp_test"`, while `backend/migrations/env.py` allowed `school_erp_test` on any host/port. Running `pytest` with default `%LOCALAPPDATA%\SchoolERP\*.env` (`127.0.0.1:3306`) connected to persistent `school-erp-mariadb` and executed `alembic upgrade head` (`0005` → `0019`) at `2026-12-09 13:36:18–19` UTC (corroborated by `school-erp-mariadb` warning at `13:38:37` UTC).
+- **Safeguards implemented:** Added `EnvironmentClass` (`backend/app/db/config.py`), shared fail-closed target validation (`backend/app/db/safety.py`), provisioned `disposable-env.json` run identity verification, unique disposable database names (`school_erp_v_<runid>_dev` / `_test`) in `infrastructure/verify-environment.ps1` and `infrastructure/provision-database.ps1`, and explicit persistent-migration approval/target/backup gates in `backend/migrations/env.py`.
+- **Verification:** Negative safety tests in `backend/tests/test_db_safety.py` and full disposable verification via `infrastructure/verify-environment.ps1`.
+- **Historical status:** Pre-migration state of `school_erp_test` remains unprovable (no binlog, general log, or backup of `school_erp_test`). No downgrade or restoration was performed.

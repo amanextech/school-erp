@@ -1,0 +1,200 @@
+# School ERP — Foundation API Reference (Authentication and Trust)
+
+> **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
+
+**Authority:** This is a consolidated implementation handover, not a product decision, approval-policy registry or production release authorization. Original AUTH and TRUST API sections are preserved in full below; any historical statement is subordinate to later approved product decisions and actual route contracts.
+
+**Current status (agent reports, 10 December 2026):** Auth/Trust frontend and backend verified locally; current Alembic head `0020`; invitation acceptance uses the verified email account; no standalone TOTP/MFA; production approval-policy registry remains empty.
+
+## Navigation
+
+- Part I: Authentication routes, CSRF, OTP, recovery, contacts, sessions and invitations.
+- Part II: Organizations, Trusts, standalone schools, support grants and approvals.
+
+---
+
+## Part I — Authentication API (preserved source)
+
+## Authentication API handover (backend, AUTH-SEC-003)
+
+**Status: documentation of existing backend behaviour. Not a product decision.**
+Items marked *PROPOSED* are engineering proposals awaiting Product Owner approval.
+Base path: `/api/v1`. All bodies are JSON. Cookies are `HttpOnly`, `SameSite`, `Secure` (non-development).
+
+### 1. Conventions every client needs
+
+| Topic | Behaviour |
+|---|---|
+| Session | Cookie `school_erp_session` (opaque, server-side session). Never readable by JS. |
+| Session CSRF | `GET /auth/csrf` (needs a session) returns `csrf_token`; send it as header `X-CSRF-Token` on every authenticated `POST`. Missing/invalid -> `403 CSRF_INVALID`. |
+| Pre-auth CSRF | `GET /auth/login/csrf` sets cookie `school_erp_login_csrf` and returns `csrf_token` (valid 15 min). Send the token as `X-CSRF-Token` with the cookie on every **public mutation**: login (username/OTP verify), register (username/mobile/email and their OTP/verify), login-OTP request, password forgot/reset. Public read-only `POST /auth/username-availability` needs no CSRF (rate limited). |
+| Error envelope | Every error (incl. 404, 405, 422, 429, 500, 503) is `{"code","message","details","correlation_id"}`. `correlation_id` equals response header `X-Correlation-ID`; a client may send its own `X-Correlation-ID` (8-64 chars `A-Za-z0-9._-`), otherwise one is generated. 500 bodies are generic; show the `correlation_id` to support. Validation errors are `422 VALIDATION_ERROR` with sanitised `details` (submitted secrets are never echoed). |
+| Rate limits | `429 RATE_LIMITED` (or `OTP_COOLDOWN`) with `Retry-After`. Limiter outage fails closed: `503 RATE_LIMITER_UNAVAILABLE`. |
+| Caching | Auth responses send `Cache-Control: no-store`. |
+
+### 2. Login
+
+| Method / path | Notes |
+|---|---|
+| `POST /auth/login/username` | `{username,password}` -> `200` session object, sets session cookie. Failures are uniform `401 INVALID_CREDENTIALS` (unknown user, wrong password, inactive, suspended, no password all look the same). |
+| `POST /auth/login/mobile/otp` | `{mobile_number}` -> **`202 {"status":"OTP_REQUESTED", masked_mobile, expires_at, resend_available_at, message}`**. Identical for known, unknown and cooling-down numbers. It does **not** assert that an SMS was sent. |
+| `POST /auth/login/mobile/verify` | `{mobile_number,otp_code}` -> `200` session. Wrong, expired, used, unknown-number and no-pending-code all give the **same** `401 INVALID_CREDENTIALS` ("Invalid mobile number or verification code."); login verify never returns `INVALID_OTP`. *Corrected FOUNDATION-CLOSURE-001: this row previously said `401 INVALID_OTP`; verified against the running backend.* Repeated wrong codes -> `429` with `Retry-After` (observed 300 s). |
+| `POST /auth/login/email/otp` / `.../email/verify` | Same contract as mobile, with `email` (verify failure is `401 INVALID_CREDENTIALS`). An email that is not a **verified** contact of an account receives no code, with the identical `202` response. |
+| `GET /auth/login`, `POST /auth/callback` | External identity-provider flow; `503 IDP_NOT_CONFIGURED` until an IdP is configured. |
+| `POST /auth/logout` | Session CSRF. |
+| `GET /auth/session`, `GET /auth/me`, `GET /auth/csrf` | Current session / user / CSRF token. |
+
+Session object (`GET /auth/session`, login responses): `id, status, issued_at, last_activity_at, expires_at, idle_expires_at, auth_method (PASSWORD|MOBILE_OTP|EMAIL_OTP|EXTERNAL_IDP), reauthenticated_at, reauth_expires_at, reauth_fresh, redirect_to`.
+
+### 3. Registration (staff-managed product; these are the identity-creation primitives)
+
+| Path | Notes |
+|---|---|
+| `POST /auth/username-availability` | `{username}` -> `{available}`. No CSRF. |
+| `POST /auth/register/username` | Pre-auth CSRF. `201`, **no session is issued**. Duplicate -> `409`. |
+| `POST /auth/register/mobile` -> `/register/mobile/otp` -> `/register/mobile/verify` | Intent (15 min) -> OTP issue/resend -> verify; verify creates the account (no auto-login). |
+| `POST /auth/register/email` -> `/register/email/otp` -> `/register/email/verify` | Same shape for email. |
+
+Registration verify bodies are `{intent_token, otp_code}` (not the mobile number/email; extra fields are `422`), and a wrong/expired code there is `401 INVALID_OTP` (unlike login). Registration OTP endpoints still return `OTP_SENT` and may return `503` provider errors; they are not enumeration-sensitive. OTP: 6 digits, valid 5 min, 5 attempts, 60 s resend cooldown (`429 OTP_COOLDOWN` + `Retry-After`; a new issue supersedes the previous code).
+
+### 4. Password recovery and change
+
+* `POST /auth/password/forgot` `{identifier}` -> always `202` with a generic message (known, unknown, cooling-down, or provider failure look identical). Recovery token valid 30 min, 60 s cooldown, single use, delivered out of band only. `503 RECOVERY_PROVIDER_NOT_CONFIGURED` only when no delivery provider exists at all (deployment state, account-independent).
+* `POST /auth/password/reset` `{token,new_password,new_password_confirmation}` -> `200 PASSWORD_RESET`, revokes all sessions, no auto-login. Used/expired/superseded token -> `401 INVALID_RECOVERY_TOKEN`.
+* `POST /auth/password/change` (session CSRF + fresh reauth) -> changes password, keeps the current session, revokes others, and **invalidates all pending recovery tokens**.
+* Password rules: 12-128 chars, not equal to/containing the username or name, common passwords rejected (`422`).
+
+### 5. Reauthentication and persisted freshness
+
+There is no TOTP, authenticator-app or MFA step-up anywhere in the product (AUTH-SEC-004). Sensitive self-service actions rely on a fresh proof of identity instead:
+
+* `POST /auth/reauthenticate` (session CSRF) takes **exactly one** proof: `{password}` **or** `{otp_channel: "EMAIL"|"SMS", otp_code}`. Success stores `last_reauthenticated_at` in the database and returns the session object. Both or neither -> `422`. Wrong password -> `403 INVALID_CREDENTIALS`; wrong/used/expired code -> `403 INVALID_OTP`.
+* `POST /auth/reauthenticate/otp` `{channel: "EMAIL"|"SMS"}` (session CSRF, `202 OTP_REQUESTED`) sends a one-time code to the account's **own verified** email or mobile. The destination is never taken from the client. No verified contact on that channel -> `403 REAUTH_CONTACT_UNAVAILABLE` (nothing is sent). Same 6-digit / 5-minute / 5-attempt / 60-second-cooldown rules as login OTP; codes are single use.
+* Accounts without a password (mobile/email-OTP or IdP-only accounts) get `403 REAUTH_PASSWORD_UNAVAILABLE` from the password route; they use the code route above (or sign in again).
+* Freshness = latest of login time and last reauthentication, valid 15 min (`reauth_fresh`, `reauth_expires_at`). Sensitive self-service actions (password change, contact linking) return `403 REAUTHENTICATION_REQUIRED` when stale. Client flow: call `/auth/reauthenticate` (or request a code, then submit it) and retry once.
+
+### 6. Authorization on privileged routes (no MFA)
+
+Every non-public route requires an authenticated server-side session; every mutating route also requires the session CSRF token; organization routes additionally enforce permission and scope (tenant, school) in the service layer, and support-grant reads validate the grant. Holding a session never implies permission: a caller without the permission is still refused. `tests/test_route_security_structural.py` fails if a route is added without these guards or if any MFA dependency/route returns.
+
+### 7. Verified contact linking
+`GET /auth/contacts` (masked, verified status); `POST /auth/contacts/{email|mobile}/link` then `/verify` (OTP, same limits as login OTP; fresh reauth required).
+
+### 8. Sessions
+`GET /auth/sessions` -> `{items:[{id,status,auth_method,reauthenticated_at,issued_at,last_activity_at,expires_at,is_current}],total}` (idle-expired sessions excluded). `POST /auth/sessions/{id}/revoke` -> `{id,status:"REVOKED",already_revoked}`; repeating is idempotent; another user's session is `404`.
+
+### 9. Provider-unavailable responses
+`503 SMS_PROVIDER_NOT_CONFIGURED`, `503 EMAIL_PROVIDER_NOT_CONFIGURED`, `503 RECOVERY_PROVIDER_NOT_CONFIGURED`, `503 IDP_NOT_CONFIGURED` (no provider wired), `503 SMS_DELIVERY_FAILED` / `EMAIL_DELIVERY_FAILED` (registration/contact flows only), `503 RATE_LIMITER_UNAVAILABLE`. Login OTP and password recovery never reveal delivery failure.
+
+### 10. Removed: privileged MFA (AUTH-SEC-004)
+
+The previously proposed privileged-MFA matrix, the `/auth/mfa/*` routes, `MFA_ENROLLMENT_REQUIRED` / `MFA_STEP_UP_REQUIRED` / `MFA_REMOVAL_RESTRICTED` errors, the `mfa_*` session fields and the `SCHOOL_ERP_MFA_KEY*` configuration no longer exist. Migration `0017` drops `mfa_factor`, `auth_session.mfa_method` and `auth_session.mfa_verified_at` (it refuses to run if enrolled factors exist unless `SCHOOL_ERP_APPROVE_MFA_DATA_RETIREMENT=1` records the approval). Historical audit rows are untouched. Frontend must not call or render anything MFA related.
+
+### 11. Known limitations (not frontend blockers)
+* Login-OTP and recovery messages are sent in-process after the response. A crash between commit and send loses that one message (the user retries). Production needs durable delivery and an account-enumeration timing assessment.
+* Expired challenge rows are tidied by `python -m app.authn.maintenance`, which a MariaDB-backed scheduler must call (none exists yet). Expiry is enforced at every verify regardless.
+
+See also Part II of this document (formerly `docs/TRUST-API-HANDOVER.md`) for organizations, schools, onboarding, support grants and approvals.
+
+### Invitations addressed to a verified email (FOUNDATION-FIX-002)
+
+- `GET /api/v1/invitations/mine` (session, `no-store`): invitations addressed to the signed-in account's **verified** login email. An unverified or username-only account sees none.
+- `POST /api/v1/invitations/{invitation_id}/accept` (session + CSRF): accepts one. `403` for any account whose verified email is not the addressee (identical for unknown ids); `409` for expired/withdrawn/used invitations, an inactive Trust, a suspended membership or a platform operator. Returns the same body as `POST /invitations/accept`.
+- The token endpoints `/invitations/check` and `/invitations/accept` are unchanged. No login, OTP, password, session or CSRF behaviour changed.
+
+---
+
+## Part II — Trust API (preserved source)
+
+## Trust Foundation API handover (backend, FOUNDATION-FIX-001)
+
+**Status: documentation of existing backend behaviour for frontend developers and agents. Not a product decision.**
+Base path `/api/v1`. Session, CSRF, error envelope, rate limits: see Part I section 1 of this document (formerly `docs/AUTH-API-HANDOVER.md`; unchanged).
+
+### 1. Cross-cutting rules
+
+| Topic | Behaviour |
+|---|---|
+| Session / CSRF | Cookie `school_erp_session`; every authenticated `POST`/`PATCH` needs `X-CSRF-Token` (from `GET /auth/csrf`), else `403 CSRF_INVALID`. |
+| `Idempotency-Key` | Header, 1-128 chars. **Required** on `POST /organizations/standalone-school` and `POST /organizations/{id}/support-grants` (missing -> `422`). Optional on `POST /organizations/{id}/approvals` (without it, no replay protection). Same key + same body returns the original result (`201` again, same ids). Same key + different body -> `409 CONFLICT`. Generate one per user intent (e.g. a UUID when the form opens) and reuse it for retries. |
+| `X-Support-Grant-Id` | Platform operators only. Required to act inside a customer organization; names an ACTIVE grant covering the route's action and scope. Without it, tenant routes answer `403`. Not used by ordinary tenant users. |
+| Pagination | `?limit=` (1-100, default 50) and `?offset=` (>=0). Envelope `{items, total, limit, offset}`. `total` counts only rows the caller may see. Order is stable (schools by code; approvals newest first). |
+| Tenant isolation | A user only ever sees organizations they are members of. Another tenant's ids answer `403`/`404` (never a count or a name). Never send `organization_id` in a body; it is the path. Extra body fields are rejected `422`. |
+| Platform operators | Platform staff have no implicit tenant rights. Tenant routes refuse them unless a customer-created support grant is presented. |
+| Authorization | Role grants are organization-wide or per school. School-scoped users see and change only their schools. Do not hide UI from role names; use `/auth/me` and `403` responses. |
+
+### 2. Identity and memberships
+
+`GET /auth/me` -> `memberships[]` each with `organization_id`, `organization_type` (`TRUST` or `STANDALONE_SCHOOL`; **new**), roles and school scopes. Use `organization_type` to decide whether to show Trust (multi-school) or single-school navigation.
+
+### 3. Organizations
+
+| Method / path | Purpose |
+|---|---|
+| `POST /organizations` | Platform Owner: create a **Trust** (`organization_type` may only be `"TRUST"`). Standalone schools are refused here (`422`). |
+| `GET /organizations`, `GET/PATCH /organizations/{id}` | List (own memberships) / read / update. `OrganizationOut` now includes `onboarding_status` (`PENDING`\|`COMPLETE`). |
+| `POST /organizations/{id}/deactivate` , `/activate` | Platform Owner. Activation of an organization whose onboarding is `PENDING` is refused `409`. |
+| `GET/POST /organizations/{id}/super-admins...` | First administrator, invitations, revoke (unchanged). |
+| `/members`, `/roles`, `/permissions`, `/role-assignments` | Staff, roles and assignments (unchanged). |
+
+### 4. Standalone-school onboarding (F-01)
+
+`POST /organizations/standalone-school` (Platform Owner only) body `{school_code, legal_name, display_name, timezone, contact_email?, contact_phone?}`, header `Idempotency-Key` **required**. Response `201 {organization, school}`.
+
+Guarantees:
+1. Authorization, then **all fields validated before any write**; invalid input (`422`) creates nothing.
+2. Least privilege forbids one database transaction (the authority and application database roles hold different rights), so onboarding is a persisted, resumable state machine: organization is born `status=INACTIVE, onboarding_status=PENDING` -> school created -> organization set `ACTIVE, COMPLETE`. A PENDING organization is never operational: no administrator can be appointed, it cannot be activated by the generic activate route, and the database refuses `ACTIVE`+`PENDING`.
+3. **If a request fails midway, retry with the same `Idempotency-Key`**; it resumes and finishes with no duplicate organization or school. If the key is lost, retrying the identical details adopts the unfinished organization.
+4. Concurrent submissions with one key are single-flight (unique key column); all get the same result.
+5. Re-submitting a school code that already belongs to a completed standalone organization -> `409`.
+6. All steps are audited (`organization.onboarding_started`, `school.standalone_initialized`, `organization.onboarding_completed`).
+
+### 5. Schools (F-06, F-10)
+
+| Method / path | Notes |
+|---|---|
+| `GET /organizations/{id}/schools` | Paginated. Organization-wide users see all schools; school-scoped users only theirs. |
+| `GET /organizations/{id}/schools/{school_id}` | `404` if not visible. |
+| `POST /organizations/{id}/schools` body `{school_code, legal_name, display_name}` -> `201` | Needs `school.manage` at organization level. Duplicate code -> `409`. |
+
+`SchoolOut`: `id, organization_id, school_code, legal_name, display_name, status, ...`.
+
+**Single-school invariant.** A `STANDALONE_SCHOOL` organization owns **exactly one** school; creating another returns `409`. Enforced in the database (composite foreign key copying the organization type to the school plus a unique key on a generated slot), so no application path can bypass it. Trusts are unlimited.
+
+### 6. Support grants (F-08)
+
+Customer-authorized, time-boxed, scoped, revocable, audited access for platform staff.
+
+| Method / path | Notes |
+|---|---|
+| `POST /organizations/{id}/support-grants` | Body `{operator_user_id, reason, actions[], scope_type, school_id?, starts_at?, expires_at, renews_grant_id?}`; header `Idempotency-Key` required. Retries return the same grant. Grants can never be made by or for the same person, nor by platform staff (`403 SELF_GRANT_FORBIDDEN`); you cannot grant actions you do not hold. |
+| `GET /organizations/{id}/support-grants` | Paginated. |
+| `POST /organizations/{id}/support-grants/{grant_id}/revoke` | Response keeps the grant's real `actions` (previously blank). Takes effect immediately. |
+
+### 7. Approvals (F-02, F-03, F-05)
+
+The server decides who may create and approve each request type. **The production registry currently has no approved types**, so `GET /organizations/{id}/approvals/types` returns `{items: [], total: 0}` and creating a request returns `422` until the Product Owner approves types (Admissions/Student/Fees policies are not invented here). Build the UI against the types endpoint, not hard-coded type names.
+
+| Method / path | Notes |
+|---|---|
+| `GET .../approvals/types` | `{request_type, description, target_kinds, actions, scopes, default_validity_seconds?...}` per registered type. |
+| `POST .../approvals` | Body `{request_type, target_kind, target_id?, requested_action, reason, scope_type, school_id?, payload?, expires_at?}`. **`required_permission` is no longer accepted** (`422`); the approver permission comes from the registry and is returned in the response. Requires the type's create permission. `expires_at` defaults to the policy default and is capped. |
+| `GET .../approvals` | `?status=PENDING\|APPROVED\|REJECTED\|CANCELLED\|EXPIRED&school_id=&limit=&offset=`. Visible to the requester, holders of the approving permission (organization-wide or for that school). A caller with no authority gets `403`. |
+| `GET .../approvals/{id}` | Request plus append-only `history`. |
+| `POST .../approvals/{id}/approve`, `/reject` | `{remarks?}`. Requester cannot decide own request. Needs the approving permission at the request's scope. |
+| `POST .../approvals/{id}/cancel` | Requester only. |
+
+Lifecycle: `PENDING -> APPROVED \| REJECTED \| CANCELLED \| EXPIRED`; an approved request may be marked executed exactly once by the owning module (backend-internal, not an HTTP route). A `PENDING` request past `expires_at` is **reported as `EXPIRED`** and cannot be decided, cancelled or executed; an expired approval cannot be executed. Decisions, cancellation and execution are refused (`409`) while the organization is inactive. Concurrent decisions: exactly one wins, the rest get `409`.
+
+**Extension contract (backend):** a future module registers an `ApprovalPolicy` (type, target kinds, actions, create permission, approve permission, scopes, validity) in `app/approvals/policy.py` after Product Owner approval. Permissions are validated against the permission catalogue at registration.
+
+### 8. Error codes used by these routes
+
+`401` no session; `403` forbidden / `CSRF_INVALID` / `SELF_GRANT_FORBIDDEN`; `404` not found or not visible; `409` conflict (idempotency mismatch, duplicate, lifecycle, single-school); `422 VALIDATION_ERROR`; `429`; `503`.
+
+### 9. Backend notes (not frontend work)
+
+- **RESOLVED (RISK-003, FOUNDATION-FIX-002):** `POST /organizations/{id}/super-admins/first` now returns **201 with an `Invitation`** (`invited_email`, `status: PENDING`) and creates no account, membership or role. Appointing again while still pending supersedes (revokes) the earlier invitation; once an administrator has ever existed it returns 409. The addressed person, signed in with that **verified** email, lists `GET /invitations/mine` (states AVAILABLE/EXPIRED/REVOKED/ACCEPTED/ORGANIZATION_INACTIVE) and accepts with `POST /invitations/{id}/accept` (session + CSRF; 403 for anyone else, with no detail). Migration `0020` makes `user_invitation.invited_by_membership_id` nullable and adds `invited_by_user_id` (platform actor) with a check that one inviter is set; its downgrade refuses while platform-invited rows exist.
+
+- Migration `0019` adds onboarding state and the single-school key; it refuses to run if a standalone organization already has more than one school (no data is deleted automatically) and its downgrade refuses while any onboarding is pending.
+- Migration `0018` was made self-contained (no application imports) and its downgrade refuses to destroy approvals or standalone classification. DDL is unchanged.
