@@ -30,6 +30,12 @@ const MESSAGES: Record<string, string> = {
   ORGANIZATION_INACTIVE: "This organization is inactive, so this cannot be done right now.",
   SELF_GRANT_FORBIDDEN: "Support access cannot be authorized by or for the same person.",
   CSRF_INVALID: "The security check failed, so nothing was changed. Reload the page and try again.",
+  // SEC-BOT-001 (Cloudflare Turnstile). Nothing was done; the widget refreshes for a new try.
+  BOT_CHECK_REQUIRED: "Complete the automated-access check, then submit again.",
+  BOT_CHECK_FAILED:
+    "The automated-access check did not succeed, so nothing was sent. Complete the check again, then submit.",
+  BOT_CHECK_UNAVAILABLE:
+    "The automated-access check is temporarily unavailable, so nothing was sent. Please try again shortly.",
 };
 
 export const messageForCode = (code: string | undefined): string | null =>

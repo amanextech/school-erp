@@ -7,6 +7,7 @@ import { ActionError, useAction } from "@/components/api-states";
 import { Button, FormField, Input, Notice, PasswordField, linkClass } from "@/design-system";
 import { forgotPassword, resetPassword } from "@/lib/api/auth";
 
+import { useBotCheck } from "./bot-check";
 import { AuthPage, PASSWORD_HINT, passwordProblems } from "./ui";
 
 export function ForgotPassword() {
@@ -14,12 +15,16 @@ export function ForgotPassword() {
   const [error, setError] = useState<string>();
   const [sent, setSent] = useState<string | null>(null);
   const { pending, failure, run } = useAction();
+  // SEC-BOT-001: recovery initiation sends a message, so each request needs a check.
+  const bot = useBotCheck("password_recovery");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!identifier.trim()) return setError("Enter your username, email address or mobile number.");
+    if (!bot.ready) return;
     setError(undefined);
-    const result = await run(() => forgotPassword(identifier.trim()));
+    const token = bot.take();
+    const result = await run(() => forgotPassword(identifier.trim(), token));
     if (result?.ok) setSent(result.data.message);
   }
 
@@ -51,8 +56,14 @@ export function ForgotPassword() {
               />
             )}
           </FormField>
+          {bot.widget}
           <ActionError failure={failure} />
-          <Button type="submit" variant="primary" className="w-full" disabled={pending}>
+          <Button
+            type="submit"
+            variant="primary"
+            className="w-full"
+            disabled={pending || !bot.ready}
+          >
             {pending ? "Sending…" : "Send reset instructions"}
           </Button>
         </form>

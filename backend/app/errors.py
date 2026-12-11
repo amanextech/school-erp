@@ -44,3 +44,11 @@ class LastAdministrator(Conflict):
 
 class ConcurrentUpdate(Conflict):
     """Someone else changed the data first. Reload and try again."""
+
+
+class LegalRequirement(ServiceError):
+    """A legal-document requirement was not met. ``reason`` is the public error code:
+    ``LEGAL_ACCEPTANCE_REQUIRED``, ``LEGAL_VERSION_INVALID``, ``LEGAL_VERSION_OUTDATED``
+    or ``LEGAL_PUBLICATION_PENDING``."""
+
+    default_reason = "LEGAL_ACCEPTANCE_REQUIRED"

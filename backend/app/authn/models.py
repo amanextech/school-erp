@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     ForeignKey,
     ForeignKeyConstraint,
@@ -204,6 +206,11 @@ class MobileRegistrationIntent(Tracked, Base):
     completed_at: Mapped[datetime | None] = mapped_column(INSTANT)
     completed_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
     otp_challenge_id: Mapped[int | None] = mapped_column(ID)
+    # Legal document versions acknowledged before the contact was collected
+    # (PRIVACY-LEGAL-001-BE): recorded against the account when it is created.
+    legal_acceptance_json: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSON(none_as_null=True)
+    )
 
 
 class MobileOtpChallenge(Tracked, Base):
@@ -288,6 +295,11 @@ class EmailRegistrationIntent(Tracked, Base):
     completed_at: Mapped[datetime | None] = mapped_column(INSTANT)
     completed_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
     otp_challenge_id: Mapped[int | None] = mapped_column(ID)
+    # Legal document versions acknowledged before the contact was collected
+    # (PRIVACY-LEGAL-001-BE): recorded against the account when it is created.
+    legal_acceptance_json: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSON(none_as_null=True)
+    )
 
 
 class EmailOtpChallenge(Tracked, Base):

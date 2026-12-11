@@ -27,7 +27,13 @@ SUPPORT = "PLATFORM_SUPPORT"
 # Emergency suspension of customer accounts. Held only when given explicitly:
 # a Platform Owner does not have it by being an owner.
 SECURITY = "PLATFORM_SECURITY"
-PLATFORM_ROLES = frozenset({OWNER, SUPPORT, SECURITY})
+# LEGAL-001 / PRIVACY-001: held only when given explicitly, never implied by ownership.
+# Drafting and publishing legal documents are separate roles (one person may be given
+# both); handling data-rights requests about platform accounts is a third.
+LEGAL_EDITOR = "PLATFORM_LEGAL_EDITOR"
+LEGAL_PUBLISHER = "PLATFORM_LEGAL_PUBLISHER"
+PRIVACY = "PLATFORM_PRIVACY"
+PLATFORM_ROLES = frozenset({OWNER, SUPPORT, SECURITY, LEGAL_EDITOR, LEGAL_PUBLISHER, PRIVACY})
 
 MAX_SUPPORT_DAYS = 7
 
@@ -54,7 +60,8 @@ class PlatformRoleAssignment(Tracked, Base):
             "operator_id", "role_code", "live_marker", name="uq_platform_role_assignment_live"
         ),
         CheckConstraint(
-            "role_code IN ('PLATFORM_OWNER', 'PLATFORM_SUPPORT', 'PLATFORM_SECURITY')",
+            "role_code IN ('PLATFORM_OWNER', 'PLATFORM_SUPPORT', 'PLATFORM_SECURITY',"
+            " 'PLATFORM_LEGAL_EDITOR', 'PLATFORM_LEGAL_PUBLISHER', 'PLATFORM_PRIVACY')",
             name="role",
         ),
         CheckConstraint("status IN ('ACTIVE', 'REVOKED')", name="status"),

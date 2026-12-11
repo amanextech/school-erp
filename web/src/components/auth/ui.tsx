@@ -10,6 +10,9 @@ import type { ApiResult } from "@/lib/api/client";
 import type { OtpRequested } from "@/lib/api/auth";
 import { messageForCode } from "@/lib/api/messages";
 import { parseInstant } from "@/lib/format";
+import type { TurnstileAction } from "@/lib/turnstile";
+
+import { useBotCheck } from "./bot-check";
 
 /** A narrow, centred page for one task. */
 export function AuthPage({
@@ -74,15 +77,19 @@ export function OtpStep({
   onResend,
   onBack,
   promise = "requested",
+  botAction,
 }: {
   requested: OtpRequested;
   destinationLabel: string;
   verifyLabel: string;
   onVerify: (code: string) => Promise<ApiResult<unknown>>;
-  onResend: () => Promise<ApiResult<OtpRequested>>;
+  /** Receives a fresh bot-check token when `botAction` is set (public journeys only). */
+  onResend: (botToken: string | null) => Promise<ApiResult<OtpRequested>>;
   onBack: () => void;
   /** "sent" only where the server states the code was sent (registration, contacts). */
   promise?: "requested" | "sent";
+  /** Public sign-in and registration: each resend is a new delivery and needs a new check. */
+  botAction?: TurnstileAction;
 }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string>();
@@ -90,6 +97,8 @@ export function OtpStep({
   const [resent, setResent] = useState(false);
   const verify = useAction();
   const resend = useAction();
+  const bot = useBotCheck(botAction ?? "login");
+  const botOn = botAction !== undefined && bot.enabled;
   const wait = useCountdown(current.resend_available_at);
   const expired = useCountdown(current.expires_at) === 0;
 
@@ -109,7 +118,9 @@ export function OtpStep({
   }
 
   async function again() {
-    const result = await resend.run(onResend);
+    if (botOn && !bot.ready) return;
+    const token = botOn ? bot.take() : null;
+    const result = await resend.run(() => onResend(token));
     if (result?.ok) {
       setCurrent(result.data);
       setCode("");
@@ -150,13 +161,14 @@ export function OtpStep({
       )}
       <ActionError failure={verify.failure} />
       <ActionError failure={resend.failure} />
+      {botOn && wait === 0 && bot.widget}
       <Button type="submit" variant="primary" className="w-full" disabled={verify.pending || expired}>
         {verify.pending ? "Checking…" : verifyLabel}
       </Button>
       <div className="grid grid-cols-2 gap-2">
         <Button
           className="whitespace-nowrap"
-          disabled={wait > 0 || resend.pending}
+          disabled={wait > 0 || resend.pending || (botOn && !bot.ready)}
           onClick={() => void again()}
         >
           {resend.pending ? "Sending…" : wait > 0 ? `Resend in ${wait}s` : "Resend code"}

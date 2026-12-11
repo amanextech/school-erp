@@ -81,6 +81,7 @@ from app.errors import (
     LastAdministrator,
     NotFound,
 )
+from app.legal import acceptance as legal_acceptance
 from app.organizations.models import ACTIVE, INACTIVE
 from app.platform.admin import _active_owners
 from app.platform.models import EmergencySuspension, PlatformOperator
@@ -225,11 +226,13 @@ def register_username_password_account(
     last_name: str,
     username: str,
     password: str,
+    legal_acceptances: object = None,
 ) -> UserAccount:
     """Register a new global ``UserAccount`` + ``PasswordCredential`` atomically.
 
     Requires no email or mobile number and grants zero Trust, School, Campus,
-    Student, or Platform privileges.
+    Student, or Platform privileges. ``legal_acceptances`` are validated (and, when
+    enforced, required) and recorded with the account in one transaction.
     """
     clean_first = text_value(first_name, "first_name", 100)
     clean_last = text_value(last_name, "last_name", 100)
@@ -243,6 +246,7 @@ def register_username_password_account(
     pw_hash = hash_password(password)
 
     with service_transaction(session):
+        legal_pairs = legal_acceptance.check_for_registration(session, legal_acceptances)
         taken = session.scalar(
             select(UserAccount.id)
             .where(UserAccount.username == normalized_username)
@@ -283,6 +287,7 @@ def register_username_password_account(
                 "credential_type": "password",
             },
         )
+        legal_acceptance.record(session, account.id, legal_pairs, context="REGISTRATION")
     return account
 
 
@@ -736,8 +741,12 @@ def begin_mobile_registration(
     first_name: str,
     last_name: str,
     mobile_number: str,
+    legal_acceptances: object = None,
 ) -> dict[str, Any]:
     """Create an expiring pending mobile registration intent without creating a UserAccount.
+
+    Legal notices are checked here, before the mobile number is stored, and kept on the
+    intent until the account exists.
 
     Never creates an authenticated session, never grants permissions, and never
     discloses whether ``mobile_number`` is already verified on an existing account.
@@ -748,6 +757,7 @@ def begin_mobile_registration(
     plaintext_token, token_digest = generate_token()
 
     with service_transaction(session):
+        legal_pairs = legal_acceptance.check_for_registration(session, legal_acceptances)
         now = session.scalar(select(UTC_NOW))
         expires_at = now + MOBILE_REGISTRATION_TTL
 
@@ -793,6 +803,7 @@ def begin_mobile_registration(
             mobile_number=normalized_mobile,
             status="PENDING_OTP",
             expires_at=expires_at,
+            legal_acceptance_json=legal_acceptance.for_intent(legal_pairs),
         )
         session.add(intent)
         session.flush()
@@ -990,6 +1001,12 @@ def complete_mobile_registration(
                         "user_account.registered_mobile",
                         created_account,
                         changes={"has_mobile": True, "mobile_verified": True},
+                    )
+                    legal_acceptance.record(
+                        session,
+                        created_account.id,
+                        legal_acceptance.from_intent(intent.legal_acceptance_json),
+                        context="REGISTRATION",
                     )
 
     if failure_reason is not None or created_account is None:
@@ -1280,8 +1297,12 @@ def begin_email_registration(
     first_name: str,
     last_name: str,
     email: str,
+    legal_acceptances: object = None,
 ) -> dict[str, Any]:
     """Create an expiring pending email registration intent without creating a UserAccount.
+
+    Legal notices are checked here, before the email address is stored, and kept on the
+    intent until the account exists.
 
     Never creates an authenticated session, never grants permissions, and never
     discloses whether ``email`` is already verified on an existing account.
@@ -1292,6 +1313,7 @@ def begin_email_registration(
     plaintext_token, token_digest = generate_token()
 
     with service_transaction(session):
+        legal_pairs = legal_acceptance.check_for_registration(session, legal_acceptances)
         now = session.scalar(select(UTC_NOW))
         expires_at = now + EMAIL_REGISTRATION_TTL
 
@@ -1337,6 +1359,7 @@ def begin_email_registration(
             email=normalized_email,
             status="PENDING_OTP",
             expires_at=expires_at,
+            legal_acceptance_json=legal_acceptance.for_intent(legal_pairs),
         )
         session.add(intent)
         session.flush()
@@ -1534,6 +1557,12 @@ def complete_email_registration(
                         "user_account.registered_email",
                         created_account,
                         changes={"has_email": True, "email_verified": True},
+                    )
+                    legal_acceptance.record(
+                        session,
+                        created_account.id,
+                        legal_acceptance.from_intent(intent.legal_acceptance_json),
+                        context="REGISTRATION",
                     )
 
     if failure_reason is not None or created_account is None:

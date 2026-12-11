@@ -650,10 +650,14 @@ def assign_role(
     school_id: int | None = None,
     starts_at: datetime | None = None,
     ends_at: datetime | None = None,
+    refuse_system_role: bool = False,
 ) -> RoleAssignment:
     """Give a member a role, organization-wide or at one school.
 
     The scope is always stated: leaving out the school never widens a grant.
+    ``refuse_system_role`` (the ordinary role-assignment route) refuses the protected
+    administrator role, but only after ``role.assign`` has been checked, so a caller
+    without that permission cannot learn which role is the protected one.
     """
     _user_context(context)
     if not isinstance(scope, ScopeType) or (scope is ScopeType.SCHOOL) != (school_id is not None):
@@ -679,6 +683,8 @@ def assign_role(
         ):
             raise Conflict("The member's account is under emergency suspension.")
         role = _owned(session, Role, organization.id, role_id)
+        if refuse_system_role and role.is_system_role:
+            raise Conflict("Super Administrator assignments must use the super-admins workflow.")
         if role.status != ACTIVE:
             raise Conflict("The role is not active.")
         if school_id is not None:
@@ -770,13 +776,20 @@ def revoke_assignment(
     *,
     assignment_id: int,
     expected_row_version: int | None = None,
+    refuse_system_role: bool = False,
 ) -> RoleAssignment:
+    """Withdraw an assignment. Existence and kind are disclosed only after the
+    caller's ``role.assign`` authority has been checked."""
     with _change(session, context) as (organization, access):
         access.require_somewhere("role.assign")
         assignment = _owned(session, RoleAssignment, organization.id, assignment_id)
         # Outside the actor's schools it does not exist for them.
         if not access.allows("role.assign", assignment.school_id):
             raise NotFound("RoleAssignment not found.")
+        if refuse_system_role and _owned(
+            session, Role, organization.id, assignment.role_id
+        ).is_system_role:
+            raise Conflict("Super Administrator revocations must use the super-admins endpoint.")
         if expected_row_version is not None:
             _check_version(assignment, expected_row_version)
         if assignment.status != ACTIVE:

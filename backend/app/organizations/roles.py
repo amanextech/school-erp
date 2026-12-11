@@ -9,18 +9,17 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audit.denials import record_refusal
-from app.authz import repository as authz_repository
 from app.authz import service as authz_service
 from app.authz.access import resolve
 from app.authz.context import ScopeType
 from app.authz.models import Permission, Role, RoleAssignment, RolePermission
 from app.authz.permissions import CATALOGUE
 from app.db.transaction import authority_operation
-from app.errors import AccessDenied, Conflict, InvalidInput, NotFound
+from app.errors import AccessDenied, InvalidInput, NotFound
 from app.organizations._guards import require_active_tenant_user
 from app.organizations.models import ACTIVE
 
@@ -352,15 +351,9 @@ def assign_role_for_user(
         action_code="role_assignment.create",
         correlation_id=correlation_id,
     )
-    with session.begin():
-        role = session.scalar(
-            select(Role).where(
-                Role.organization_id == organization_id,
-                Role.id == role_id,
-            )
-        )
-    if role is not None and role.is_system_role:
-        raise Conflict("Super Administrator assignments must use the super-admins workflow.")
+    # The protected role is refused inside the service, after the permission check
+    # (PRIVACY-LEGAL-001-BE §15): checking it here first told a caller without
+    # ``role.assign`` which role id is the Super Administrator role.
     return authz_service.assign_role(
         session,
         ctx,
@@ -370,6 +363,7 @@ def assign_role_for_user(
         school_id=school_id,
         starts_at=starts_at,
         ends_at=ends_at,
+        refuse_system_role=True,
     )
 
 
@@ -397,28 +391,12 @@ def revoke_role_assignment_for_user(
         action_code="role_assignment.revoke",
         correlation_id=correlation_id,
     )
-    with session.begin():
-        row = session.execute(
-            select(RoleAssignment, Role.is_system_role)
-            .join(
-                Role,
-                and_(
-                    Role.organization_id == RoleAssignment.organization_id,
-                    Role.id == RoleAssignment.role_id,
-                ),
-            )
-            .where(
-                RoleAssignment.organization_id == organization_id,
-                RoleAssignment.id == assignment_id,
-            )
-        ).one_or_none()
-    if row is None:
-        raise NotFound("RoleAssignment not found.")
-    if row[1]:
-        raise Conflict("Super Administrator revocations must use the super-admins endpoint.")
+    # Existence and the protected role are disclosed only after ``role.assign`` is
+    # checked inside the service (PRIVACY-LEGAL-001-BE §15).
     return authz_service.revoke_assignment(
         session,
         ctx,
         assignment_id=assignment_id,
         expected_row_version=expected_row_version,
+        refuse_system_role=True,
     )

@@ -31,6 +31,7 @@ TENANT_SUBJECTS = frozenset(
         "support_access_grant",
         "user_invitation",
         "approval_request",
+        "privacy_request",
     }
 )
 PLATFORM_SUBJECTS = frozenset(
@@ -51,6 +52,8 @@ PLATFORM_SUBJECTS = frozenset(
         "email_otp_challenge",
         "password_recovery_token",
         "contact_link_challenge",
+        "legal_document_version",
+        "privacy_request",
     }
 )
 

@@ -27,6 +27,8 @@
 
 **FOUNDATION-CLOSURE-002-ACCEPT note (10 December 2026, Claude):** full run `school-erp-verify-d4a71ec1` logged error 123 on `user_invitation` four times with no related test failure (RISK-002-A pattern); the final run `school-erp-verify-da71a059` logged none and passed `1,242/1,242`. RISK-001 and RISK-002-B remain **OPEN — MONITORING**.
 
+**PRIVACY-LEGAL-001-BE note (11 December 2026, Claude):** the SECURITY-FOUNDATION-001 observation that `POST /organizations/{id}/role-assignments` returned `409` for the Super Administrator role (and `404` for an unknown assignment on revoke) **before** checking `role.assign` is **FIXED**: the permission is now checked first, so an unauthorized member gets `403` regardless of the role or assignment id, while an authorized administrator still gets `409`. Negative tests: `test_privacy_legal_001.py::test_role_assignment_refusals_do_not_reveal_the_protected_role`. RISK-001 and RISK-002-B were not affected and remain **OPEN — MONITORING**.
+
 ## Part I — Technical risk register (preserved source)
 
 ## Foundation Technical Risks

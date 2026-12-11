@@ -43,6 +43,14 @@ PUBLIC_ROUTES = {
     "/api/v1/auth/password/forgot",
     "/api/v1/auth/password/reset",
     "/api/v1/invitations/check",
+    # PRIVACY-LEGAL-001-BE: read-only, published public legal content only (never drafts
+    # or internal documents), and the registration requirements needed before sign-up.
+    "/api/v1/legal/documents",
+    "/api/v1/legal/documents/{document_code}",
+    "/api/v1/legal/documents/{document_code}/versions",
+    "/api/v1/legal/versions/{version_id}",
+    "/api/v1/legal/registration-requirements",
+    "/api/v1/legal/purposes",
 }
 # Public mutating routes deliberately without pre-auth CSRF, with the reason.
 PUBLIC_WITHOUT_PREAUTH_CSRF = {
@@ -185,3 +193,47 @@ def test_no_mfa_surface_remains() -> None:
     props = spec["components"]["schemas"]["AuthSessionOut"]["properties"]
     assert not [k for k in props if k.startswith("mfa")]
     assert {"auth_method", "reauth_fresh", "reauthenticated_at"} <= set(props)
+
+
+# SEC-BOT-001: every public mutation either carries the Turnstile bot check or is listed
+# here with the reason it does not need one. Authenticated routes never carry it.
+BOT_CHECK_DEPENDENCY = {
+    "/api/v1/auth/login/email/otp",
+    "/api/v1/auth/login/mobile/otp",
+    "/api/v1/auth/register/username",
+    "/api/v1/auth/register/email/otp",
+    "/api/v1/auth/register/mobile/otp",
+    "/api/v1/auth/password/forgot",
+}
+# Enforced inside the shared password sign-in helper (after CSRF and the failure limit).
+BOT_CHECK_INLINE = {"/api/v1/auth/login/password", "/api/v1/auth/login/username"}
+NO_BOT_CHECK = {
+    "/api/v1/auth/callback": "IdP flow; 503 until a provider contract exists",
+    "/api/v1/auth/username-availability": "read-only lookup, rate limited; no delivery or account",
+    "/api/v1/auth/login/email/verify": "same journey as the challenged code request; attempts limited",
+    "/api/v1/auth/login/mobile/verify": "same journey as the challenged code request; attempts limited",
+    "/api/v1/auth/register/email": "creates only a 15-minute intent; its code request is challenged",
+    "/api/v1/auth/register/mobile": "creates only a 15-minute intent; its code request is challenged",
+    "/api/v1/auth/register/email/verify": "needs the code from the challenged delivery step",
+    "/api/v1/auth/register/mobile/verify": "needs the code from the challenged delivery step",
+    "/api/v1/auth/password/reset": "needs the single-use recovery token from the challenged step",
+    "/api/v1/invitations/check": "read-only lookup of a high-entropy token; no delivery or account",
+}
+
+
+def test_every_public_mutation_has_a_reviewed_bot_check_decision() -> None:
+    import inspect
+
+    from app.api import auth as auth_api
+
+    public_mutations = {
+        r.path for r in _routes() if r.path in PUBLIC_ROUTES and r.methods & MUTATING
+    }
+    reviewed = BOT_CHECK_DEPENDENCY | BOT_CHECK_INLINE | set(NO_BOT_CHECK)
+    assert public_mutations == reviewed, public_mutations ^ reviewed
+    for route in _routes():
+        checked = any(n.startswith("require_turnstile_") for n in route.names)
+        assert checked == (route.path in BOT_CHECK_DEPENDENCY), route.path
+    assert "enforce_turnstile(request, TurnstileAction.LOGIN)" in inspect.getsource(
+        auth_api._password_login
+    )

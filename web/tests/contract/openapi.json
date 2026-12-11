@@ -5967,7 +5967,7 @@
         }
        }
       },
-      "description": "Service Unavailable"
+      "description": "Bot check or rate limiter unavailable"
      }
     },
     "summary": "Login With Password",
@@ -6129,7 +6129,7 @@
         }
        }
       },
-      "description": "Service Unavailable"
+      "description": "Bot check or rate limiter unavailable"
      }
     },
     "summary": "Login With Username",

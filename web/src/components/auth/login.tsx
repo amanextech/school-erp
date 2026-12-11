@@ -33,6 +33,7 @@ import {
 } from "@/lib/identifier";
 import { useSession } from "@/lib/session";
 
+import { useBotCheck } from "./bot-check";
 import { AuthPage, OtpStep } from "./ui";
 
 export { mobileError } from "@/lib/identifier";
@@ -102,6 +103,9 @@ function UnifiedLogin({ onSignedIn }: { onSignedIn: () => void }) {
   const [errors, setErrors] = useState<{ identifier?: string; password?: string }>({});
   const [requested, setRequested] = useState<OtpRequested | null>(null);
   const { pending, failure, run, clear } = useAction();
+  // SEC-BOT-001: one check for the sign-in journey, shown only once the identifier is
+  // confirmed (never while simply browsing to the page).
+  const bot = useBotCheck("login");
 
   const detected = classifyIdentifier(identifier);
   const ambiguous = "ambiguous" in detected && detected.ambiguous;
@@ -120,8 +124,10 @@ function UnifiedLogin({ onSignedIn }: { onSignedIn: () => void }) {
     event.preventDefault();
     if (confirmed) {
       if (!password) return setErrors({ password: "Enter your password." });
+      if (!bot.ready) return;
       setErrors({});
-      const result = await run(() => loginWithPassword(confirmed, value, password));
+      const token = bot.take();
+      const result = await run(() => loginWithPassword(confirmed, value, password, token));
       if (result?.ok) {
         setPassword("");
         onSignedIn();
@@ -136,9 +142,11 @@ function UnifiedLogin({ onSignedIn }: { onSignedIn: () => void }) {
 
   async function sendCode() {
     if (confirmed !== "email" && confirmed !== "mobile") return;
+    if (!bot.ready) return;
     setPassword("");
     setErrors({});
-    const result = await run(() => requestLoginOtp(CHANNEL[confirmed], value));
+    const token = bot.take();
+    const result = await run(() => requestLoginOtp(CHANNEL[confirmed], value, token));
     if (result?.ok) setRequested(result.data);
   }
 
@@ -154,7 +162,8 @@ function UnifiedLogin({ onSignedIn }: { onSignedIn: () => void }) {
           if (result.ok) onSignedIn();
           return result;
         }}
-        onResend={() => requestLoginOtp(channel, value)}
+        onResend={(token) => requestLoginOtp(channel, value, token)}
+        botAction="login"
         onBack={() => {
           setRequested(null);
           change();
@@ -223,6 +232,7 @@ function UnifiedLogin({ onSignedIn }: { onSignedIn: () => void }) {
           autoFocus
         />
       )}
+      {onPassword && bot.widget}
       <ActionError failure={failure} />
       {failure?.code === "INVALID_CREDENTIALS" && (
         <p className="text-sm text-secondary">
@@ -234,12 +244,17 @@ function UnifiedLogin({ onSignedIn }: { onSignedIn: () => void }) {
           .
         </p>
       )}
-      <Button type="submit" variant="primary" className="w-full" disabled={pending}>
+      <Button
+        type="submit"
+        variant="primary"
+        className="w-full"
+        disabled={pending || (onPassword && !bot.ready)}
+      >
         {onPassword ? (pending ? "Signing in…" : "Sign in") : "Continue"}
       </Button>
       {(confirmed === "email" || confirmed === "mobile") && (
         <p className="text-center text-sm">
-          <LinkButton onClick={() => void sendCode()} disabled={pending}>
+          <LinkButton onClick={() => void sendCode()} disabled={pending || !bot.ready}>
             {confirmed === "email" ? "Email me a sign-in code instead" : "Text me a sign-in code instead"}
           </LinkButton>
         </p>

@@ -15,23 +15,31 @@ const SCHOOL = "Synthetic Riverside Public School";
 const LOGO = { name: "VEENAKSHARA — वीणाक्षर" };
 const state: { trust?: number; school?: number } = {};
 
+// SEC-BOT-001: the Turnstile widget's own requests and frame logs belong to Cloudflare, not
+// to this site's assets (Cloudflare documents a harmless 401 from its widget). Only that
+// origin is excluded; every request and console error of this site is still checked.
+const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
+
 /** Broken non-API requests and unexpected console errors seen on a page. */
 function watch(page: Page) {
   const problems: string[] = [];
   page.on("response", (response) => {
     const url = new URL(response.url());
+    if (url.origin === TURNSTILE_ORIGIN) return;
     if (response.status() >= 400 && !url.pathname.startsWith("/api/")) {
       problems.push(`${response.status()} ${url.pathname}`);
     }
   });
   page.on("requestfailed", (request) => {
     const url = new URL(request.url());
+    if (url.origin === TURNSTILE_ORIGIN) return;
     // Navigations cancel prefetches; that is not a broken asset.
     if (!url.pathname.startsWith("/api/") && !request.failure()?.errorText.includes("ERR_ABORTED")) {
       problems.push(`failed ${url.pathname}`);
     }
   });
   page.on("console", (message) => {
+    if (message.location().url.startsWith(TURNSTILE_ORIGIN)) return;
     // Refusals from the API (signed-out /auth/me, denied records) are expected outcomes.
     if (message.type() === "error" && !/status of 40[13489]/.test(message.text())) {
       problems.push(`console: ${message.text()}`);

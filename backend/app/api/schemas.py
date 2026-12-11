@@ -456,6 +456,19 @@ class UsernameAvailabilityOut(BaseModel):
     reason: Literal["UNAVAILABLE"] | None = None
 
 
+class LegalAcceptanceIn(BaseModel):
+    """One legal document version the person was shown and confirmed (PRIVACY-LEGAL-001-BE).
+
+    ``ACKNOWLEDGED`` for the Privacy Policy and the Personal Data Collection Notice,
+    ``ACCEPTED`` for the Terms of Service. Neither is consent to processing.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    document_version_id: int = Field(ge=1)
+    action: Literal["ACKNOWLEDGED", "ACCEPTED"]
+
+
 class UsernameRegisterIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -464,6 +477,8 @@ class UsernameRegisterIn(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=128)
     password_confirmation: str = Field(min_length=1, max_length=128)
+    # Optional until enforcement is enabled; see GET /legal/registration-requirements.
+    legal_acceptances: list[LegalAcceptanceIn] | None = Field(default=None, max_length=10)
 
 
 class UsernameRegisterOut(BaseModel):
@@ -481,6 +496,8 @@ class MobileRegisterIn(BaseModel):
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
     mobile_number: str = Field(min_length=4, max_length=32)
+    # Optional until enforcement is enabled; see GET /legal/registration-requirements.
+    legal_acceptances: list[LegalAcceptanceIn] | None = Field(default=None, max_length=10)
 
 
 class MobileRegisterOut(BaseModel):
@@ -564,6 +581,8 @@ class EmailRegisterIn(BaseModel):
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str = Field(min_length=1, max_length=100)
     email: str = Field(min_length=3, max_length=254)
+    # Optional until enforcement is enabled; see GET /legal/registration-requirements.
+    legal_acceptances: list[LegalAcceptanceIn] | None = Field(default=None, max_length=10)
 
 
 class EmailRegisterOut(BaseModel):

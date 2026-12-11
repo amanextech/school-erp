@@ -32,6 +32,7 @@ import {
   type IdentifierKind,
 } from "@/lib/identifier";
 
+import { useBotCheck } from "./bot-check";
 import { AuthPage, OtpStep, PASSWORD_HINT, passwordProblems } from "./ui";
 
 const CHANNEL = { email: "EMAIL", mobile: "SMS" } as const;
@@ -101,12 +102,16 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
   const [intent, setIntent] = useState<RegistrationIntent | null>(null);
   const [otp, setOtp] = useState<OtpRequested | null>(null);
   const { pending, failure, run, clear } = useAction();
+  // SEC-BOT-001: account creation and every code delivery need a fresh check.
+  const bot = useBotCheck("register");
 
   const detected = classifyIdentifier(identifier);
   const ambiguous = "ambiguous" in detected && detected.ambiguous;
   const kind: IdentifierKind | "empty" | "unknown" =
     ambiguous && asUsername ? "username" : detected.kind;
   const locked = username !== null || intent !== null;
+  // The username availability check sends nothing and creates nothing, so it needs no token.
+  const needsBotCheck = username !== null || intent !== null || kind === "email" || kind === "mobile";
 
   function change() {
     setUsername(null);
@@ -120,8 +125,9 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
   }
 
   // The intent is created once; sending the code can be retried without making another.
-  async function sendCode(channel: "EMAIL" | "SMS", token: string) {
-    const code = await run(() => requestRegistrationOtp(channel, token));
+  async function sendCode(channel: "EMAIL" | "SMS", intentToken: string) {
+    const botToken = bot.take();
+    const code = await run(() => requestRegistrationOtp(channel, intentToken, botToken));
     if (code?.ok) setOtp(code.data);
   }
 
@@ -133,9 +139,13 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
       const found = passwordProblems(password, confirmation);
       const problems = { ...named, password: found.password, confirmation: found.confirmation };
       setErrors(problems);
-      if (Object.values(problems).some(Boolean)) return;
+      if (Object.values(problems).some(Boolean) || !bot.ready) return;
+      const botToken = bot.take();
       const result = await run(() =>
-        registerWithUsername({ ...names, username, password, password_confirmation: confirmation }),
+        registerWithUsername(
+          { ...names, username, password, password_confirmation: confirmation },
+          botToken,
+        ),
       );
       if (result?.ok) {
         setPassword("");
@@ -145,7 +155,10 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
       return;
     }
 
-    if (intent && contact) return void (await sendCode(CHANNEL[contact.kind], intent.intent_token));
+    if (intent && contact) {
+      if (!bot.ready) return;
+      return void (await sendCode(CHANNEL[contact.kind], intent.intent_token));
+    }
 
     const problem =
       kind === "username" ? usernameError(identifier) : identifierError(identifier, kind);
@@ -166,6 +179,7 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
     }
 
     const channel = CHANNEL[kind];
+    if (!bot.ready) return;
     const started = await run(() => startContactRegistration(channel, { ...names, target: value }));
     if (!started?.ok) return;
     setContact({ kind, target: value });
@@ -187,7 +201,8 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
           if (result.ok) onDone();
           return result;
         }}
-        onResend={() => requestRegistrationOtp(channel, held.intent_token)}
+        onResend={(token) => requestRegistrationOtp(channel, held.intent_token, token)}
+        botAction="register"
         onBack={change}
       />
     );
@@ -304,8 +319,14 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
           />
         </>
       )}
+      {needsBotCheck && bot.widget}
       <ActionError failure={failure} />
-      <Button type="submit" variant="primary" className="w-full" disabled={pending}>
+      <Button
+        type="submit"
+        variant="primary"
+        className="w-full"
+        disabled={pending || (needsBotCheck && !bot.ready)}
+      >
         {label}
       </Button>
     </form>

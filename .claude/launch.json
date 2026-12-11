@@ -4,15 +4,46 @@
     {
       "name": "mock-api",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--dir", "web", "mock-api"],
+      "runtimeArgs": [
+        "--dir",
+        "web",
+        "mock-api"
+      ],
       "port": 8099
     },
     {
       "name": "web-dev-mock",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--dir", "web", "dev", "--port", "3200"],
-      "env": { "SCHOOL_ERP_API_ORIGIN": "http://127.0.0.1:8099" },
+      "runtimeArgs": [
+        "--dir",
+        "web",
+        "dev",
+        "--port",
+        "3200"
+      ],
+      "env": {
+        "SCHOOL_ERP_API_ORIGIN": "http://127.0.0.1:8099"
+      },
       "port": 3200
+    },
+    {
+      "name": "web-prod-mock",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "web",
+        "exec",
+        "next",
+        "start",
+        "--port",
+        "3210",
+        "--hostname",
+        "127.0.0.1"
+      ],
+      "env": {
+        "SCHOOL_ERP_API_ORIGIN": "http://127.0.0.1:8099"
+      },
+      "port": 3210
     }
   ]
 }

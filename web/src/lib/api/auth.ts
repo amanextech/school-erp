@@ -6,6 +6,7 @@
  * signed-in person use the session CSRF token. See client.ts.
  */
 
+import { botCheckHeaders } from "../turnstile";
 import { publicPost, request, type ApiResult } from "./client";
 
 export type AuthMethod = "PASSWORD" | "MOBILE_OTP" | "EMAIL_OTP" | "EXTERNAL_IDP";
@@ -137,13 +138,23 @@ export const loginWithPassword = (
   identifier_type: PasswordIdentifierType,
   identifier: string,
   password: string,
+  botToken?: string | null,
 ) =>
-  publicPost<SessionInfo>("/auth/login/password", { identifier_type, identifier, password });
+  publicPost<SessionInfo>(
+    "/auth/login/password",
+    { identifier_type, identifier, password },
+    { headers: botCheckHeaders(botToken) },
+  );
 
-export const requestLoginOtp = (channel: "EMAIL" | "SMS", target: string) =>
+/** Bot-checked (SEC-BOT-001): each request, including a resend, needs a fresh token. */
+export const requestLoginOtp = (channel: "EMAIL" | "SMS", target: string, botToken?: string | null) =>
   channel === "EMAIL"
-    ? publicPost<OtpRequested>("/auth/login/email/otp", { email: target })
-    : publicPost<OtpRequested>("/auth/login/mobile/otp", { mobile_number: target });
+    ? publicPost<OtpRequested>("/auth/login/email/otp", { email: target }, { headers: botCheckHeaders(botToken) })
+    : publicPost<OtpRequested>(
+        "/auth/login/mobile/otp",
+        { mobile_number: target },
+        { headers: botCheckHeaders(botToken) },
+      );
 
 export const verifyLoginOtp = (channel: "EMAIL" | "SMS", target: string, otp_code: string) =>
   channel === "EMAIL"
@@ -165,7 +176,11 @@ export const checkUsername = (username: string) =>
 
 export const registerWithUsername = (
   body: Names & { username: string; password: string; password_confirmation: string },
-) => publicPost<{ user_id: number; username: string }>("/auth/register/username", body);
+  botToken?: string | null,
+) =>
+  publicPost<{ user_id: number; username: string }>("/auth/register/username", body, {
+    headers: botCheckHeaders(botToken),
+  });
 
 export const startContactRegistration = (
   channel: "EMAIL" | "SMS",
@@ -183,10 +198,15 @@ export const startContactRegistration = (
         mobile_number: body.target,
       });
 
-export const requestRegistrationOtp = (channel: "EMAIL" | "SMS", intent_token: string) =>
+export const requestRegistrationOtp = (
+  channel: "EMAIL" | "SMS",
+  intent_token: string,
+  botToken?: string | null,
+) =>
   publicPost<OtpRequested>(
     channel === "EMAIL" ? "/auth/register/email/otp" : "/auth/register/mobile/otp",
     { intent_token },
+    { headers: botCheckHeaders(botToken) },
   );
 
 export const completeRegistration = (
@@ -200,8 +220,12 @@ export const completeRegistration = (
   );
 
 // --- Password recovery and change -----------------------------------------------
-export const forgotPassword = (identifier: string) =>
-  publicPost<{ status: string; message: string }>("/auth/password/forgot", { identifier });
+export const forgotPassword = (identifier: string, botToken?: string | null) =>
+  publicPost<{ status: string; message: string }>(
+    "/auth/password/forgot",
+    { identifier },
+    { headers: botCheckHeaders(botToken) },
+  );
 
 export const resetPassword = (body: {
   token: string;

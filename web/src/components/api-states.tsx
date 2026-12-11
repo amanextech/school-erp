@@ -74,7 +74,13 @@ export function useAction() {
 }
 
 /** Refusals whose own message must not be replaced by a permission explanation. */
-const SECURITY_CODES = ["CSRF_INVALID", "SESSION_CHANGED"];
+const SECURITY_CODES = [
+  "CSRF_INVALID",
+  "SESSION_CHANGED",
+  "BOT_CHECK_REQUIRED",
+  "BOT_CHECK_FAILED",
+  "BOT_CHECK_UNAVAILABLE",
+];
 
 /** A failed action, with wording for the case where the server only says "no". */
 export function ActionError({

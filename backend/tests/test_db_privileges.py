@@ -74,6 +74,17 @@ EVENT_INSERT = {
         "correlation_id",
     },
 }
+# Append-only legal and privacy evidence: never the id or the time (PRIVACY-LEGAL-001-BE).
+EVIDENCE_INSERT = {
+    "policy_acceptance": {"user_id", "document_version_id", "action", "context", "correlation_id"},
+    "consent_record": {
+        "user_id", "purpose_id", "notice_version_id", "event_type", "context", "correlation_id",
+    },
+    "privacy_request_event": {
+        "request_id", "actor_type", "actor_user_id", "from_status", "to_status", "note",
+        "correlation_id",
+    },
+}
 APP_WRITES = {
     "organization": (
         None,
@@ -186,8 +197,23 @@ AUTHORITY_WRITES = {
         | COMMON,
     ),
     **{table: (columns, set()) for table, columns in EVENT_INSERT.items()},
+    # PRIVACY-LEGAL-001-BE: published text (title, content, hash) is never updatable.
+    "legal_document_version": (
+        "*",
+        {"status", "effective_from", "supersedes_version_id", "published_at",
+         "published_by_user_id"} | COMMON,
+    ),
+    "privacy_request": ("*", {"status", "closed_at"} | COMMON),
+    **{table: (columns, set()) for table, columns in EVIDENCE_INSERT.items()},
 }
-READ_ONLY = {"permission", "platform_operator", "platform_role_assignment", "platform_bootstrap"}
+READ_ONLY = {
+    "permission",
+    "platform_operator",
+    "platform_role_assignment",
+    "platform_bootstrap",
+    "legal_document",
+    "processing_purpose",
+}
 EVERY_TABLE = sorted(APP_WRITES.keys() | AUTHORITY_WRITES.keys() | READ_ONLY)
 DATABASES = [DEV_DATABASE, TEST_DATABASE]
 WRITERS = {
@@ -317,6 +343,42 @@ def test_writers_cannot_write_platform_or_catalogue_tables(
     column = "operator_id" if table == "platform_bootstrap" else "id"
     _assert_denied(engine, f"UPDATE {database}.{table} SET {column} = {column} WHERE 1 = 0")
     _assert_denied(engine, f"INSERT INTO {database}.{table} (id) SELECT 1 FROM DUAL WHERE 1 = 0")
+
+
+@pytest.mark.parametrize("identity", WRITERS)
+@pytest.mark.parametrize("database", DATABASES)
+@pytest.mark.parametrize("table", sorted(EVIDENCE_INSERT))
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE {table} SET correlation_id = correlation_id WHERE 1 = 0",
+        "UPDATE {table} SET occurred_at = occurred_at WHERE 1 = 0",
+        "DELETE FROM {table} WHERE 1 = 0",
+        "INSERT INTO {table} (id) SELECT 1 FROM DUAL WHERE 1 = 0",
+        "INSERT INTO {table} (occurred_at) SELECT NOW() FROM DUAL WHERE 1 = 0",
+        "TRUNCATE TABLE {table}",
+    ],
+    ids=["edit", "time", "delete", "chosen id", "back-date", "truncate"],
+)
+def test_legal_and_privacy_evidence_is_append_only(
+    request: pytest.FixtureRequest, identity: str, database: str, table: str, statement: str
+) -> None:
+    _assert_denied(
+        request.getfixturevalue(identity), statement.format(table=f"{database}.{table}")
+    )
+
+
+@pytest.mark.parametrize("identity", WRITERS)
+@pytest.mark.parametrize("database", DATABASES)
+@pytest.mark.parametrize("column", ["title", "content", "content_sha256", "document_id"])
+def test_published_legal_text_cannot_be_rewritten(
+    request: pytest.FixtureRequest, identity: str, database: str, column: str
+) -> None:
+    engine = request.getfixturevalue(identity)
+    _assert_denied(
+        engine,
+        f"UPDATE {database}.legal_document_version SET {column} = {column} WHERE 1 = 0",
+    )
 
 
 @pytest.mark.parametrize("identity", WRITERS)

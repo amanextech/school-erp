@@ -101,6 +101,7 @@ from app.authn.phones import mask_mobile_number, normalize_mobile_number
 from app.authn.policy import SessionPolicy
 from app.authn.proxy import resolve_client_ip
 from app.authn.tokens import hash_token
+from app.authn.turnstile import TurnstileAction, enforce_turnstile, require_turnstile
 from app.authz.access import resolve
 from app.authz.context import AuthContext, ScopeType
 from app.authz.models import OrganizationMembership, Role, UserAccount
@@ -214,6 +215,10 @@ def configure_auth_rate_limiters(
     )
     app.state.login_target_limiter = SharedRateLimiter(
         namespace="login_target", backend=backend, window=300, per_key=30, per_actor=30
+    )
+    # SEC-BOT-001: repeated failed bot checks from one client stop before any provider call.
+    app.state.turnstile_failure_limiter = SharedRateLimiter(
+        namespace="turnstile_failure", backend=backend, window=300, per_key=10, per_actor=20
     )
 
 
@@ -446,6 +451,7 @@ _PASSWORD_LOGIN_RESPONSES = {
     403: {"model": ErrorResponse, "description": "Invalid or missing CSRF token"},
     422: {"model": ErrorResponse},
     429: {"model": ErrorResponse, "description": "Rate limit exceeded"},
+    503: {"model": ErrorResponse, "description": "Bot check or rate limiter unavailable"},
 }
 
 
@@ -502,6 +508,10 @@ def _password_login(
                 "message": "Too many login attempts. Please try again later.",
             },
         )
+
+    # SEC-BOT-001: the bot check runs after CSRF and the failure-limit check, before any
+    # credential work; it never replaces either.
+    enforce_turnstile(request, TurnstileAction.LOGIN)
 
     try:
         identity = authn_accounts.authenticate_password(
@@ -900,7 +910,7 @@ def _validate_username_register_request(
     "/register/username",
     response_model=UsernameRegisterOut,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(_require_pre_auth_csrf)],
+    dependencies=[Depends(_require_pre_auth_csrf), Depends(require_turnstile(TurnstileAction.REGISTER))],
     responses={
         403: {"model": ErrorResponse, "description": "Invalid or missing pre-auth CSRF token"},
         409: {"model": ErrorResponse},
@@ -927,6 +937,7 @@ def register_username_endpoint(
         last_name=payload.last_name,
         username=payload.username,
         password=payload.password,
+        legal_acceptances=payload.legal_acceptances,
     )
     return UsernameRegisterOut(
         user_id=account.id,
@@ -989,6 +1000,7 @@ def register_mobile_endpoint(
         first_name=payload.first_name,
         last_name=payload.last_name,
         mobile_number=payload.mobile_number,
+        legal_acceptances=payload.legal_acceptances,
     )
     response.headers["Cache-Control"] = "no-store"
     return MobileRegisterOut(**result)
@@ -1012,7 +1024,7 @@ def _require_sms_adapter(request: Request) -> SmsDeliveryAdapter:
     "/register/mobile/otp",
     response_model=OtpChallengeOut,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(_require_pre_auth_csrf)],
+    dependencies=[Depends(_require_pre_auth_csrf), Depends(require_turnstile(TurnstileAction.REGISTER))],
     responses={
         403: {"model": ErrorResponse},
         422: {"model": ErrorResponse},
@@ -1128,7 +1140,7 @@ def verify_mobile_registration_otp(
     "/login/mobile/otp",
     response_model=MobileLoginOtpRequestOut,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(_require_pre_auth_csrf)],
+    dependencies=[Depends(_require_pre_auth_csrf), Depends(require_turnstile(TurnstileAction.LOGIN))],
     responses={
         403: {"model": ErrorResponse},
         422: {"model": ErrorResponse},
@@ -1315,6 +1327,7 @@ def register_email_endpoint(
         first_name=payload.first_name,
         last_name=payload.last_name,
         email=payload.email,
+        legal_acceptances=payload.legal_acceptances,
     )
     response.headers["Cache-Control"] = "no-store"
     return EmailRegisterOut(**result)
@@ -1338,7 +1351,7 @@ def _require_email_adapter(request: Request) -> EmailDeliveryAdapter:
     "/register/email/otp",
     response_model=EmailOtpChallengeOut,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(_require_pre_auth_csrf)],
+    dependencies=[Depends(_require_pre_auth_csrf), Depends(require_turnstile(TurnstileAction.REGISTER))],
     responses={
         401: {"model": ErrorResponse},
         403: {"model": ErrorResponse},
@@ -1455,7 +1468,7 @@ def verify_email_registration_otp(
     "/login/email/otp",
     response_model=EmailLoginOtpRequestOut,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(_require_pre_auth_csrf)],
+    dependencies=[Depends(_require_pre_auth_csrf), Depends(require_turnstile(TurnstileAction.LOGIN))],
     responses={
         403: {"model": ErrorResponse},
         422: {"model": ErrorResponse},
@@ -1599,7 +1612,7 @@ def verify_email_login_otp(
     "/password/forgot",
     response_model=PasswordForgotOut,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(_require_pre_auth_csrf)],
+    dependencies=[Depends(_require_pre_auth_csrf), Depends(require_turnstile(TurnstileAction.PASSWORD_RECOVERY))],
     responses={
         403: {"model": ErrorResponse},
         422: {"model": ErrorResponse},

@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+import { httpsOnlyFromEnv, securityHeaders } from "./security-headers.mjs";
+
 // Where the FastAPI server runs, e.g. http://127.0.0.1:8000. The browser then calls
 // the API on this site's own origin, so the session cookie stays first-party.
 const apiOrigin = process.env.SCHOOL_ERP_API_ORIGIN;
@@ -16,14 +18,23 @@ const nextConfig: NextConfig = {
       ? [{ source: "/api/v1/:path*", destination: `${apiOrigin}/api/v1/:path*` }]
       : [];
   },
-  // Invitation links carry a secret in the address.
+  // SEC-APP-001: one security-header policy for every page (see security-headers.mjs).
+  // Later entries override earlier ones for the same header, so the global policy is first.
   async headers() {
     return [
+      {
+        source: "/:path*",
+        headers: securityHeaders({
+          dev: process.env.NODE_ENV === "development",
+          httpsOnly: httpsOnlyFromEnv(),
+        }),
+      },
+      // Invitation links carry a secret in the address.
       { source: "/invitations/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       // Recovery links carry a one-time secret, and no page of this site is cached publicly.
       { source: "/reset-password", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       {
-        source: "/(login|register|forgot-password|reset-password|account/:path*)",
+        source: "/(login|register|forgot-password|reset-password|account/:path*|trusts/:path*|invitations/:path*)",
         headers: [{ key: "Cache-Control", value: "no-store" }],
       },
     ];

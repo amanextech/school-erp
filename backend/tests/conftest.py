@@ -31,6 +31,14 @@ from app.db.safety import (
 )
 from app.platform import admin as platform_admin
 
+# SECURITY-FOUNDATION-001: the real Cloudflare Siteverify check needs outbound HTTPS, so it is
+# collected only on request (SCHOOL_ERP_TURNSTILE_PROVIDER_TEST=1) instead of being skipped,
+# which keeps "a skipped test fails the run" meaningful for the regular suite.
+collect_ignore = (
+    []
+    if os.environ.get("SCHOOL_ERP_TURNSTILE_PROVIDER_TEST") == "1"
+    else ["test_turnstile_provider.py"]
+)
 
 def _guarded(settings: DatabaseSettings) -> DatabaseSettings:
     try:
@@ -132,6 +140,13 @@ def scratch_table(migrator_engine: Engine) -> Iterator[str]:
 # Every table holding test rows, children first. The permission catalogue is seeded
 # by migration and stays.
 ORGANIZATION_TABLES = (
+    # PRIVACY-LEGAL-001-BE evidence and synthetic document versions (the document and
+    # purpose catalogues are seeded by migration and stay).
+    "privacy_request_event",
+    "privacy_request",
+    "consent_record",
+    "policy_acceptance",
+    "legal_document_version",
     "auth_session",
     "external_identity",
     "user_invitation",
@@ -188,6 +203,8 @@ def _empty_organization_tables(engine: Engine) -> None:
             connection.execute(text("DELETE FROM notification_obligation"))
             connection.execute(text("DELETE FROM recovery_case"))
             connection.execute(text("DELETE FROM suspension_review"))
+        if "legal_document_version" in present:
+            connection.execute(text("UPDATE legal_document_version SET supersedes_version_id = NULL"))
         for table in ORGANIZATION_TABLES:
             if table in present:
                 connection.execute(text(f"DELETE FROM {table}"))

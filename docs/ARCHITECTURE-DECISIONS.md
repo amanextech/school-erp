@@ -463,3 +463,24 @@ Local only: not committed, not run on hosted CI, not reachable over HTTP.
 - An external identity provider's verified-email claim is **not** sufficient. A trustworthy, explicitly validated assertion may satisfy the requirement only through a separately approved identity-provider contract; none is approved, so the rule fails closed.
 - Platform authority is never inferred from an email address or domain, and no email or mobile is marked verified automatically.
 - Implementation and evidence: [PLATFORM-ADMINISTRATION.md](completed-work/PLATFORM-ADMINISTRATION.md).
+
+## SECURITY-FOUNDATION-001 — Bot protection and application hardening (11 December 2026)
+
+**Status:** the Product Owner's `SECURITY-FOUNDATION-001` assignment directed the use of Cloudflare Turnstile in Managed mode with server-side verification, OWASP ASVS Level 2 as a reference (no compliance claim), and the security-header, tenant-verification and documentation scope. The work is **implemented and verified locally; Product Owner acceptance is pending.** **No new approved decision record is added** — the count remains **121**. The engineering choices below are **ENGINEERING (pending acceptance)**, not product decisions; the future production Cloudflare posture is **PROPOSED**.
+
+- Turnstile challenges only the public, unauthenticated, costly operations (password sign-in, sign-in and registration codes, username registration, password-recovery request); authenticated users are never challenged. The API verifies every token with Siteverify (hostname, action, single use, bounded timeout) and fails closed; staging/production refuse to start with protection off or with Cloudflare test secrets.
+- Security headers on API and pages; the web CSP keeps `'unsafe-inline'` for scripts and styles as a documented exception required by Next.js Partial Prerendering.
+- Mandatory security requirements for future modules (tenant/school scoping, non-disclosure, no PII in logs, sort allow-lists, isolation tests) are **documented requirements**, not yet implemented code.
+- Full detail, evidence and limitations: [APPLICATION-SECURITY.md](APPLICATION-SECURITY.md).
+
+## PRIVACY-LEGAL-001-BE — Legal and privacy foundation, backend (11 December 2026)
+
+**Status:** implemented by Claude under the Product Owner's PRIVACY-LEGAL-001-BE assignment (LEGAL-001, PRIVACY-001); **accepted by the Product Owner for backend and database development scope on 11 December 2026 (GIT-CHECKPOINT-003); qualified legal review, publication and enforcement pending.** The Product Owner principles in that assignment (mandatory shared foundation; separate Fiduciary and Processor contexts; no unrestricted operator access; four distinct events — acknowledgement, Terms acceptance, purpose consent, withdrawal; no generic accepted flag; optional consent never a registration condition) are applied as directed. **No new approved decision record is added** — the count remains **121**. The items below are **ENGINEERING (pending acceptance)**:
+
+- Versioned legal documents with immutable published versions (Markdown only, hashed), separate `PLATFORM_LEGAL_EDITOR` and `PLATFORM_LEGAL_PUBLISHER` roles, and an internal audience for future documents; migration `0021` publishes nothing.
+- Append-only, minimal evidence tables for acknowledgement/acceptance and consent; no IP, user agent, headers or tokens stored.
+- Registration activation controlled by `SCHOOL_ERP_LEGAL_ACCEPTANCE` (`optional` | `enforce`; production defaults to and requires `enforce`, failing closed with `503` until documents are published).
+- Every seeded processing purpose has legal basis `REVIEW_REQUIRED`; no purpose is consent-based until legal review.
+- Data-rights and grievance requests with per-request history, institution-only handling via new permissions `privacy_request.view` / `.manage`, `PLATFORM_PRIVACY` for platform-account requests only, and no automatic export or deletion.
+- §15 correction: role-assignment and revocation routes check `role.assign` before revealing whether a role is the Super Administrator role or an assignment exists.
+- Detail, legal caveats and launch dependencies: [PRIVACY-AND-DATA-PROTECTION.md](PRIVACY-AND-DATA-PROTECTION.md).

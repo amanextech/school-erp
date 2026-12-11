@@ -16,6 +16,15 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 <!-- END:nextjs-agent-upgrade -->
 
+## Frontend ownership (GOV-001, 11 December 2026)
+
+The root [`AGENTS.md`](../AGENTS.md) is authoritative for agent responsibilities, cross-agent coordination and the mandatory testing efficiency policy; it is not repeated here.
+
+- **Owner:** Antigravity owns this directory (Next.js, React, TypeScript, design and user experience, responsive layouts, frontend security, integration with approved backend APIs) and its verification (TypeScript, ESLint, Vitest, Playwright/browser). Claude may change files here only with explicit Product Owner authorization.
+- **Backend boundary:** do not modify `backend/`, database schemas or migrations without explicit Product Owner authorization. Integrate only with the approved contracts (`docs/FOUNDATION-API-REFERENCE.md`, `tests/contract/openapi.json`); report contract gaps or backend defects to the Solution Architect instead of working around them in the UI.
+- **Frontend testing:** run focused Vitest specs and the affected Playwright specs. Run the full Vitest or Playwright suite, or a repeated production build, only with Product Owner authorization. Browser runs use `infrastructure/e2e-environment.ps1` (disposable stack). Add `-Turnstile` when a change touches the bot check (`src/components/auth/bot-check.tsx`, `src/lib/turnstile.ts`); it uses only Cloudflare's published test keys.
+- **Security headers:** the CSP lives in `security-headers.mjs` and is applied by `next.config.ts`. Any new external origin, inline-script need or relaxation needs a recorded reason in `docs/APPLICATION-SECURITY.md`. `'unsafe-inline'` is an acknowledged residual risk, not a pattern to extend.
+
 ## School ERP Frontend Governance (Checkpoint 004-F)
 
 - **Product identity (BRAND-001):** The product is VEENAKSHARA ([docs/BRAND-GUIDELINES.md](../docs/BRAND-GUIDELINES.md)). Use the `BrandLogo`, `BrandEmblem` and `BrandIdentity` components from `@/design-system` and the `brand-navy` / `brand-purple` / `brand-gold` tokens; never copy logo markup into screens, redraw the artwork or overwrite files in `public/brand/`. The application bar names only an institution the server reported for the signed-in user.

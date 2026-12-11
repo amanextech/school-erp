@@ -26,6 +26,9 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "support_grant.view": ("View support access granted to the vendor", False),
     "support_grant.authorize": ("Grant and revoke vendor support access", False),
     "audit.view": ("View the audit and security history", True),
+    # PRIVACY-001: requests addressed to the organization as Data Fiduciary.
+    "privacy_request.view": ("View data-rights and grievance requests", False),
+    "privacy_request.manage": ("Handle data-rights and grievance requests", False),
 }
 
 ALL = frozenset(CATALOGUE)

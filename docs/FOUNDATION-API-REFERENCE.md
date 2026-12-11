@@ -8,10 +8,13 @@
 
 **Current status (agent reports, 10 December 2026):** Auth/Trust frontend and backend verified locally; current Alembic head `0020`; invitation acceptance uses the verified email account; no standalone TOTP/MFA; production approval-policy registry remains empty.
 
+> **PRIVACY-LEGAL-001-BE — 11 December 2026 (Claude).** Adds Part III (26 paths), optional `legal_acceptances` on the three registration requests, permissions `privacy_request.view` / `privacy_request.manage`, platform roles `PLATFORM_LEGAL_EDITOR`, `PLATFORM_LEGAL_PUBLISHER`, `PLATFORM_PRIVACY`, and migration `0021` (new head). Role-assignment routes now check permission before revealing the Super Administrator role (§15). Frontend integration pending Antigravity.
+
 ## Navigation
 
 - Part I: Authentication routes, CSRF, OTP, recovery, contacts, sessions and invitations.
 - Part II: Organizations, Trusts, standalone schools, support grants and approvals.
+- Part III: Legal documents, notices, consent and data-rights requests (PRIVACY-LEGAL-001-BE).
 
 ---
 
@@ -32,7 +35,9 @@ Base path: `/api/v1`. All bodies are JSON. Cookies are `HttpOnly`, `SameSite`, `
 | Pre-auth CSRF | `GET /auth/login/csrf` sets cookie `school_erp_login_csrf` and returns `csrf_token` (valid 15 min). Send the token as `X-CSRF-Token` with the cookie on every **public mutation**: login (username/OTP verify), register (username/mobile/email and their OTP/verify), login-OTP request, password forgot/reset. Public read-only `POST /auth/username-availability` needs no CSRF (rate limited). |
 | Error envelope | Every error (incl. 404, 405, 422, 429, 500, 503) is `{"code","message","details","correlation_id"}`. `correlation_id` equals response header `X-Correlation-ID`; a client may send its own `X-Correlation-ID` (8-64 chars `A-Za-z0-9._-`), otherwise one is generated. 500 bodies are generic; show the `correlation_id` to support. Validation errors are `422 VALIDATION_ERROR` with sanitised `details` (submitted secrets are never echoed). |
 | Rate limits | `429 RATE_LIMITED` (or `OTP_COOLDOWN`) with `Retry-After`. Limiter outage fails closed: `503 RATE_LIMITER_UNAVAILABLE`. |
-| Caching | Auth responses send `Cache-Control: no-store`. |
+| Caching | Auth responses send `Cache-Control: no-store`. Since `SECURITY-FOUNDATION-001` every API response does. |
+| Bot check (`SECURITY-FOUNDATION-001`) | When the API runs with `SCHOOL_ERP_TURNSTILE_MODE=enforce` (mandatory in staging/production), these routes also need header `X-Turnstile-Token` carrying a fresh, single-use Cloudflare Turnstile token for the stated action: `POST /auth/login/password` and `/login/username` (`login`), `/login/email/otp` and `/login/mobile/otp` (`login`), `/register/username`, `/register/email/otp` and `/register/mobile/otp` (`register`), `/password/forgot` (`password_recovery`). Checked after pre-auth CSRF and before anything else. Missing → `403 BOT_CHECK_REQUIRED`; invalid, expired, reused, wrong hostname or wrong action → `403 BOT_CHECK_FAILED` (generic message); Cloudflare unreachable or misconfigured → `503 BOT_CHECK_UNAVAILABLE` (never a silent bypass); more than 10 refused tokens per client in 5 min → `429 RATE_LIMITED`. Authenticated routes never need it. Details: [APPLICATION-SECURITY.md](APPLICATION-SECURITY.md) §2. |
+| Security headers (`SECURITY-FOUNDATION-001`) | Every API response sends `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`/`-Resource-Policy: same-origin`, and HSTS in staging/production only. `/docs` and `/redoc` are disabled in staging/production. |
 
 ### 2. Login
 
@@ -213,3 +218,57 @@ Lifecycle: `PENDING -> APPROVED \| REJECTED \| CANCELLED \| EXPIRED`; an approve
 
 - Migration `0019` adds onboarding state and the single-school key; it refuses to run if a standalone organization already has more than one school (no data is deleted automatically) and its downgrade refuses while any onboarding is pending.
 - Migration `0018` was made self-contained (no application imports) and its downgrade refuses to destroy approvals or standalone classification. DDL is unchanged.
+
+---
+
+## Part III — Legal and privacy API (backend, PRIVACY-LEGAL-001-BE)
+
+Background, legal caveats and frontend sequencing: [`docs/PRIVACY-AND-DATA-PROTECTION.md`](PRIVACY-AND-DATA-PROTECTION.md). All paths are under `/api/v1`; every response is `Cache-Control: no-store`; errors use the standard envelope `{code, message, details, correlation_id}`.
+
+### 1. Public (no session)
+| Method and path | Result |
+|---|---|
+| `GET /legal/documents` | The seven public documents with their current published versions (summaries) |
+| `GET /legal/documents/{code}?language=` | Current published version with `content` (Markdown, `content_format: text/markdown`) and `content_sha256`; 404 if none or internal |
+| `GET /legal/documents/{code}/versions` | Published history, newest first (future-dated versions excluded) |
+| `GET /legal/versions/{id}` | One published public version (drafts, discarded and internal versions: 404) |
+| `GET /legal/registration-requirements?language=` | `requirements[]` (`document_code`, required `action`, current `version` or `null`), `publication_complete`, `enforced`, `activation_state` |
+| `GET /legal/purposes` | Processing purposes: code, description, data categories, `processing_context`, `legal_basis`, `consent_required`, `optional`, notice document |
+
+Render content as text-only Markdown; never inject it as HTML.
+
+### 2. Registration
+`POST /auth/register/username`, `/auth/register/mobile` and `/auth/register/email` accept optional `legal_acceptances: [{document_version_id, action: ACKNOWLEDGED|ACCEPTED}]` (max 10). Data Collection Notice and Privacy Policy are `ACKNOWLEDGED`; Terms of Service is `ACCEPTED`. In `optional` mode supplied items are validated and recorded; in `enforce` mode all three are required. Mobile and email flows validate at the start and record on completion.
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `LEGAL_ACCEPTANCE_REQUIRED` | 422 | A required document is missing |
+| `LEGAL_VERSION_INVALID` | 422 | Unknown, unpublished, internal version, or wrong action |
+| `LEGAL_VERSION_OUTDATED` | 409 | A newer version is now current; refetch requirements |
+| `LEGAL_PUBLICATION_PENDING` | 503 | Enforcement is on but required documents are not published |
+
+### 3. Signed-in account (session + CSRF on writes)
+| Method and path | Result |
+|---|---|
+| `GET /account/legal-status` | `action_required` and per-document `reason` (`NOT_YET_CONFIRMED`, `MATERIAL_CHANGE`) |
+| `POST /account/legal-acceptances` | `{acceptances: [...]}` → `recorded[]` (idempotent; existing evidence is never overwritten) |
+| `GET /account/consents` | Status per consent-based purpose: `NOT_GIVEN`, `GRANTED`, `WITHDRAWN`, plus `notice_updated` |
+| `GET /account/consents/history` | Append-only events, oldest first |
+| `POST /account/consents` | `{purpose_code, notice_version_id}`; notice must be current; 409 for purposes not based on consent |
+| `POST /account/consents/{purpose_code}/withdraw` | Idempotent withdrawal |
+| `POST /account/privacy-requests` | `{category, processing_context: PLATFORM_ACCOUNT\|INSTITUTIONAL, organization_id?, details, request_key?}` → 201; 404 if not a member of that organization; at most 10 open |
+| `GET /account/privacy-requests`, `GET /account/privacy-requests/{id}` | Own requests only (others: 404); detail includes `history` |
+| `POST /account/privacy-requests/{id}/withdraw` | `{expected_row_version}`; open requests only |
+| `POST /account/privacy-requests/{id}/reply` | `{note, expected_row_version}`; `AWAITING_REQUESTER` → `IN_REVIEW` |
+
+### 4. Institution handlers (`privacy_request.view` / `.manage`, organization-wide)
+`GET /organizations/{org}/privacy-requests`, `GET /organizations/{org}/privacy-requests/{id}` (includes requester name and login email), `POST /organizations/{org}/privacy-requests/{id}/transition` `{to_status, note?, expected_row_version}`. A note is required for `RESOLVED`, `REJECTED` and `AWAITING_REQUESTER`. Handling your own request: 403 `SELF_HANDLING`. Platform operators: 403.
+
+### 5. Platform operators
+- `PLATFORM_LEGAL_EDITOR` or `PLATFORM_LEGAL_PUBLISHER`: `GET /platform/legal/documents`, `GET /platform/legal/versions/{id}` (includes drafts).
+- `PLATFORM_LEGAL_EDITOR`: `POST /platform/legal/documents/{code}/versions` (draft, 201), `POST /platform/legal/versions/{id}/discard`.
+- `PLATFORM_LEGAL_PUBLISHER`: `POST /platform/legal/versions/{id}/publish` `{expected_row_version, effective_from?}`; not in the past or before the previous version; published versions are immutable (409).
+- `PLATFORM_PRIVACY`: `GET /platform/privacy-requests`, `GET /platform/privacy-requests/{id}`, `POST /platform/privacy-requests/{id}/transition` — `PLATFORM_ACCOUNT` requests only.
+
+### 6. Role-assignment change (§15)
+`POST /organizations/{org}/role-assignments` and `.../{id}/revoke` now check `role.assign` first: a member without it gets 403 whatever the role or assignment id. An authorized administrator targeting the Super Administrator role still gets 409 (use the super-admins workflow).

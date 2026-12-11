@@ -12,6 +12,14 @@
 # captured codes from that directory: there is no OTP endpoint in the application.
 # Nothing of the developer database (port 3306, school-erp-mariadb, school_erp_dev,
 # school_erp_test) is read or changed. Everything created is removed at the end.
+#
+#   .\infrastructure\e2e-environment.ps1 -Turnstile      # SEC-BOT-001: bot protection enforced
+#
+# -Turnstile builds the web app with Cloudflare's published always-pass *test* site key and
+# starts FastAPI with the matching published *test* secret (SCHOOL_ERP_TURNSTILE_MODE=enforce),
+# so every sign-in, registration and recovery step solves a real Turnstile widget and is
+# verified against Cloudflare's real Siteverify endpoint. It needs outbound HTTPS to
+# challenges.cloudflare.com. No live keys are used; production startup refuses test secrets.
 
 param(
     [int]$DbPort = 3323,
@@ -19,6 +27,7 @@ param(
     [int]$WebPort = 3011,
     [switch]$Hold,
     [switch]$SkipBuild,
+    [switch]$Turnstile,
     [string]$ReportDir,
     [string[]]$PlaywrightArgs = @()
 )
@@ -62,7 +71,9 @@ $variables = 'SCHOOL_ERP_CONTAINER', 'SCHOOL_ERP_HOME', 'SCHOOL_ERP_DB_PORT',
     'SCHOOL_ERP_ENV', 'SCHOOL_ERP_COOKIE_SECURE', 'SCHOOL_ERP_DELIVERY_CAPTURE',
     'SCHOOL_ERP_DELIVERY_CAPTURE_DIR', 'SCHOOL_ERP_DELIVERY_CAPTURE_RUN_ID',
     'SCHOOL_ERP_API_ORIGIN', 'E2E_BASE_URL', 'E2E_CAPTURE_FILE', 'E2E_OWNER_USERNAME',
-    'E2E_OWNER_PASSWORD', 'E2E_OWNER_EMAIL', 'E2E_RUN_ID', 'E2E_REPORT_DIR'
+    'E2E_OWNER_PASSWORD', 'E2E_OWNER_EMAIL', 'E2E_RUN_ID', 'E2E_REPORT_DIR',
+    'SCHOOL_ERP_TURNSTILE_MODE', 'SCHOOL_ERP_TURNSTILE_SECRET_KEY',
+    'NEXT_PUBLIC_TURNSTILE_SITE_KEY', 'E2E_TURNSTILE'
 $saved = @{}
 foreach ($variable in $variables) {
     $saved[$variable] = [Environment]::GetEnvironmentVariable($variable)
@@ -215,6 +226,11 @@ volumes:
         SCHOOL_ERP_DELIVERY_CAPTURE = 'file'; SCHOOL_ERP_DELIVERY_CAPTURE_DIR = $captureDir
         SCHOOL_ERP_DELIVERY_CAPTURE_RUN_ID = $runId
     }
+    if ($Turnstile) {
+        # Cloudflare's published always-pass TEST secret (not a credential). Refused in production.
+        $apiEnv.SCHOOL_ERP_TURNSTILE_MODE = 'enforce'
+        $apiEnv.SCHOOL_ERP_TURNSTILE_SECRET_KEY = '1x0000000000000000000000000000000AA'
+    }
     foreach ($k in $apiEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $apiEnv[$k]) }
     $envFiles = Get-EnvFiles
     $apiArgs = @('run', '--frozen') + $envFiles + @('uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', "$ApiPort", '--no-access-log')
@@ -226,6 +242,11 @@ volumes:
 
     Step 'Build and start Next.js against the isolated API'
     $env:SCHOOL_ERP_API_ORIGIN = "http://127.0.0.1:$ApiPort"
+    # The public site key is compiled into the build: -Turnstile needs a fresh build.
+    if ($Turnstile) {
+        if ($SkipBuild) { throw '-Turnstile needs a fresh build (the site key is compiled in); drop -SkipBuild.' }
+        $env:NEXT_PUBLIC_TURNSTILE_SITE_KEY = '1x00000000000000000000AA'
+    }
     Push-Location $web
     try {
         if (-not $SkipBuild) { Invoke-Native { pnpm exec next build | Out-Host }; Assert-Success 'next build' }
@@ -244,6 +265,7 @@ volumes:
     $env:E2E_OWNER_EMAIL = $ownerEmail
     $env:E2E_RUN_ID = $runId
     $env:E2E_REPORT_DIR = $ReportDir
+    if ($Turnstile) { $env:E2E_TURNSTILE = '1' }
     # Failure snapshots may hold typed field values: they stay in the work directory, which
     # teardown deletes. Only the JSON result and deliberate screenshots are kept.
     $env:E2E_OUTPUT_DIR = Join-Path $work 'playwright-output'
@@ -255,7 +277,7 @@ volumes:
             "E2E_BASE_URL=$env:E2E_BASE_URL", "E2E_CAPTURE_FILE=$env:E2E_CAPTURE_FILE",
             "E2E_OWNER_USERNAME=$ownerUsername", "E2E_OWNER_PASSWORD=$ownerPassword",
             "E2E_OWNER_EMAIL=$ownerEmail", "E2E_RUN_ID=$runId", "E2E_REPORT_DIR=$ReportDir",
-            "E2E_OUTPUT_DIR=$env:E2E_OUTPUT_DIR"
+            "E2E_OUTPUT_DIR=$env:E2E_OUTPUT_DIR", "E2E_TURNSTILE=$env:E2E_TURNSTILE"
         ) -join "`n") + "`n", $utf8NoBom)
         Write-Host "HOLDING. Environment file: $holdFile. Create $work\stop to tear down."
         while (-not (Test-Path (Join-Path $work 'stop'))) { Start-Sleep -Seconds 2 }

@@ -20,7 +20,8 @@
 # ids and organization_id are fixed. Audit and security tables get INSERT on named
 # columns only (not id or occurred_at, so records cannot be edited or back-dated);
 # suspension reviews likewise.
-# Platform operator tables and the permission catalogue are written by the migrator
+# Platform operator tables, the permission catalogue and the legal-document and
+# processing-purpose catalogues are written by the migrator
 # alone. In the test database only, the app has row access to the disposable
 # _t_scratch table.
 #
@@ -96,6 +97,13 @@ $authorityWrites = [ordered]@{
     email_otp_challenge         = '*', 'status, attempts_used, consumed_at, updated_at, row_version'
     password_recovery_token     = '*', 'status, consumed_at, updated_at, row_version'
     contact_link_challenge      = '*', 'status, attempts_used, consumed_at, updated_at, row_version'
+    # PRIVACY-LEGAL-001-BE. Published text is never updatable: corrections are new versions.
+    legal_document_version      = '*', 'status, effective_from, supersedes_version_id, published_at, published_by_user_id, updated_at, row_version'
+    # Append-only evidence: named columns only, never id or occurred_at.
+    policy_acceptance           = 'user_id, document_version_id, action, context, correlation_id', ''
+    consent_record              = 'user_id, purpose_id, notice_version_id, event_type, context, correlation_id', ''
+    privacy_request             = '*', 'status, closed_at, updated_at, row_version'
+    privacy_request_event       = 'request_id, actor_type, actor_user_id, from_status, to_status, note, correlation_id', ''
     audit_event                 = $events.audit_event, ''
     security_event              = $events.security_event, ''
     platform_audit_event        = $events.platform_audit_event, ''

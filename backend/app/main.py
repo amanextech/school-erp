@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.auth import auth_router, configure_auth_rate_limiters, invitations_router
+from app.api import legal as legal_api
 from app.api.organizations import router as organizations_router
 from app.api.schemas import ErrorResponse
 from app.authn.abuse import (
@@ -27,7 +28,17 @@ from app.authn.config import (
 from app.authn.delivery_capture import build_capture_adapters_from_env
 from app.authn.otp import EmailDeliveryError, OtpCooldownError, SmsDeliveryError
 from app.authn.proxy import TrustedProxyConfig
-from app.errors import AccessDenied, Conflict, InvalidInput, NotFound, ServiceError
+from app.authn.turnstile import TurnstileConfig, Transport, configure_turnstile
+from app.legal import activation as legal_activation
+from app.security_headers import apply_security_headers
+from app.errors import (
+    AccessDenied,
+    Conflict,
+    InvalidInput,
+    LegalRequirement,
+    NotFound,
+    ServiceError,
+)
 
 _SENSITIVE_INPUT_FIELDS = frozenset(
     {
@@ -118,7 +129,12 @@ def build_production_app() -> FastAPI:
     return create_app(rate_limiter_backend=load_rate_limiter_backend_from_env())
 
 
-def create_app(*, rate_limiter_backend: SharedRateLimiterBackend | None = None) -> FastAPI:
+def create_app(
+    *,
+    rate_limiter_backend: SharedRateLimiterBackend | None = None,
+    turnstile_config: TurnstileConfig | None = None,
+    turnstile_transport: Transport | None = None,
+) -> FastAPI:
     security_config = validate_production_security_config(
         has_shared_limiter=rate_limiter_backend is not None,
         require_shared_limiter=True,
@@ -128,10 +144,15 @@ def create_app(*, rate_limiter_backend: SharedRateLimiterBackend | None = None) 
         # Development/test only; strict environments already failed validation above.
         effective_backend = InMemorySharedRateLimiterBackend()
 
+    strict = is_production_env()
     app = FastAPI(
         title="School Management ERP API",
         version="0.1.0",
         openapi_url="/api/v1/openapi.json",
+        # SEC-APP-001: the interactive API explorers load third-party scripts and are not
+        # needed on shared hosts; they stay available for local development only.
+        docs_url=None if strict else "/docs",
+        redoc_url=None if strict else "/redoc",
         responses={
             400: {"model": ErrorResponse},
             401: {"model": ErrorResponse},
@@ -146,6 +167,11 @@ def create_app(*, rate_limiter_backend: SharedRateLimiterBackend | None = None) 
     app.state.security_config = security_config
     app.state.trusted_proxy_config = TrustedProxyConfig.from_env()
     configure_auth_rate_limiters(app, effective_backend)
+    # SEC-BOT-001: validated at startup; strict environments refuse to start unless
+    # bot protection is enforced with a real secret and expected hostnames.
+    configure_turnstile(app, config=turnstile_config, transport=turnstile_transport)
+    # PRIVACY-LEGAL-001-BE: production refuses to start with legal acceptance optional.
+    legal_activation.validate_configuration()
     capture = build_capture_adapters_from_env()
     if capture is not None:
         # Development/test only (refused elsewhere at startup); nothing is sent externally.
@@ -163,6 +189,7 @@ def create_app(*, rate_limiter_backend: SharedRateLimiterBackend | None = None) 
         cid = _correlation_id(request)
         response = await call_next(request)
         response.headers.setdefault(CORRELATION_HEADER, cid)
+        apply_security_headers(request.url.path, response.headers, strict=strict)
         return response
 
     @app.exception_handler(RequestValidationError)
@@ -233,6 +260,15 @@ def create_app(*, rate_limiter_backend: SharedRateLimiterBackend | None = None) 
     def _handle_conflict(request: Request, exc: Conflict) -> JSONResponse:
         return _envelope(request, status.HTTP_409_CONFLICT, "CONFLICT", str(exc))
 
+    @app.exception_handler(LegalRequirement)
+    def _handle_legal_requirement(request: Request, exc: LegalRequirement) -> JSONResponse:
+        # PRIVACY-LEGAL-001-BE: a stable code the frontend can act on (refetch, show notice).
+        status_code = {
+            "LEGAL_PUBLICATION_PENDING": status.HTTP_503_SERVICE_UNAVAILABLE,
+            "LEGAL_VERSION_OUTDATED": status.HTTP_409_CONFLICT,
+        }.get(exc.reason, status.HTTP_422_UNPROCESSABLE_CONTENT)
+        return _envelope(request, status_code, exc.reason, str(exc) or "Legal requirement not met.")
+
     @app.exception_handler(ServiceError)
     def _handle_service_error(request: Request, exc: ServiceError) -> JSONResponse:
         # A refusal subtype without a dedicated handler: never a 500, never internals.
@@ -268,13 +304,16 @@ def create_app(*, rate_limiter_backend: SharedRateLimiterBackend | None = None) 
             request.url.path,
             exc_info=(type(exc), exc, exc.__traceback__),
         )
-        return _envelope(
+        response = _envelope(
             request,
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             "INTERNAL_ERROR",
             "An unexpected error occurred.",
             headers={"Cache-Control": "no-store"},
         )
+        # Unhandled errors leave through the outermost middleware, past the header hook.
+        apply_security_headers(request.url.path, response.headers, strict=strict)
+        return response
 
     @app.get("/api/v1/health", tags=["health"])
     def health() -> dict[str, str]:
@@ -283,6 +322,10 @@ def create_app(*, rate_limiter_backend: SharedRateLimiterBackend | None = None) 
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(invitations_router, prefix="/api/v1")
     app.include_router(organizations_router, prefix="/api/v1")
+    app.include_router(legal_api.public_router, prefix="/api/v1")
+    app.include_router(legal_api.account_router, prefix="/api/v1")
+    app.include_router(legal_api.tenant_router, prefix="/api/v1")
+    app.include_router(legal_api.platform_router, prefix="/api/v1")
     return app
 
 

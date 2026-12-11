@@ -53,8 +53,19 @@ EVENTS = {
 }
 REVIEW = {"suspension_review", "recovery_case"}
 APPROVALS = {"approval_request", "approval_decision"}
-EVERYTHING = HIERARCHY | ACCESS | EVENTS | REVIEW | AUTHN | APPROVALS | {"alembic_version"}
-HEAD = "0020"
+LEGAL = {
+    "legal_document",
+    "legal_document_version",
+    "processing_purpose",
+    "policy_acceptance",
+    "consent_record",
+    "privacy_request",
+    "privacy_request_event",
+}
+EVERYTHING = (
+    HIERARCHY | ACCESS | EVENTS | REVIEW | AUTHN | APPROVALS | LEGAL | {"alembic_version"}
+)
+HEAD = "0021"
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -210,6 +221,8 @@ def test_upgrade_to_0004_keeps_existing_records(
     recorded = (
         "SELECT COUNT(*) FROM audit_event WHERE actor_type = 'SYSTEM'"
         " AND action_code = 'role.permissions_changed'"
+        # 0021 records its own grant of the privacy permissions (tested separately).
+        " AND COALESCE(JSON_VALUE(changes_json, '$.migration'), '') <> '0021'"
     )
     assert _count(migrator_engine, recorded) == 1
 
@@ -630,5 +643,89 @@ def test_0020_downgrade_refuses_while_platform_invitations_exist(
     with migrator_engine.connect() as connection:
         columns = {c["name"] for c in inspect(connection).get_columns("user_invitation")}
     assert "invited_by_user_id" not in columns
+    command.upgrade(config, "head")
+    command.check(config)
+
+
+# --- 0021: legal and privacy foundation (PRIVACY-LEGAL-001-BE) ------------------------
+
+
+def test_0021_is_self_contained_and_frozen() -> None:
+    source = (BACKEND / "migrations" / "versions" / "0021_legal_and_privacy_foundation.py").read_text(
+        encoding="utf-8"
+    )
+    assert "from app" not in source and "import app" not in source
+
+
+def test_0021_seeds_catalogues_but_publishes_nothing(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine
+) -> None:
+    command.upgrade(_config(migrator_test_settings), "head")
+    assert _count(migrator_engine, "SELECT COUNT(*) FROM legal_document") == 11
+    assert _count(
+        migrator_engine, "SELECT COUNT(*) FROM legal_document WHERE audience = 'INTERNAL'"
+    ) == 4
+    # No version, so nothing can be public, current or accepted.
+    for table in ("legal_document_version", "policy_acceptance", "consent_record"):
+        assert _count(migrator_engine, f"SELECT COUNT(*) FROM {table}") == 0
+    assert _count(migrator_engine, "SELECT COUNT(*) FROM processing_purpose") == 6
+    # Every legal basis awaits qualified review; nothing is presented as consent-only.
+    assert _count(
+        migrator_engine,
+        "SELECT COUNT(*) FROM processing_purpose WHERE legal_basis <> 'REVIEW_REQUIRED'"
+        " OR consent_required OR is_optional",
+    ) == 0
+
+
+def test_0021_gives_existing_administrators_the_privacy_permissions_with_audit(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine
+) -> None:
+    config = _config(migrator_test_settings)
+    command.upgrade(config, "head")
+    command.downgrade(config, "0002")
+    with migrator_engine.begin() as connection:
+        connection.execute(ORGANIZATION)
+    command.upgrade(config, "head")
+    held = _count(
+        migrator_engine,
+        "SELECT COUNT(*) FROM role_permission rp JOIN permission p ON p.id = rp.permission_id"
+        " JOIN role r ON r.id = rp.role_id"
+        " WHERE r.is_system_role AND p.code LIKE 'privacy\\_request.%'",
+    )
+    assert held == 2
+    assert _count(
+        migrator_engine,
+        "SELECT COUNT(*) FROM audit_event WHERE action_code = 'role.permissions_changed'"
+        " AND JSON_VALUE(changes_json, '$.migration') = '0021'",
+    ) == 1
+
+
+def test_0021_downgrade_refuses_to_destroy_legal_evidence(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine, fresh_pools
+) -> None:
+    config = _config(migrator_test_settings)
+    command.upgrade(config, "head")
+    with migrator_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO user_account (account_status, row_version) VALUES ('ACTIVE', 1)")
+        )
+        user_id = connection.scalar(text("SELECT MAX(id) FROM user_account"))
+        connection.execute(
+            text(
+                "INSERT INTO legal_document_version (document_id, version_label, language, title,"
+                " content, content_sha256, material_change, status, created_by_user_id,"
+                " row_version) SELECT id, '0.1', 'en', 'Synthetic', 'Synthetic draft.',"
+                " REPEAT('a', 64), 0, 'DRAFT', :user, 1 FROM legal_document"
+                " WHERE document_code = 'PRIVACY_POLICY'"
+            ),
+            {"user": user_id},
+        )
+    with pytest.raises(RuntimeError, match="legal_document_version"):
+        command.downgrade(config, "0020")
+    assert _revisions(migrator_engine) == [HEAD]
+    with migrator_engine.begin() as connection:
+        connection.execute(text("DELETE FROM legal_document_version"))
+    command.downgrade(config, "0020")  # nothing to lose: reversible
+    assert not (LEGAL & _tables(migrator_engine))
     command.upgrade(config, "head")
     command.check(config)

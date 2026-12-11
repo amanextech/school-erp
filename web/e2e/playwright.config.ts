@@ -36,7 +36,7 @@ export default defineConfig({
     actionTimeout: 15_000,
   },
   projects: [
-    { name: "desktop", testMatch: /(auth|trust|veenakshara)\.spec\.ts/, use: { viewport: { width: 1280, height: 860 } } },
+    { name: "desktop", testMatch: /(auth|security|trust|veenakshara)\.spec\.ts/, use: { viewport: { width: 1280, height: 860 } } },
     {
       name: "mobile",
       testMatch: /responsive\.spec\.ts/,
