@@ -85,9 +85,8 @@ test("registration: email and mobile with captured codes", async ({ page }) => {
 
 test("sign in: OTP by email and by mobile; contact verification links a password account", async ({ page }) => {
   // Email OTP for the email-registered account.
-  await page.goto("/login");
+  await page.goto("/");
   await page.getByLabel(ID_LABEL).fill(emailPerson.email);
-  await page.getByRole("button", { name: "Continue" }).click();
   let before = capturedCount(emailPerson.email);
   await page.getByRole("button", { name: "Email me a sign-in code instead" }).click();
   await enterCode(page, await captured(emailPerson.email, before), "Sign in");
@@ -95,9 +94,8 @@ test("sign in: OTP by email and by mobile; contact verification links a password
   await signOut(page);
 
   // Mobile OTP for the mobile-registered account.
-  await page.goto("/login");
+  await page.goto("/");
   await page.getByLabel(ID_LABEL).fill(mobilePerson.mobile);
-  await page.getByRole("button", { name: "Continue" }).click();
   before = capturedCount(mobilePerson.mobile);
   await page.getByRole("button", { name: "Text me a sign-in code instead" }).click();
   await enterCode(page, await captured(mobilePerson.mobile, before), "Sign in");
@@ -130,7 +128,7 @@ test("sign in: username, verified email and verified mobile with password; failu
   ]) {
     await signIn(page, identifier, password);
     await expect(page.getByText(/did not match|invalid|incorrect|not correct/i).first()).toBeVisible();
-    await expect(page).toHaveURL(/\/login/);
+    await expect(page).toHaveURL((url) => url.pathname === "/");
   }
   await shot(page, "03-login-refused");
 });
@@ -149,18 +147,16 @@ test("sign in: an all-digit username is used only when chosen", async ({ page })
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { name: "Account created" })).toBeVisible();
 
-  await page.goto("/login");
+  await page.goto("/");
   await page.getByLabel(ID_LABEL).fill(digits);
   await expect(page.getByText("Is this your username, not a mobile number?")).toBeVisible();
   // Read as a mobile number (the default) it is not any account's verified mobile.
-  await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText(/did not match|invalid|incorrect|not correct/i).first()).toBeVisible();
   // Chosen as a username it signs in.
-  await page.getByRole("button", { name: "Change username, email or mobile number" }).click();
+  // GROUP-A-UI-FIX-001: single-step form — the identifier stays editable; choose username.
   await page.getByRole("button", { name: "Use it as a username" }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/trusts$/);
@@ -270,7 +266,7 @@ test("recovery: captured link resets once, ends sessions, old password refused",
 
 test("security [api-layer]: CSRF, safe redirects, privileged routes, protected routes after logout", async ({ page }) => {
   await signIn(page, person.username, PASSWORD, "https://evil.example/steal");
-  await expect(page).toHaveURL(/localhost:\d+\/trusts$/);
+  await expect(page).toHaveURL(/localhost:\d+\/dashboard$/);
 
   for (const csrf of ["none", "bad"] as const) {
     const r = await apiFromPage(page, "POST", "/api/v1/auth/logout", undefined, csrf);

@@ -33,7 +33,7 @@ export function ForgotPassword() {
       title="Forgot your password?"
       description="Enter your username, verified email address or verified mobile number."
       footer={
-        <Link className={linkClass} href="/login">
+        <Link className={linkClass} href="/">
           Back to sign in
         </Link>
       }
@@ -130,7 +130,7 @@ export function ResetPassword() {
     <AuthPage
       title="Choose a new password"
       footer={
-        <Link className={linkClass} href="/login">
+        <Link className={linkClass} href="/">
           Back to sign in
         </Link>
       }

@@ -16,6 +16,7 @@ export function AppShell({
   brand,
   nav,
   account,
+  footer,
   children,
 }: {
   theme?: Theme;
@@ -24,6 +25,7 @@ export function AppShell({
   brand?: ReactNode;
   nav?: ReactNode;
   account?: ReactNode;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -45,9 +47,10 @@ export function AppShell({
           )}
         </div>
       </header>
-      <main id="content" className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
+      <main id="content" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
         {children}
       </main>
+      {footer}
     </div>
   );
 }

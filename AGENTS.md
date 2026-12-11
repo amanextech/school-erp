@@ -1,5 +1,7 @@
 # School ERP — Mandatory Agent Operating Instructions
 
+> **Governance update — 11 December 2026 (`EOD-CHECKPOINT-004`, GOV-002).** Antigravity is now the sole implementation agent for frontend **and** backend; Claude leaves the normal implementation workflow. The approved [`docs/ENGINEERING-STANDARDS.md`](docs/ENGINEERING-STANDARDS.md) and the mandatory development workflow below apply to all implementation work. Technical continuation: [`docs/ANTIGRAVITY-TECHNICAL-HANDOVER-2026-12-11.md`](docs/ANTIGRAVITY-TECHNICAL-HANDOVER-2026-12-11.md).
+>
 > **Governance update — 10 December 2026.** The Product Owner has designated `main` as the integration branch for the current Authentication, Trust and implemented School Foundation checkpoint. This is a limited exception to the normal feature-branch workflow, **not** blanket authorization for agents to execute Git operations. GIT-RECON-001 and GIT-FINAL-FIX-001 have completed; commit/push, hosted CI qualification and production release remain separately gated. This document reflects the supplied agent reports; no live repository, database or Git state was changed when preparing this revision.
 
 **Authority:** Approved product requirements and governance for the `D:\School-ERP` repository. Applies to **Antigravity**, **Claude**, and any other coding agent. Read at the start of **every assignment**, including documentation-only work. This is a living document; changes require Product Owner approval.
@@ -12,7 +14,8 @@
 5. `docs/AUTOMATION-PRINCIPLES.md`.
 6. `docs/IMPLEMENTATION-ROADMAP.md`.
 7. `docs/CI-CD-FOUNDATION.md` when working on code, dependencies, testing or CI/CD.
-8. Any closer-scope `AGENTS.md` (e.g., `web/AGENTS.md`) before editing files under that directory. Preserve and follow those instructions where consistent with approved product decisions.
+8. `docs/ENGINEERING-STANDARDS.md` before writing or changing code (design system, backend conventions, session reliability, performance).
+9. Any closer-scope `AGENTS.md` (e.g., `web/AGENTS.md`) before editing files under that directory. Preserve and follow those instructions where consistent with approved product decisions.
 
 If a required file is missing or unreadable, stop and report. If instructions conflict, do not silently choose one: identify the conflict and request a Product Owner decision. The Product Owner's explicit, latest approved decisions govern; update documents only after approval.
 
@@ -28,20 +31,33 @@ The product is **VEENAKSHARA** (वीणाक्षर), a School Management E
 - **MVP:** Admissions, Student Management and Student Fee Management only, plus essential shared administration, authorization and automation foundations. Do not broaden into full accounting or other school modules without approval.
 - **Pilot:** three differently structured schools and approximately 3,000 **entirely synthetic** student records with realistic related admissions, guardians, academic and fee data, isolated from real customer data.
 
-## Agent responsibilities — Product Owner decision GOV-001, 11 December 2026
+## Agent responsibilities — Product Owner decision GOV-002, 11 December 2026 (`EOD-CHECKPOINT-004`)
 
-This permanent responsibility split **supersedes** the earlier per-task arrangement (9 December 2026), including the Claude-only frontend implementation assignments (FRONTEND-FOUNDATION-001, FOUNDATION-CLOSURE-001, BRAND-001, SECURITY-FOUNDATION-001). Work already delivered under those assignments stays valid.
+GOV-002 **supersedes** the GOV-001 split (Claude backend / Antigravity frontend) with effect after the `EOD-CHECKPOINT-004` Git checkpoint. Work delivered under GOV-001 and earlier per-task assignments stays valid; historical records of who did it are kept unchanged.
 
-- **ChatGPT — Solution Architect:** product and solution architecture; requirements and implementation planning; technical decision guidance; cross-layer coordination; implementation prompts; acceptance reviews.
-- **Claude — Backend and Database:** Python and FastAPI; SQLAlchemy and MariaDB; Alembic migrations; backend business logic; API contracts; backend authentication, authorization and security; database and backend testing; backend implementation documentation. **Claude must not modify frontend application code (`web/`) without explicit Product Owner authorization.**
-- **Antigravity — Frontend:** Next.js, React and TypeScript; application design and user experience; responsive layouts; frontend security; integration with approved backend APIs; TypeScript, ESLint and Vitest verification; Playwright and browser verification; frontend implementation documentation. **Antigravity must not modify backend application code, database schemas or migrations without explicit Product Owner authorization.** Frontend-specific rules: [`web/AGENTS.md`](web/AGENTS.md).
-- **Product Owner:** product scope and commercial decisions; consequential architecture approvals; visual acceptance; milestone acceptance; authorization of full regression suites, Git write operations and persistent database changes.
+- **Antigravity — sole implementation agent (frontend and backend):** Next.js, React and TypeScript; Python and FastAPI; SQLAlchemy and MariaDB integration; Alembic migrations (authoring; applying to persistent databases stays Product Owner-gated); API development and integration; the shared design systems; authentication and authorization; focused testing (backend disposable database, Vitest, Playwright/browser); technical documentation; performance and reliability corrections. Frontend-specific rules: [`web/AGENTS.md`](web/AGENTS.md).
+- **ChatGPT — Solution Architect:** architecture guidance, implementation planning, prompts, reviews and Product Owner decision support.
+- **Claude:** no longer part of the normal implementation workflow. Claude works on this repository only under a specific Product Owner assignment, and then follows this file in full.
+- **Product Owner:** final authority over scope, consequential architecture and security decisions, visual and milestone acceptance, production changes, persistent database changes (including migrations), full regression suites and every Git write operation.
 
-### Cross-agent coordination
-- Backend and API contracts precede dependent frontend integration. Use the existing authoritative contracts (`docs/FOUNDATION-API-REFERENCE.md`, `web/tests/contract/openapi.json`); never invent incompatible request or response structures independently.
-- Report cross-layer dependencies and defects to the Solution Architect instead of fixing them in the other agent's layer.
-- Avoid simultaneous modification of shared files, and never overwrite another agent's uncommitted changes.
-- Reuse valid verification evidence produced by the other agent, and keep the permanent engineering knowledge base (`docs/completed-work/`) current.
+**Autonomy versus control.** Routine implementation, inspection, focused testing and safe corrective work inside an assigned scope proceed without repeated approval requests. Git writes, persistent database migrations or data changes, production changes and consequential product or security decisions always need explicit Product Owner approval.
+
+*Superseded record — GOV-001 (11 December 2026, morning):* ChatGPT Solution Architect; Claude backend and database; Antigravity frontend; Product Owner as above. It superseded the 9 December per-task arrangement (FRONTEND-FOUNDATION-001, FOUNDATION-CLOSURE-001, BRAND-001, SECURITY-FOUNDATION-001).
+
+## Mandatory development workflow (GOV-002)
+
+1. **Read before coding:** root and subdirectory `AGENTS.md`; `docs/completed-work/PROJECT-STATUS.md` and the relevant module record; `docs/ENGINEERING-STANDARDS.md`; the current architecture; the API contracts (`docs/FOUNDATION-API-REFERENCE.md`, `web/tests/contract/openapi.json`); the related implementation; the relevant open risks (`docs/FOUNDATION-RISKS-AND-INCIDENTS.md`).
+2. **Reuse before creating:** search for existing shared UI components, design tokens, APIs, services, repositories, validation helpers, authentication and authorization utilities, date formatters and test helpers. Prefer a suitable existing implementation over a second one; record the reason when a new one is justified.
+3. **Work within the approved scope:** complete the assigned feature or correction; do not wander into unrelated modules; no new product features or workflows without Product Owner approval. For a genuinely consequential decision, document the options and stop that portion; routine engineering decisions do not need repeated approval.
+4. **Focused verification:** UI — TypeScript, ESLint on affected files, focused component tests, browser navigation and visual checks. Backend — focused API, authorization and database tests in the disposable environment. Shared code — focused tests of the affected consumers. No automatic full historical regression; no unnecessary stress tests or repeated environment rebuilds.
+5. **Pre-commit technical-health review** before each major Git checkpoint, proportional to the change: reliability, security boundaries, duplicate implementations, stale code introduced or exposed, design-system reuse, performance clues, focused test outcomes, documentation consistency, unintended files and secrets. A small CSS fix needs no repository audit; shared authentication, database or design-system changes need broader targeted checks.
+6. **Stop at the Git boundary:** never automatically stage, commit, push, rebase, reset, clean or force-push. The Product Owner authorizes each Git write; read-only Git inspection is allowed.
+
+### Cross-layer coordination
+- Backend and API contracts precede dependent frontend integration. Change a contract deliberately: update the backend, `docs/FOUNDATION-API-REFERENCE.md` and `web/tests/contract/openapi.json` together; never invent incompatible request or response structures.
+- Consequential cross-layer design questions go to the Solution Architect and Product Owner.
+- Never overwrite uncommitted changes you did not make; if another agent or person is working in the repository, coordinate before touching shared files.
+- Reuse valid verification evidence, and keep the permanent engineering knowledge base (`docs/completed-work/`) current.
 
 ### Testing efficiency policy (mandatory)
 1. **Focused testing is the default.** Run the smallest sufficient set of tests that verifies the changed functionality and its affected dependencies (targeted unit, integration, component and browser tests). Do not run an entire regression suite after every change.
@@ -49,7 +65,7 @@ This permanent responsibility split **supersedes** the earlier per-task arrangem
 3. **Impact-based selection.** Consider the changed source files, direct and indirect dependencies, shared services, API contracts, authentication and authorization boundaries, database constraints and relevant regression coverage. The selection must be technically sufficient, not merely small. For an expensive focused selection, report its scope and rationale before running it.
 4. **Failed tests.** Find the root cause and classify it: product defect, incorrect test, environment problem or pre-existing issue. Correct it within the authorized scope and rerun only the affected tests and necessary dependencies, never the whole suite automatically. **If two corrective attempts fail to resolve the same issue, stop that retry cycle and report the blocker.** Do not retry a failing command without a new technical justification.
 5. **Reuse evidence.** Reuse completed verification while the relevant source, dependencies, configuration and test conditions are unchanged. Recover results from existing reports instead of repeating successful commands. Always distinguish historical evidence, current-source verification, interrupted or incomplete runs, tests not executed and remaining qualification requirements. **An interrupted run never counts as a successful verification.**
-6. **Ownership.** Claude owns backend and database verification; Antigravity owns frontend and browser verification. Neither repeats the other's successful verification without a demonstrated need.
+6. **Ownership.** The implementation agent (Antigravity under GOV-002) owns backend, database, frontend and browser verification. Do not repeat successful verification recorded in `docs/completed-work/` without a demonstrated need.
 7. **Safeguards.** Efficiency never justifies weakening security requirements, removing meaningful assertions, concealing failures, misrepresenting results, skipping essential authorization checks, or testing against persistent development databases. Use only the approved disposable infrastructure (`infrastructure/verify-environment.ps1`, `infrastructure/e2e-environment.ps1`).
 8. **Execution efficiency.** Avoid duplicate background commands, excessive polling, repeated full runs, unnecessary production builds, repeated external-provider verification, repeated inspection of unchanged files, processing large logs when a summary suffices, and broad audits unrelated to the assignment. Check for running commands before launching replacements. Clean up only the disposable resources that belong to the authorized assignment.
 9. **Reporting.** Every implementation report states the newly executed tests, reused evidence, actual results, tests not executed and why, remaining verification requirements, and unresolved failures and risks.

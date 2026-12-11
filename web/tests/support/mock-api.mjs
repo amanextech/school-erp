@@ -188,8 +188,8 @@ export function meFor(data) {
     user: {
       id: userId,
       username: null,
-      first_name: "Synthetic",
-      last_name: "User",
+      first_name: data.profileName?.first_name ?? "Synthetic",
+      last_name: data.profileName?.last_name ?? "User",
       login_email: email,
       email_verified: data.invitationEmailVerified,
       mobile_number: null,
@@ -408,6 +408,263 @@ const bump = (record, changes) => {
   return ok(record);
 };
 
+const LEGAL_CODES = [
+  "PRIVACY_POLICY",
+  "TERMS_OF_SERVICE",
+  "COOKIE_POLICY",
+  "DATA_COLLECTION_NOTICE",
+  "DATA_RIGHTS_GRIEVANCE_POLICY",
+  "SECURITY_PRIVACY_STATEMENT",
+  "ACCEPTABLE_USE_POLICY",
+];
+
+/** A SYNTHETIC published edition of a legal document (summary shape of the public API). */
+const legalVersion = (code, index) => ({
+  id: 700 + index,
+  document_code: code,
+  version_label: "1.0-synthetic",
+  language: "en",
+  title: code.replaceAll("_", " "),
+  content_sha256: "0".repeat(64),
+  material_change: false,
+  effective_from: AT,
+  published_at: AT,
+  supersedes_version_id: null,
+});
+
+/**
+ * Legal routes (PLATFORM-ADMIN-UI-013): the public library and version history, which need
+ * no sign-in, and the platform library, refused here as the real backend refuses an
+ * operator without PLATFORM_LEGAL_EDITOR / PLATFORM_LEGAL_PUBLISHER. Null for anything else.
+ */
+function legalRoute(data, method, path) {
+  if (method !== "GET") return null;
+  if (path === "/legal/documents") {
+    return ok({
+      items: LEGAL_CODES.map((code, index) => ({
+        document_code: code,
+        current_versions: [legalVersion(code, index)],
+      })),
+    });
+  }
+  // GROUP-B-LEGAL-AND-UX-001: one current public edition, with SYNTHETIC text, for page review.
+  const current = /^\/legal\/documents\/([A-Z_]+)$/.exec(path);
+  if (current) {
+    const index = LEGAL_CODES.indexOf(current[1]);
+    if (index < 0) return refuse(404, "NOT_FOUND", "Not found.");
+    const title = current[1].replaceAll("_", " ");
+    return ok({
+      ...legalVersion(current[1], index),
+      content: `# ${title}\n\n> Demonstration edition — synthetic data only.\n\n## 1. Purpose\n\nThis SYNTHETIC text stands in for the published ${title} so the page layout can be reviewed.\n\n## 2. Scope\n\n- It applies to the VEENAKSHARA demonstration only.\n- It contains no real policy commitments.`,
+    });
+  }
+  const versions = /^\/legal\/documents\/([A-Z_]+)\/versions$/.exec(path);
+  if (versions) {
+    const index = LEGAL_CODES.indexOf(versions[1]);
+    return index < 0
+      ? refuse(404, "NOT_FOUND", "Not found.")
+      : ok({ document_code: versions[1], items: [legalVersion(versions[1], index)] });
+  }
+  return null;
+}
+
+/**
+ * Platform operations reads (GROUP-C-PLATFORM-OPERATIONS-001), answered from the synthetic
+ * fixtures above, with the backend's role checks: registry, metrics and operators for the
+ * Platform Owner; audit events for Owner or Security; support grants for Owner, Support or
+ * Security. PATCH /auth/me/profile changes only the signed-in persona's own name.
+ */
+function platformOpsRoute(data, method, path, query, body) {
+  if (method === "PATCH" && path === "/auth/me/profile") {
+    if (data.persona === "signed_out") return refuse(401, "UNAUTHENTICATED", "Authentication is required.");
+    const first = String(body?.first_name ?? "").trim();
+    const last = String(body?.last_name ?? "").trim();
+    if (!first || !last) return refuse(422, "INVALID_INPUT", "Enter a valid name.");
+    data.profileName = { first_name: first, last_name: last };
+    return ok(meFor(data).user);
+  }
+  if (!/^\/platform\/(organizations|schools|metrics|operators|audit-events|support-grants)/.test(path)) return null;
+  if (data.persona === "signed_out") return refuse(401, "UNAUTHENTICATED", "Authentication is required.");
+  if (data.persona !== "owner") return refuse(403, "FORBIDDEN", "Platform authority is required.");
+  if (method !== "GET") return refuse(405, "METHOD_NOT_ALLOWED", "Method not allowed.");
+  const limit = Number(query.get("limit") ?? 20);
+  const offset = Number(query.get("offset") ?? 0);
+  const search = (query.get("search") ?? "").toLowerCase();
+  const status = query.get("status") ?? "";
+  const counts = (items) => ({
+    ACTIVE: items.filter((i) => i.status === "ACTIVE").length,
+    INACTIVE: items.filter((i) => i.status === "INACTIVE").length,
+  });
+  const schoolsOf = (orgId) => data.schools.filter((s) => s.organization_id === orgId);
+  const registryOrg = (o) => ({
+    id: o.id, legal_name: o.legal_name, display_name: o.display_name, organization_type: o.organization_type,
+    status: o.status, onboarding_status: o.onboarding_status, created_at: o.created_at, updated_at: o.updated_at,
+    row_version: o.row_version, school_count: schoolsOf(o.id).length,
+  });
+  const registrySchool = (s) => {
+    const o = data.organizations.find((x) => x.id === s.organization_id);
+    return {
+      id: s.id, school_code: s.school_code, legal_name: s.legal_name, display_name: s.display_name, status: s.status,
+      organization_type: o.organization_type, created_at: s.created_at, updated_at: s.updated_at, row_version: s.row_version,
+      organization: { id: o.id, display_name: o.display_name, organization_type: o.organization_type, status: o.status },
+    };
+  };
+  if (path === "/platform/organizations") {
+    const matched = data.organizations.filter((o) => !search || o.display_name.toLowerCase().includes(search) || o.legal_name.toLowerCase().includes(search));
+    const filtered = matched.filter((o) => !status || o.status === status);
+    return ok({
+      items: filtered.slice(offset, offset + limit).map(registryOrg), total: filtered.length, limit, offset,
+      status_counts: counts(matched), onboarding_pending: matched.filter((o) => o.onboarding_status === "PENDING").length,
+    });
+  }
+  const org = /^\/platform\/organizations\/(\d+)$/.exec(path);
+  if (org) {
+    const o = data.organizations.find((x) => x.id === Number(org[1]));
+    if (!o) return refuse(404, "NOT_FOUND", "Not found.");
+    return ok({
+      ...registryOrg(o), timezone: o.timezone, contact_email: o.contact_email, contact_phone: o.contact_phone,
+      contact_address: o.contact_address, administrator_state: "APPOINTED",
+      schools: schoolsOf(o.id).map(({ id, school_code, display_name, status: st }) => ({ id, school_code, display_name, status: st })),
+    });
+  }
+  if (path === "/platform/schools") {
+    const matched = data.schools.filter((s) => !search || s.display_name.toLowerCase().includes(search) || s.school_code.toLowerCase().includes(search));
+    const filtered = matched.filter((s) => !status || s.status === status);
+    return ok({ items: filtered.slice(offset, offset + limit).map(registrySchool), total: filtered.length, limit, offset, status_counts: counts(matched) });
+  }
+  const school = /^\/platform\/schools\/(\d+)$/.exec(path);
+  if (school) {
+    const s = data.schools.find((x) => x.id === Number(school[1]));
+    if (!s) return refuse(404, "NOT_FOUND", "Not found.");
+    return ok({ ...registrySchool(s), contact_email: s.contact_email, contact_phone: s.contact_phone, contact_address: s.contact_address });
+  }
+  const me = meFor(data).user;
+  if (path === "/platform/metrics") {
+    return ok({
+      registered_trusts: data.organizations.filter((o) => o.organization_type === "TRUST").length,
+      standalone_school_organizations: data.organizations.filter((o) => o.organization_type !== "TRUST").length,
+      registered_organizations: data.organizations.length, registered_schools: data.schools.length,
+      active_operators: 1, pending_actions: 0, pending_onboarding: 0, pending_operator_activation: 0,
+      pending_actions_definition: "Organizations whose onboarding is PENDING, plus active platform operators whose credentials or login-email verification are still outstanding.",
+    });
+  }
+  if (path === "/platform/operators") {
+    return ok({
+      items: [
+        { user_id: me.id, first_name: me.first_name, last_name: me.last_name, username: "synthetic.owner", operator_status: "ACTIVE", account_status: "ACTIVE", roles: ["PLATFORM_OWNER"], is_owner: true, activation_state: "ACTIVE", created_at: AT },
+        { user_id: 950, first_name: null, last_name: null, username: null, operator_status: "ACTIVE", account_status: "ACTIVE", roles: ["PLATFORM_SECURITY"], is_owner: false, activation_state: "PENDING_CREDENTIALS", created_at: AT },
+      ],
+      total: 2, active: 1, pending: 1, inactive: 0,
+    });
+  }
+  const events = [
+    { id: 2, occurred_at: AT, action_code: "organization.deactivated", category: "ORGANIZATIONS", outcome: "SUCCESS", subject_kind: "organization", subject_id: 9002, organization_id: 9002, correlation_id: "corr-2", actor: { type: "PLATFORM_OPERATOR", user_id: me.id, username: "synthetic.owner", first_name: me.first_name, last_name: me.last_name } },
+    { id: 1, occurred_at: AT, action_code: "auth_session.created", category: "AUTHENTICATION", outcome: "SUCCESS", subject_kind: "auth_session", subject_id: 1, organization_id: null, correlation_id: "corr-1", actor: { type: "USER", user_id: me.id, username: "synthetic.owner", first_name: me.first_name, last_name: me.last_name } },
+  ];
+  if (path === "/platform/audit-events/summary") return ok({ audit_events: events.length, security_events: 1, operator_changes: 0 });
+  if (path === "/platform/audit-events") {
+    const category = query.get("category") ?? "";
+    const filtered = events.filter((e) => (!category || e.category === category) && (!search || e.action_code.includes(search)));
+    return ok({ items: filtered.slice(offset, offset + limit), total: filtered.length, limit, offset });
+  }
+  const event = /^\/platform\/audit-events\/(\d+)$/.exec(path);
+  if (event) {
+    const e = events.find((x) => x.id === Number(event[1]));
+    return e ? ok({ ...e, changes: { status: { from: "ACTIVE", to: "INACTIVE" }, reason: "Synthetic reason", password: "[redacted]" } }) : refuse(404, "NOT_FOUND", "Not found.");
+  }
+  if (path === "/platform/support-grants") return ok({ items: [], counts: { SCHEDULED: 0, ACTIVE: 0, EXPIRED: 0, REVOKED: 0 }, scope: "ALL" });
+  return refuse(404, "NOT_FOUND", "Not found.");
+}
+
+/**
+ * Platform legal administration (GROUP-B-LEGAL-AND-UX-001). As on the real backend, an active
+ * PLATFORM_OWNER (the `owner` persona) reads the library and drafts, discards and publishes;
+ * every other persona is refused. Versions live in memory, start from the synthetic
+ * published editions, and published ones are never changed.
+ */
+function legalAdminRoute(data, method, path, body) {
+  if (!path.startsWith("/platform/legal/")) return null;
+  if (data.persona === "signed_out") return refuse(401, "UNAUTHENTICATED", "Authentication is required.");
+  if (data.persona !== "owner") return refuse(403, "FORBIDDEN", "Platform authority is required.");
+  data.legalVersions ??= LEGAL_CODES.map((code, index) => ({
+    ...legalVersion(code, index),
+    audience: "PUBLIC",
+    status: "PUBLISHED",
+    published_by_user_id: 900,
+    created_by_user_id: 900,
+    created_at: AT,
+    row_version: 1,
+    content: `# ${code.replaceAll("_", " ")}\n\nSynthetic published text.`,
+  }));
+  const all = data.legalVersions;
+  const summary = ({ content, ...rest }) => (void content, rest);
+  if (method === "GET" && path === "/platform/legal/documents") {
+    return ok({
+      items: LEGAL_CODES.map((code) => ({
+        document_code: code,
+        audience: "PUBLIC",
+        versions: all.filter((v) => v.document_code === code).map(summary),
+      })),
+    });
+  }
+  const one = /^\/platform\/legal\/versions\/(\d+)(\/(publish|discard))?$/.exec(path);
+  if (one) {
+    const version = all.find((v) => v.id === Number(one[1]));
+    if (!version) return refuse(404, "NOT_FOUND", "Legal document version not found.");
+    if (method === "GET" && !one[2]) return ok(version);
+    if (method === "POST" && one[2]) {
+      if (body?.expected_row_version !== version.row_version) {
+        return refuse(409, "CONFLICT", "The version was changed by someone else; reload it.");
+      }
+      if (version.status !== "DRAFT") {
+        return refuse(409, "CONFLICT", "Only a draft can be changed; a published version is immutable.");
+      }
+      if (one[3] === "discard") return bump(version, { status: "DISCARDED" });
+      const previous = all.find(
+        (v) => v.document_code === version.document_code && v.status === "PUBLISHED",
+      );
+      return bump(version, {
+        status: "PUBLISHED",
+        published_at: new Date().toISOString(),
+        effective_from: new Date().toISOString(),
+        published_by_user_id: 900,
+        supersedes_version_id: previous?.id ?? null,
+      });
+    }
+  }
+  const create = /^\/platform\/legal\/documents\/([A-Z_]+)\/versions$/.exec(path);
+  if (create && method === "POST") {
+    if (!LEGAL_CODES.includes(create[1])) return refuse(404, "NOT_FOUND", "Legal document not found.");
+    if (/<[a-z!/]/i.test(body?.content ?? "")) return refuse(422, "VALIDATION_ERROR", "HTML is not allowed.");
+    const taken = all.some(
+      (v) => v.document_code === create[1] && v.version_label === body.version_label && v.status !== "DISCARDED",
+    );
+    if (taken) return refuse(409, "CONFLICT", "This version label is already used for the document and language.");
+    const version = {
+      id: 800 + all.length,
+      document_code: create[1],
+      audience: "PUBLIC",
+      version_label: body.version_label,
+      language: body.language,
+      title: body.title,
+      content: body.content,
+      content_sha256: "1".repeat(64),
+      material_change: Boolean(body.material_change),
+      status: "DRAFT",
+      effective_from: null,
+      published_at: null,
+      published_by_user_id: null,
+      supersedes_version_id: null,
+      created_by_user_id: 900,
+      created_at: new Date().toISOString(),
+      row_version: 1,
+    };
+    all.push(version);
+    return ok(version, 201);
+  }
+  return null;
+}
+
 export function handle(data, method, url, body, headers) {
   // Node lower-cases header names; the browser client sends them capitalised.
   if (headers) {
@@ -439,6 +696,9 @@ export function handle(data, method, url, body, headers) {
   }
   const auth = authRoute(data, route, body, orgId);
   if (auth) return auth;
+  const legal =
+    legalRoute(data, method, path) ?? legalAdminRoute(data, method, path, body) ?? platformOpsRoute(data, method, path, query, body);
+  if (legal) return legal;
   if (data.persona === "signed_out") {
     return refuse(401, "UNAUTHENTICATED", "Authentication is required.");
   }

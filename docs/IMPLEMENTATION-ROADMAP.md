@@ -245,6 +245,8 @@ Architecture approval and test completion do not independently authorize product
 
 **Agent Responsibilities — Approved Working Arrangement**
 
+> **Superseded by GOV-002 (11 December 2026, `EOD-CHECKPOINT-004`):** Antigravity is the sole implementation agent for frontend and backend; ChatGPT remains Solution Architect; Claude is no longer part of the normal implementation workflow. See root `AGENTS.md`. The entries below are kept as the historical record.
+
 *Assignments are made per task by the Product Owner and are not permanent; the entries below record the arrangement at 9 December 2026 and do not restrict future agent choices (see root `AGENTS.md`).*
 
 - **Claude (Claude Code / Claude Desktop):** Python/FastAPI backend development, MariaDB integration, database migrations, backend services, API implementation, backend tests and PDF/document-generation functionality when assigned; and, by explicit task assignment (FRONTEND-FOUNDATION-001, FOUNDATION-CLOSURE-001), the Next.js frontend foundation and its verification.

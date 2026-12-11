@@ -1,4 +1,4 @@
-import { render, renderHook, screen, within } from "@testing-library/react";
+import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -148,7 +148,7 @@ describe("Session", () => {
     api.data.persona = "signed_out";
     app();
     expect(await screen.findByRole("heading", { name: "Sign in required" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/login?next=%2Ftrusts%2F9001");
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/?next=%2Ftrusts%2F9001");
     expect(screen.queryByText("private records")).toBeNull();
     expect(screen.queryByLabelText(/password/i)).toBeNull();
   });
@@ -160,7 +160,7 @@ describe("Session", () => {
     navigation.pathname = "/trusts/9001";
     app();
     const link = await screen.findByRole("link", { name: "Sign in" });
-    expect(link.getAttribute("href")).toBe("/login?next=%2Ftrusts%2F9001");
+    expect(link.getAttribute("href")).toBe("/?next=%2Ftrusts%2F9001");
   });
 
   it("removes records when the session expires", async () => {
@@ -202,7 +202,8 @@ describe("Session", () => {
     const api = mockApi();
     app();
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
-    expect(await screen.findByText("You have signed out.")).toBeTruthy();
+    // AUTH-ROUTING-001-R2: back to the institutional entry, which confirms the sign-out.
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/?signed_out=1"));
     expect(screen.queryByText("private records")).toBeNull();
     const [logout] = api.writes();
     expect(logout.path).toBe("/auth/logout");

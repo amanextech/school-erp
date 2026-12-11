@@ -6,6 +6,8 @@
     python -m app.platform.cli grant-role --user-id 7 --role PLATFORM_SECURITY
     python -m app.platform.cli revoke-role --user-id 7 --role PLATFORM_SECURITY
     python -m app.platform.cli activate-owner --user-id 1 --username platform.owner
+    python -m app.platform.cli activate-operator --user-id 7 --username legal.editor
+    python -m app.platform.cli set-operator-name --user-id 7 --first-name Asha --last-name Rao
 
 Needs the migration identity in the environment, so only someone who administers
 the database can run it.
@@ -15,6 +17,14 @@ username and password once. The password is read from a hidden prompt (entered t
 or from standard input with ``--password-stdin`` for automated disposable runs; it is
 never accepted as a command-line argument. Platform authority stays withheld until the
 owner verifies the login email through the normal contact verification in the app.
+
+``activate-operator`` (PLATFORM-ACCOUNT-001) does the same, once, for an operator
+holding any active platform role (for example a Legal Editor added with
+``add-operator``). It grants no role and never verifies the email.
+
+``set-operator-name`` (GROUP-C-PLATFORM-OPERATIONS-001) corrects one operator's first
+and last name, audited; ``bootstrap`` and ``add-operator`` accept the same two options
+so new operators are provisioned with a display name.
 """
 
 from __future__ import annotations
@@ -44,7 +54,7 @@ def _read_password(from_stdin: bool) -> str | None:
         if not sys.stdin.isatty():
             print("Refused: run interactively or pass --password-stdin.", file=sys.stderr)
             return None
-        password = getpass.getpass("New owner password: ")
+        password = getpass.getpass("New password: ")
         if getpass.getpass("Repeat the password: ") != password:
             print("Refused: the passwords do not match.", file=sys.stderr)
             return None
@@ -57,10 +67,18 @@ def _read_password(from_stdin: bool) -> str | None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="app.platform.cli", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("bootstrap").add_argument("--email", required=True)
+    first = commands.add_parser("bootstrap")
+    first.add_argument("--email", required=True)
     add = commands.add_parser("add-operator")
     add.add_argument("--email", required=True)
     add.add_argument("--role", required=True)
+    for named in (first, add):
+        named.add_argument("--first-name")
+        named.add_argument("--last-name")
+    rename = commands.add_parser("set-operator-name")
+    rename.add_argument("--user-id", type=int, required=True)
+    rename.add_argument("--first-name", required=True)
+    rename.add_argument("--last-name", required=True)
     status = commands.add_parser("set-operator-status")
     status.add_argument("--user-id", type=int, required=True)
     status.add_argument("--status", required=True)
@@ -68,18 +86,19 @@ def main(argv: list[str] | None = None) -> int:
         change = commands.add_parser(name)
         change.add_argument("--user-id", type=int, required=True)
         change.add_argument("--role", required=True)
-    activate = commands.add_parser("activate-owner")
-    activate.add_argument("--user-id", type=int, required=True)
-    activate.add_argument("--username", required=True)
-    activate.add_argument(
-        "--password-stdin",
-        action="store_true",
-        help="Read the password from the first line of standard input (no prompt).",
-    )
+    for name in ("activate-owner", "activate-operator"):
+        activate = commands.add_parser(name)
+        activate.add_argument("--user-id", type=int, required=True)
+        activate.add_argument("--username", required=True)
+        activate.add_argument(
+            "--password-stdin",
+            action="store_true",
+            help="Read the password from the first line of standard input (no prompt).",
+        )
     args = parser.parse_args(argv)
 
     password: str | None = None
-    if args.command == "activate-owner":
+    if args.command in ("activate-owner", "activate-operator"):
         password = _read_password(args.password_stdin)
         if password is None:
             return 1
@@ -95,11 +114,33 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with Session(engine, expire_on_commit=False) as session:
             if args.command == "bootstrap":
-                operator = admin.bootstrap(session, login_email=args.email)
+                operator = admin.bootstrap(
+                    session,
+                    login_email=args.email,
+                    first_name=args.first_name,
+                    last_name=args.last_name,
+                )
             elif args.command == "add-operator":
-                operator = admin.add_operator(session, login_email=args.email, role_code=args.role)
+                operator = admin.add_operator(
+                    session,
+                    login_email=args.email,
+                    role_code=args.role,
+                    first_name=args.first_name,
+                    last_name=args.last_name,
+                )
+            elif args.command == "set-operator-name":
+                operator = admin.set_operator_name(
+                    session,
+                    user_id=args.user_id,
+                    first_name=args.first_name,
+                    last_name=args.last_name,
+                )
             elif args.command == "activate-owner":
                 operator = admin.activate_owner_credentials(
+                    session, user_id=args.user_id, username=args.username, password=password
+                )
+            elif args.command == "activate-operator":
+                operator = admin.activate_operator_credentials(
                     session, user_id=args.user_id, username=args.username, password=password
                 )
             elif args.command == "set-operator-status":

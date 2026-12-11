@@ -156,12 +156,13 @@ def test_catalogue_is_public_but_nothing_is_published_by_migration(sessions: Ses
 
 
 def test_only_explicitly_assigned_operators_draft_and_publish(sessions: Sessions, legal) -> None:
+    # GROUP-B-LEGAL-AND-UX-001: the Platform Owner is no longer an outsider here; see
+    # test_active_platform_owner_drafts_and_publishes_without_delegated_roles.
     editor, publisher = legal
-    owner = _client_as(sessions, sessions.kw["info"]["platform_owner"])
     privacy_operator = _client_as(sessions, _operator(sessions, PRIVACY))
     tenant = sup.make_tenant(sessions, "L")
     tenant_admin = _client_as(sessions, tenant.admin.user_id)
-    for outsider in (owner, privacy_operator, tenant_admin):
+    for outsider in (privacy_operator, tenant_admin):
         assert outsider.get("/api/v1/platform/legal/documents").status_code == 403
         assert _draft(outsider, "PRIVACY_POLICY").status_code == 403
     assert _anonymous(sessions).get("/api/v1/platform/legal/documents").status_code == 401
@@ -173,9 +174,9 @@ def test_only_explicitly_assigned_operators_draft_and_publish(sessions: Sessions
     assert version["status"] == "DRAFT"
     # Drafts are invisible publicly and to operators without a legal role.
     assert _anonymous(sessions).get(f"/api/v1/legal/versions/{version['id']}").status_code == 404
-    assert owner.get(f"/api/v1/platform/legal/versions/{version['id']}").status_code == 403
+    assert privacy_operator.get(f"/api/v1/platform/legal/versions/{version['id']}").status_code == 403
     assert _publish_version(editor, version).status_code == 403  # drafting is not publishing
-    assert _publish_version(owner, version).status_code == 403
+    assert _publish_version(privacy_operator, version).status_code == 403
     published = _publish_version(publisher, version)
     assert published.status_code == 200, published.text
     assert published.json()["status"] == "PUBLISHED"
@@ -187,6 +188,85 @@ def test_only_explicitly_assigned_operators_draft_and_publish(sessions: Sessions
             ))
         ]
     assert actions == ["legal_document_version.drafted", "legal_document_version.published"]
+
+
+def test_active_platform_owner_drafts_and_publishes_without_delegated_roles(
+    sessions: Sessions, legal
+) -> None:
+    """GROUP-B-LEGAL-AND-UX-001: an ACTIVE PLATFORM_OWNER holds legal authority itself."""
+    editor, publisher = legal
+    owner_id = sessions.kw["info"]["platform_owner"]
+    owner = _client_as(sessions, owner_id)
+    # The owner holds no delegated legal role: the authority comes from PLATFORM_OWNER.
+    roles = {
+        r[0] for r in sup.sql(
+            sessions,
+            "SELECT a.role_code FROM platform_role_assignment a"
+            " JOIN platform_operator o ON o.id = a.operator_id"
+            " WHERE o.user_id = :u AND a.status = 'ACTIVE'",
+            u=owner_id,
+        )
+    }
+    assert roles == {"PLATFORM_OWNER"}
+
+    # A version published by the delegated roles stays exactly as it was.
+    first = _published(legal, "COOKIE_POLICY")
+    assert owner.get("/api/v1/platform/legal/documents").status_code == 200
+
+    # Draft, read, discard and publish as the owner.
+    scrap = _draft(owner, "COOKIE_POLICY", "1.1")
+    assert scrap.status_code == 201, scrap.text
+    scrap = scrap.json()
+    assert scrap["status"] == "DRAFT" and scrap["created_by_user_id"] == owner_id
+    discarded = owner.post(
+        f"/api/v1/platform/legal/versions/{scrap['id']}/discard",
+        json={"expected_row_version": scrap["row_version"]},
+    )
+    assert discarded.status_code == 200 and discarded.json()["status"] == "DISCARDED"
+
+    draft = _draft(owner, "COOKIE_POLICY", "2.0")
+    assert draft.status_code == 201, draft.text
+    draft = draft.json()
+    assert owner.get(f"/api/v1/platform/legal/versions/{draft['id']}").status_code == 200
+    # A stale row version is refused and changes nothing.
+    stale = _publish_version(owner, {**draft, "row_version": draft["row_version"] + 1})
+    assert stale.status_code == 409
+    assert owner.get(f"/api/v1/platform/legal/versions/{draft['id']}").json()["status"] == "DRAFT"
+    published = _publish_version(owner, draft)
+    assert published.status_code == 200, published.text
+    body = published.json()
+    assert body["status"] == "PUBLISHED" and body["published_by_user_id"] == owner_id
+    assert body["supersedes_version_id"] == first["id"]
+    # Publication is final, for the owner too.
+    assert _publish_version(owner, body).status_code == 409
+
+    # The earlier publication is untouched and still public by id.
+    before = _anonymous(sessions).get(f"/api/v1/legal/versions/{first['id']}")
+    assert before.status_code == 200
+    assert before.json()["content_sha256"] == first["content_sha256"]
+    earlier = owner.get(f"/api/v1/platform/legal/versions/{first['id']}").json()
+    assert earlier["status"] == "PUBLISHED"
+    assert earlier["content_sha256"] == first["content_sha256"]
+
+    # The delegated roles keep their own, separated, operations.
+    assert _draft(editor, "COOKIE_POLICY", "3.0").status_code == 201
+    assert _draft(publisher, "COOKIE_POLICY", "3.1").status_code == 403
+
+    # Every owner action is audited with the owner as actor.
+    events = sup.sql(
+        sessions,
+        "SELECT action_code, actor_id FROM platform_audit_event"
+        " WHERE subject_kind = 'legal_document_version' AND subject_id IN (:a, :b)"
+        " ORDER BY id",
+        a=scrap["id"],
+        b=draft["id"],
+    )
+    assert [tuple(e) for e in events] == [
+        ("legal_document_version.drafted", owner_id),
+        ("legal_document_version.discarded", owner_id),
+        ("legal_document_version.drafted", owner_id),
+        ("legal_document_version.published", owner_id),
+    ]
 
 
 def test_published_versions_are_immutable_hashed_and_superseded(sessions: Sessions, legal) -> None:

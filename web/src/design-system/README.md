@@ -70,14 +70,22 @@ for anything that calls the server.
 
 ## Reusing it in a new module
 
-Put routes under `src/app/<module>/`, screens under `src/components/<module>/`, and
-wrap the module layout as the Trust module does:
+Put routes under `src/app/<module>/` and screens under `src/components/<module>/`. The
+layout always renders its page segment, and each page puts its own `SessionGate` around
+its screen (AUTH-ROUTING-001-R2, as `/dashboard` does). A layout that swaps `{children}`
+for a loading or sign-in state drops the page from rendering, which Next.js reports as
+the "could not validate that a segment in your UI has instant navigation" insight:
 
 ```tsx
-<AppShell>        {/* from @/components/app-shell: session and navigation */}
-  <SessionGate>{children}</SessionGate>
-</AppShell>
+// layout.tsx
+<AppShell>{children}</AppShell>   {/* from @/components/app-shell: session and navigation */}
+
+// page.tsx
+<SessionGate><MyScreen /></SessionGate>
 ```
+
+A signed-out visitor is sent to one of the two sign-in entry points (`/` institutional,
+`/platform` Platform Administration; see `src/lib/entry.ts`). Never add another sign-in page.
 
 A new page:
 

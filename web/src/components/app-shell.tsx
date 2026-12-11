@@ -1,8 +1,9 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import { Suspense, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { Suspense, useEffect, type ReactNode } from "react";
 
+import { LegalFooter } from "@/components/legal/legal-footer";
 import { SignInPanel } from "@/components/sign-in";
 import { FailureState, useAction } from "@/components/api-states";
 import {
@@ -11,9 +12,9 @@ import {
   LoadingState,
   MainNavigation,
   NavButton,
-  Notice,
 } from "@/design-system";
 import type { Me } from "@/lib/api/auth";
+import { signInHref, signedOutHref } from "@/lib/entry";
 import { SessionProvider, useAccess, useSession } from "@/lib/session";
 
 /** The frame every signed-in module sits in. */
@@ -32,6 +33,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Suspense>
         }
         account={<Account />}
+        footer={<LegalFooter variant="authenticated" />}
       >
         {children}
       </Frame>
@@ -81,7 +83,15 @@ function MainNav() {
   const onlySchools =
     me.memberships.length > 0 && me.memberships.every((m) => m.organization_type === "STANDALONE_SCHOOL");
   const items = [
-    ...(isPlatformOperator ? [] : [["/trusts", onlySchools ? "My school" : "Organizations"]]),
+    ...(isPlatformOperator && !me.platform_activation_pending
+      ? [["/platform", "Platform"]]
+      : []),
+    ...(isPlatformOperator
+      ? []
+      : [
+          ["/dashboard", "Dashboard"],
+          ["/trusts", onlySchools ? "My school" : "Organizations"],
+        ]),
     ...(isPlatformOwner
       ? [
           ["/trusts/new", "Register Trust"],
@@ -105,15 +115,24 @@ function MainNav() {
 
 function Account() {
   const { status, signOut } = useSession();
+  const router = useRouter();
   const { pending, failure, run } = useAction();
   if (status.state !== "ready") return null;
+  // Platform operators return to the Platform Administration entry; everyone else to "/".
+  const entry = signedOutHref(status.me);
+
+  async function signOutHere() {
+    const result = await signOut();
+    if (result.ok) router.replace(entry);
+    return result;
+  }
 
   return (
     <>
       <span className="max-w-56 truncate text-nav-muted">
         {status.me.user.login_email ?? status.me.user.username ?? "Signed in"}
       </span>
-      <NavButton disabled={pending} onClick={() => void run(signOut)}>
+      <NavButton disabled={pending} onClick={() => void run(signOutHere)}>
         {pending ? "Signing out…" : "Sign out"}
       </NavButton>
       {failure && (
@@ -125,9 +144,17 @@ function Account() {
   );
 }
 
-/** Reads the address only once the browser knows the visitor is signed out. */
+/**
+ * Reads the address only once the browser knows the visitor is signed out, then sends them
+ * to the sign-in entry point for it ("/" or "/platform"), coming back here afterwards.
+ */
 function SignInHere({ onRetry }: { onRetry: () => void }) {
-  return <SignInPanel next={usePathname()} onRetry={onRetry} />;
+  const path = usePathname();
+  const router = useRouter();
+  useEffect(() => {
+    router.replace(signInHref(path));
+  }, [path, router]);
+  return <SignInPanel next={path} onRetry={onRetry} />;
 }
 
 /**
@@ -142,9 +169,11 @@ export function SessionGate({ children }: { children: ReactNode }) {
     return <FailureState failure={status.failure} onRetry={retry} />;
   }
   if (status.state === "signed_out") {
+    // A sign-out the person chose is on its way to their sign-in entry point, which
+    // confirms it; nothing else is shown here meanwhile.
+    if (status.byUser) return <LoadingState label="Returning to sign-in" />;
     return (
       <div className="mx-auto max-w-xl space-y-3">
-        {status.byUser && <Notice tone="success">You have signed out.</Notice>}
         <SignInHere onRetry={retry} />
       </div>
     );

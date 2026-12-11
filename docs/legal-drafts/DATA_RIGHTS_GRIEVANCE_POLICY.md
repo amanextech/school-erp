@@ -1,32 +1,29 @@
-> **DRAFT — requires Product Owner and qualified legal review. Not published. Not legal advice.**
-> Synthetic starting text written by the engineering agent from the product's actual behaviour
-> (PRIVACY-LEGAL-001-BE, 11 December 2026). Bracketed items are deliberate placeholders: do not
-> fill them with assumed facts. Enter the approved text through the Legal Editor workflow; it
-> must not contain HTML.
+> Demonstration edition — 11 December 2026. This text describes the intended service and is provided for product evaluation. It is not an approved production policy. Use synthetic data only in demonstrations.
 
 # Data Rights and Grievance Policy
 
-## What you can ask for
-- **Access** to a summary of your personal data and how it is processed.
-- **Correction** or **update** of inaccurate or incomplete data.
-- **Erasure** of data that is no longer needed, unless the law requires us to keep it.
-- **Consent**: questions about, or withdrawal of, consent you have given. You can also withdraw consent directly in your privacy settings.
-- **Nomination** of a person to exercise your rights if you die or become incapable. Submitting a request starts this process; [how a nomination is completed — pending legal review].
-- **Grievance**: a complaint about how your data is handled.
+## 1. Purpose
+AMANEX Tech Services LLP intends to provide a clear way for individuals to raise concerns and exercise applicable privacy rights in VEENAKSHARA. The availability and legal scope of particular rights depend on applicable law and its phased commencement.
 
-## How to ask
-- Signed in: open your privacy settings and submit a request. You get a reference number and can follow its status.
-- Not able to sign in: [identity-verified alternative channel — to be established; none exists yet].
-- Requests about a school's or Trust's records are handled by that institution's authorized staff.
+## 2. Requests you may make
+- **Access:** Request information about personal data processing and relevant disclosures, subject to applicable exceptions.
+- **Correction and updating:** Ask for inaccurate or incomplete information to be corrected, completed or updated.
+- **Erasure:** Ask for removal of information that is no longer needed, subject to lawful retention requirements.
+- **Consent:** Ask about your consent choices or withdraw consent for a specific purpose.
+- **Nomination:** Request arrangements for another person to exercise applicable rights in the event of death or incapacity. A request alone does not complete a nomination.
+- **Grievance:** Raise a concern about collection, security, use, disclosure or handling of a privacy request.
 
-## What happens next
-Each request is reviewed by an authorized person, who may ask you for more information. Nobody handles their own request. Decisions are recorded with a reason. Nothing is deleted automatically; erasure is carried out only after review.
+## 3. How to submit a request
+The intended in-application privacy area allows signed-in users to submit requests, receive a reference and view progress. During evaluation, use the demonstration coordinator if the interface is not yet available. For institutional records, contact the school or Trust responsible for those records. A separate identity-verified channel will be established for production users unable to sign in.
 
-## Timelines
-[Response timelines — pending legal review.]
+## 4. Verification and handling
+An authorized handler may need to verify identity or lawful authority before disclosing or changing information. Supply only information needed to identify the request. Do not include passwords or verification codes. Institutional requests are handled within the responsible institution's authorization boundary. Requests are reviewed, decisions recorded and outcomes communicated through available approved channels.
 
-## Escalation
-If you are not satisfied, you may approach the Data Protection Board of India. [Process details — pending legal review.]
+## 5. Withdrawal and deletion
+Withdrawal applies to consent-based processing and does not invalidate earlier lawful processing. Erasure requests are assessed against legal obligations and the relevant processing purpose. The platform does not automatically destroy institutional records when a request is submitted.
 
-## Contact
-[Grievance Officer / Data Protection contact name, email and postal address — to be supplied]
+## 6. Response and escalation
+Requests should be handled within applicable legal timelines. If a concern remains unresolved, use the responsible organization's grievance process. Once relevant statutory provisions apply, an eligible complaint may be made to the Data Protection Board of India after exhausting the applicable grievance opportunity. The production process will identify the contact and applicable response period.
+
+## 7. Contact
+For privacy or account-related questions, contact AMANEX Tech Services LLP through your designated institutional or demonstration coordinator. For institutional records, contact your school or Trust administrator. The production privacy contact will be provided when the service is launched.

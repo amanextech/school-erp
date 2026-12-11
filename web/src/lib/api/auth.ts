@@ -306,9 +306,9 @@ export const acceptInvitation = (token: string): Promise<ApiResult<AcceptedInvit
 /** Where to go after signing in when no destination was requested. */
 export function homeFor(me: Pick<Me, "is_platform_operator" | "platform_activation_pending">): string {
   if (me.is_platform_operator) {
-    return me.platform_activation_pending ? "/account/contacts" : "/trusts/platform";
+    return me.platform_activation_pending ? "/account/contacts" : "/platform";
   }
-  return "/trusts";
+  return "/dashboard";
 }
 
 /** Only same-site paths: a link can never send a signed-in person to another site. */

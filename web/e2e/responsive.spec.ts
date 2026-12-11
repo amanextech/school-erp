@@ -13,7 +13,7 @@ async function noHorizontalOverflow(page: Page) {
 }
 
 test("mobile: register, sign in, account pages and sign out without horizontal overflow", async ({ page }) => {
-  await page.goto("/login");
+  await page.goto("/");
   await expect(page.getByLabel(ID_LABEL)).toBeVisible();
   // BRAND-001: full logo above the form, compact identity in the bar, on a phone.
   await expect(page.getByRole("img", { name: "VEENAKSHARA — वीणाक्षर" })).toBeVisible();

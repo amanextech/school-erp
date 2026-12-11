@@ -26,7 +26,11 @@ function show(ui: React.ReactElement, setUp?: (api: ReturnType<typeof mockApi>) 
   return api;
 }
 
+// GROUP-B-LEGAL-AND-UX-001: the sign-out marker is removed with the history API.
+const replaceState = vi.spyOn(window.history, "replaceState");
+
 beforeEach(() => {
+  replaceState.mockClear();
   forgetLoginCsrf();
   navigation.replace.mockClear();
   navigation.search = new URLSearchParams();
@@ -34,13 +38,48 @@ beforeEach(() => {
 
 const ID = "Username, email or mobile number";
 
+// GROUP-A-UI-FIX-001: single-step sign-in — the password field is there from the start.
 async function passwordStep(user = USER) {
   await userEvent.type(await screen.findByLabelText(ID), user);
-  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-  return screen.findByLabelText("Password");
+  return screen.getByLabelText("Password");
 }
 
 describe("Sign in", () => {
+  it("confirms a sign-out once and takes the marker out of the address (GROUP-B-LEGAL-AND-UX-001)", async () => {
+    navigation.pathname = "/platform";
+    navigation.search = new URLSearchParams({ signed_out: "1" });
+    show(<Login context="platform" />, (a) => (a.data.persona = "signed_out"));
+    expect(await screen.findByText("You have signed out.")).toBeTruthy();
+    // Removed at once, so a refresh or a later visit does not repeat it, and without a
+    // route navigation (which would re-render the form and lose the confirmation).
+    await waitFor(() => expect(replaceState).toHaveBeenCalledWith(window.history.state, "", "/platform"));
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(screen.getByText("You have signed out.")).toBeTruthy();
+  });
+
+  it("keeps a safe next while removing the sign-out marker", async () => {
+    navigation.pathname = "/";
+    navigation.search = new URLSearchParams({ signed_out: "1", next: "/dashboard" });
+    show(<Login />, (a) => (a.data.persona = "signed_out"));
+    await waitFor(() =>
+      expect(replaceState).toHaveBeenCalledWith(window.history.state, "", "/?next=%2Fdashboard"),
+    );
+  });
+
+  it("shows no sign-out confirmation on an ordinary visit", async () => {
+    navigation.pathname = "/platform";
+    show(<Login context="platform" />, (a) => (a.data.persona = "signed_out"));
+    expect(await screen.findByLabelText("Password")).toBeTruthy();
+    expect(screen.queryByText("You have signed out.")).toBeNull();
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it("no longer announces a separate password step", async () => {
+    show(<Login />, (a) => (a.data.persona = "signed_out"));
+    await userEvent.type(await screen.findByLabelText(ID), USER);
+    expect(screen.queryByText(/password next/)).toBeNull();
+  });
+
   it("shows one form with no sign-in method tabs", async () => {
     show(<Login />, (a) => (a.data.persona = "signed_out"));
     await screen.findByLabelText(ID);
@@ -48,15 +87,35 @@ describe("Sign in", () => {
     for (const name of ["Password", "Email code", "Mobile code"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
-    expect(screen.queryByLabelText("Password")).toBeNull();
-    expect(screen.getByText("Enter your username, email address or mobile number to continue.")).toBeTruthy();
+    // Identifier, password, show/hide, Sign in and Forgot password all on first load.
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show password" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Forgot your password?" })).toBeTruthy();
+    expect(
+      screen.getByText("Sign in with your username, verified email address or mobile number and your password."),
+    ).toBeTruthy();
+  });
+
+  it("offers registration only at the institutional entry", async () => {
+    show(<Login />, (a) => (a.data.persona = "signed_out"));
+    expect((await screen.findByRole("link", { name: "Create an account" })).getAttribute("href")).toBe("/register");
+  });
+
+  it("offers no public registration at the platform entry", async () => {
+    show(<Login context="platform" />, (a) => (a.data.persona = "signed_out"));
+    await screen.findByRole("heading", { name: "Platform Administration Sign In" });
+    expect(screen.queryByRole("link", { name: "Create an account" })).toBeNull();
+    expect(screen.queryByText(/New here\?/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Forgot your password?" })).toBeTruthy();
   });
 
   it("signs in with a username and password, using the pre-sign-in CSRF token", async () => {
     const api = show(<Login />, (a) => (a.data.persona = "signed_out"));
     await userEvent.type(await passwordStep(), PASSWORD);
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/trusts"));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/dashboard"));
     const login = api.writes().find((call) => call.path === "/auth/login/password")!;
     expect(login.headers["X-CSRF-Token"]).toBe(api.data.loginCsrf);
     expect(login.body).toEqual({ identifier_type: "username", identifier: USER, password: PASSWORD });
@@ -65,15 +124,23 @@ describe("Sign in", () => {
     expect(api.writes().filter((c) => c.path.startsWith("/auth/login"))).toHaveLength(1);
   });
 
-  it("keeps the identifier for password managers and lets it be changed", async () => {
+  it("keeps the identifier for password managers and lets it be edited", async () => {
     show(<Login />, (a) => (a.data.persona = "signed_out"));
-    await passwordStep();
+    const password = (await passwordStep()) as HTMLInputElement;
     const id = screen.getByLabelText(ID) as HTMLInputElement;
-    expect(id.readOnly).toBe(true);
+    expect(id.readOnly).toBe(false);
     expect(id.autocomplete).toBe("username");
-    await userEvent.click(screen.getByRole("button", { name: /change username/i }));
-    expect(screen.queryByLabelText("Password")).toBeNull();
-    expect((screen.getByLabelText(ID) as HTMLInputElement).value).toBe(USER);
+    expect(password.autocomplete).toBe("current-password");
+    await userEvent.type(id, "2");
+    expect(id.value).toBe(`${USER}2`);
+  });
+
+  it("asks for the password without calling the server", async () => {
+    const api = show(<Login />, (a) => (a.data.persona = "signed_out"));
+    await passwordStep();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(screen.getByText("Enter your password.")).toBeTruthy();
+    expect(api.writes().filter((c) => c.path.startsWith("/auth/login"))).toHaveLength(0);
   });
 
   it("shows and hides the password", async () => {
@@ -91,7 +158,7 @@ describe("Sign in", () => {
     show(<Login />, (a) => (a.data.persona = "signed_out"));
     await userEvent.type(await passwordStep(), PASSWORD);
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/trusts"));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/dashboard"));
   });
 
   it("says details did not match without saying why, and does not end a session", async () => {
@@ -116,7 +183,7 @@ describe("Sign in", () => {
     const api = show(<Login />, (a) => (a.data.persona = "signed_out"));
     await userEvent.type(await passwordStep("N@Example.test"), PASSWORD);
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/trusts"));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/dashboard"));
     expect(api.writes().find((c) => c.path === "/auth/login/password")!.body).toEqual({
       identifier_type: "email",
       identifier: "N@Example.test",
@@ -129,7 +196,7 @@ describe("Sign in", () => {
     const api = show(<Login />, (a) => (a.data.persona = "signed_out"));
     await userEvent.type(await passwordStep("+91 98000 00000"), PASSWORD);
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/trusts"));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/dashboard"));
     expect(api.writes().find((c) => c.path === "/auth/login/password")!.body).toEqual({
       identifier_type: "mobile",
       identifier: "+91 98000 00000",
@@ -137,18 +204,18 @@ describe("Sign in", () => {
     });
   });
 
-  it("sends a platform owner to platform administration after signing in", async () => {
-    show(<Login />, (a) => {
+  it("sends a platform owner to platform administration after signing in at /platform", async () => {
+    show(<Login context="platform" />, (a) => {
       a.data.persona = "signed_out";
       a.data.loginPersona = "owner";
     });
     await userEvent.type(await passwordStep(), PASSWORD);
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/trusts/platform"));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/platform"));
   });
 
   it("sends an owner whose email is not verified to verify it", async () => {
-    show(<Login />, (a) => {
+    show(<Login context="platform" />, (a) => {
       a.data.persona = "signed_out";
       a.data.loginPersona = "owner_pending";
     });
@@ -159,13 +226,45 @@ describe("Sign in", () => {
 
   it("still honours a requested same-site destination", async () => {
     navigation.search = new URLSearchParams({ next: "/account/sessions" });
-    show(<Login />, (a) => {
+    show(<Login context="platform" />, (a) => {
       a.data.persona = "signed_out";
       a.data.loginPersona = "owner";
     });
     await userEvent.type(await passwordStep(), PASSWORD);
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/account/sessions"));
+  });
+
+  it("titles the two entry points but renders one shared form", async () => {
+    show(<Login />, (a) => (a.data.persona = "signed_out"));
+    expect(await screen.findByRole("heading", { name: "Institutional Sign In" })).toBeTruthy();
+    expect(screen.getByLabelText(ID)).toBeTruthy();
+  });
+
+  it("refuses a platform operator at the institutional entry without leaving a session", async () => {
+    const api = show(<Login />, (a) => {
+      a.data.persona = "signed_out";
+      a.data.loginPersona = "owner";
+    });
+    await userEvent.type(await passwordStep(), PASSWORD);
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    const link = await screen.findByRole("link", { name: "Go to Platform Administration sign-in" });
+    expect(link.getAttribute("href")).toBe("/platform");
+    expect(api.writes().some((call) => call.path === "/auth/logout")).toBe(true);
+    expect(api.data.persona).toBe("signed_out");
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("refuses an institutional account at the platform entry without leaving a session", async () => {
+    const api = show(<Login context="platform" />, (a) => (a.data.persona = "signed_out"));
+    expect(await screen.findByRole("heading", { name: "Platform Administration Sign In" })).toBeTruthy();
+    await userEvent.type(await passwordStep(), PASSWORD);
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    const link = await screen.findByRole("link", { name: "institutional sign-in page" });
+    expect(link.getAttribute("href")).toBe("/");
+    expect(api.writes().some((call) => call.path === "/auth/logout")).toBe(true);
+    expect(api.data.persona).toBe("signed_out");
+    expect(navigation.replace).not.toHaveBeenCalled();
   });
 
   it("requests an email code without claiming it was delivered, then signs in", async () => {
@@ -177,7 +276,7 @@ describe("Sign in", () => {
     expect(screen.queryByLabelText("Password")).toBeNull();
     await userEvent.type(screen.getByLabelText("6-digit code"), "123456");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/trusts"));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/dashboard"));
     const otp = api.writes().find((c) => c.path === "/auth/login/email/otp")!;
     expect(otp.body).toEqual({ email: "n@example.test" });
     expect(otp.headers["X-CSRF-Token"]).toBe(api.data.loginCsrf);
@@ -189,7 +288,7 @@ describe("Sign in", () => {
     await userEvent.click(screen.getByRole("button", { name: "Text me a sign-in code instead" }));
     await userEvent.type(await screen.findByLabelText("6-digit code"), "123456");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/trusts"));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/dashboard"));
     expect(api.writes().find((c) => c.path === "/auth/login/mobile/otp")!.body).toEqual({
       mobile_number: "+919800000000",
     });
@@ -200,8 +299,7 @@ describe("Sign in", () => {
     await userEvent.type(await screen.findByLabelText(ID), "9800000000");
     expect(screen.getByText("Is this your username, not a mobile number?")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Use it as a username" }));
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await userEvent.type(await screen.findByLabelText("Password"), PASSWORD);
+    await userEvent.type(screen.getByLabelText("Password"), PASSWORD);
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() =>
       expect(api.writes().find((c) => c.path === "/auth/login/password")!.body).toEqual({
@@ -243,15 +341,16 @@ describe("Sign in", () => {
 
   it("refuses an identifier it cannot recognise without calling the server", async () => {
     const api = show(<Login />, (a) => (a.data.persona = "signed_out"));
-    await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await userEvent.type(await screen.findByLabelText("Password"), PASSWORD);
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(screen.getByText("Enter your username, email address or mobile number.")).toBeTruthy();
     await userEvent.type(screen.getByLabelText(ID), "not valid!");
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(screen.getByText(/Enter a username \(letters, digits/)).toBeTruthy();
     expect((screen.getByLabelText(ID) as HTMLInputElement).getAttribute("aria-invalid")).toBe("true");
     await userEvent.clear(screen.getByLabelText(ID));
     await userEvent.type(screen.getByLabelText(ID), "+12");
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(screen.getByText("Enter a valid mobile number.")).toBeTruthy();
     expect(api.writes().filter((c) => c.path.startsWith("/auth/login"))).toHaveLength(0);
   });
@@ -424,6 +523,6 @@ describe("Account: contacts, sessions and password", () => {
     show(<Sessions />);
     await userEvent.click(await screen.findByRole("button", { name: "Sign out here" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Sign out" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/login"));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/"));
   });
 });

@@ -13,6 +13,11 @@ const nextConfig: NextConfig = {
   // Hides the idle Next.js development badge (dev only). Build errors, runtime errors and
   // other diagnostics still appear while developing; production builds are unaffected.
   devIndicators: false,
+  // AUTH-ROUTING-001-R2: the retired /login page. Exactly two sign-in entry points remain,
+  // "/" (institutional) and "/platform"; old /login links land on "/" (query kept, e.g. next).
+  async redirects() {
+    return [{ source: "/login", destination: "/", permanent: false }];
+  },
   async rewrites() {
     return apiOrigin
       ? [{ source: "/api/v1/:path*", destination: `${apiOrigin}/api/v1/:path*` }]
@@ -34,7 +39,11 @@ const nextConfig: NextConfig = {
       // Recovery links carry a one-time secret, and no page of this site is cached publicly.
       { source: "/reset-password", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       {
-        source: "/(login|register|forgot-password|reset-password|account/:path*|trusts/:path*|invitations/:path*)",
+        source: "/",
+        headers: [{ key: "Cache-Control", value: "no-store" }],
+      },
+      {
+        source: "/(register|forgot-password|reset-password|account/:path*|trusts/:path*|invitations/:path*|platform/:path*|dashboard/:path*)",
         headers: [{ key: "Cache-Control", value: "no-store" }],
       },
     ];

@@ -1,19 +1,24 @@
-> **DRAFT — requires Product Owner and qualified legal review. Not published. Not legal advice.**
-> Synthetic starting text written by the engineering agent from the product's actual behaviour
-> (PRIVACY-LEGAL-001-BE, 11 December 2026). Bracketed items are deliberate placeholders: do not
-> fill them with assumed facts. Enter the approved text through the Legal Editor workflow; it
-> must not contain HTML.
+> Demonstration edition — 11 December 2026. This text describes the intended service and is provided for product evaluation. It is not an approved production policy. Use synthetic data only in demonstrations.
 
 # Acceptable Use Policy
 
-When using VEENAKSHARA you must not:
-- access or try to access records, schools or accounts you have not been authorized to use;
-- share your sign-in details or use another person's account;
-- probe, scan or test the service's security without written permission;
-- use automated tools to create accounts, sign in or collect data;
-- upload malicious code or content that is unlawful, abusive or infringes others' rights;
-- enter personal data you are not entitled to process, or use data from the service for purposes your institution has not authorized.
+## 1. Authorized use
+VEENAKSHARA is intended for lawful educational administration and authorized product evaluation. Use only the features and records for which you have permission, and respect the privacy of students, guardians, staff and other users.
 
-Breaches may lead to suspension of access. [Enforcement and appeal process — pending legal review.]
+## 2. Account and access conduct
+Do not share passwords or verification codes, impersonate another user, access another institution's records without authority or attempt to bypass roles and security controls. Report incorrect permissions to an authorized administrator.
 
-Provider: [Legal entity name, registered address — to be supplied by the Product Owner]. Contact: [Grievance Officer / Data Protection contact name, email and postal address — to be supplied]
+## 3. Responsible handling of information
+Only enter information you are authorized to process. Do not disclose, export or reuse personal information for an unauthorized purpose. Do not upload real institutional or personal records to a demonstration environment. Respect applicable intellectual property and confidentiality obligations.
+
+## 4. Service integrity
+Do not introduce malicious software, intentionally disrupt service, conduct unauthorized security testing, abuse authentication endpoints or use automation that interferes with other users. Authorized integrations and security assessments require the appropriate permissions and agreed scope.
+
+## 5. Prohibited content and conduct
+Do not use the service to distribute unlawful, abusive, discriminatory or exploitative material, harass individuals, commit fraud or infringe another person's rights. Do not use children's information for unrelated advertising or profiling.
+
+## 6. Handling suspected misuse
+Authorized administrators may investigate suspected misuse and take proportionate protective action consistent with applicable law and agreements. Users may raise concerns through the responsible institution or service contact. Security-related restrictions do not remove applicable privacy rights.
+
+## 7. Contact
+For privacy or account-related questions, contact AMANEX Tech Services LLP through your designated institutional or demonstration coordinator. For institutional records, contact your school or Trust administrator. The production privacy contact will be provided when the service is launched.

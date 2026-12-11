@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.auth import auth_router, configure_auth_rate_limiters, invitations_router
 from app.api import legal as legal_api
+from app.api import platform as platform_api
 from app.api.organizations import router as organizations_router
 from app.api.schemas import ErrorResponse
 from app.authn.abuse import (
@@ -326,6 +327,7 @@ def create_app(
     app.include_router(legal_api.account_router, prefix="/api/v1")
     app.include_router(legal_api.tenant_router, prefix="/api/v1")
     app.include_router(legal_api.platform_router, prefix="/api/v1")
+    app.include_router(platform_api.router, prefix="/api/v1")
     return app
 
 

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ConfirmDialog, ResourceView } from "@/components/api-states";
 import { Badge, Button, DataTable, EmptyState, PageHeader, StatusBadge } from "@/design-system";
 import { listSessions, revokeSession, type SessionSummary } from "@/lib/api/auth";
+import { signOutEntry } from "@/lib/entry";
 import { formatDateTime } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
@@ -17,18 +18,23 @@ const METHOD: Record<string, string> = {
   EXTERNAL_IDP: "Single sign-on",
 };
 
-export function Sessions() {
+/** `showHeader={false}` when embedded under a page that already has its own heading. */
+export function Sessions({ showHeader = true }: { showHeader?: boolean } = {}) {
   const { resource, reload, retry } = useResource(listSessions, "sessions");
   const [target, setTarget] = useState<SessionSummary | null>(null);
   const router = useRouter();
-  const { retry: refreshSession } = useSession();
+  const { retry: refreshSession, status } = useSession();
+  // Who is signed in here, so leaving the private area goes to their own sign-in entry point.
+  const me = status.state === "ready" ? status.me : null;
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Where you are signed in"
-        description="Sign out any device or browser you do not recognise."
-      />
+      {showHeader && (
+        <PageHeader
+          title="Where you are signed in"
+          description="Sign out any device or browser you do not recognise."
+        />
+      )}
       <ResourceView resource={resource} onRetry={retry} label="Loading sessions">
         {({ items }) =>
           items.length === 0 ? (
@@ -81,7 +87,7 @@ export function Sessions() {
             if (wasCurrent) {
               // This browser's own session is gone: leave the private area.
               refreshSession();
-              router.replace("/login");
+              router.replace(signOutEntry(me));
             } else {
               void reload();
             }

@@ -1,41 +1,41 @@
-> **DRAFT — requires Product Owner and qualified legal review. Not published. Not legal advice.**
-> Synthetic starting text written by the engineering agent from the product's actual behaviour
-> (PRIVACY-LEGAL-001-BE, 11 December 2026). Bracketed items are deliberate placeholders: do not
-> fill them with assumed facts. Enter the approved text through the Legal Editor workflow; it
-> must not contain HTML.
+> Demonstration edition — 11 December 2026. This text describes the intended service and is provided for product evaluation. It is not an approved production policy. Use synthetic data only in demonstrations.
 
 # Privacy Policy
 
-[Effective date set on publication.]
+## 1. About this policy
+VEENAKSHARA is a school management platform developed by AMANEX Tech Services LLP (AMANEX). This policy explains how personal information is intended to be handled when you use the platform, including account administration, institutional services and security. It is designed with India's Digital Personal Data Protection Act, 2023 and Digital Personal Data Protection Rules, 2025 in mind, as applicable from time to time.
 
-## Who we are
-VEENAKSHARA is a school management platform provided by [Legal entity name, registered address — to be supplied by the Product Owner].
+## 2. Who is responsible for your information
+AMANEX determines the purposes of processing necessary to operate its own platform accounts, security and customer relationships. Schools and educational trusts normally determine why institutional records are collected and used. Where AMANEX processes such records on an institution's instructions, it acts as a service provider to that institution. The precise responsibilities depend on the activity and applicable institutional agreement.
 
-## Two different roles
-- **Your platform account.** For the information needed to run your sign-in account, we decide why and how it is processed. [Role under the Digital Personal Data Protection Act, 2023 — pending legal review.]
-- **Your school or Trust.** When a school or Trust uses VEENAKSHARA, it decides what records it keeps about its staff and students and why. We process those records on its instructions. Questions about them go first to that institution. [Contractual position — pending legal review.]
+## 3. Information we process
+- Account and contact information: name, username, email address and mobile number, as supplied.
+- Authentication information: protected password representations, verification records, sessions and account recovery information.
+- Institutional access information: organization and school membership, assigned roles, invitations and authorized administrative activity.
+- Security and service records: authentication outcomes, abuse-prevention results and relevant audit events.
+- Privacy records: document acknowledgements, consent decisions and data-rights requests.
 
-## What we process for platform accounts
-Name; username, mobile number or email address; a protected form of your password; verification, sign-in and session records; and security records. See the Data Collection Notice.
+As institutional modules become available, schools may also process admissions, student and guardian details, academic information and fee records. These categories are not a statement that every module is currently operational.
 
-## Service providers
-- Cloudflare Turnstile for bot protection (see the Data Collection Notice).
-- [Hosting, email and SMS delivery providers — to be listed once confirmed. None are named here until confirmed.]
+## 4. Why we process information
+We use information to establish accounts, verify contact ownership, provide authorized services, protect users and institutional records, investigate misuse, maintain records of privacy choices and handle requests. We use consent where required and other processing grounds only where permitted by applicable law. Acknowledging this policy or accepting service terms is not blanket consent. Optional processing must be separately presented and may be declined.
 
-## How long we keep information
-[Retention periods — pending legal review. No period is stated until approved.]
+## 5. Service providers and disclosure
+Information may be processed by authorized personnel and contracted service providers to the extent necessary for the service. Cloudflare Turnstile is used for bot detection on protected authentication operations. It may process connection and browser signals, including IP address and browser characteristics. See [Cloudflare Turnstile Privacy Addendum](https://www.cloudflare.com/turnstile-privacy-policy/). Hosting and messaging arrangements for production will be disclosed when established. Information may also be disclosed where lawfully required. We do not offer personal data for sale as part of the intended service.
 
-## Security
-See the Security and Privacy Statement.
+## 6. Retention and deletion
+Information is kept for the relevant processing purpose and applicable legal or contractual obligations. Retention is assessed by record category. A request for deletion does not automatically remove records that must lawfully be retained, including relevant academic, financial or security records. Access to retained information should remain restricted to authorized purposes.
 
-## Children
-VEENAKSHARA does not offer accounts to children or a public parent portal in this release. Student information held by schools is governed by each school's own notices and by [Parental Consent Notice — pending].
+## 7. Security and transfers
+The platform uses protected credentials, session safeguards, role-based access, institutional boundaries and audit records. No system can guarantee absolute security. Production hosting locations, transfer arrangements and additional safeguards will be established before live institutional use; transfers must respect applicable legal restrictions.
 
-## Your rights
-Access, correction, update and erasure; withdrawing consent; nomination; and grievance redressal. See the Data Rights and Grievance Policy. [Response timelines — pending legal review.]
+## 8. Children and guardians
+The initial release is designed for authorized adult staff, not independent student accounts. Institutions must establish appropriate authority and notices before processing children's records. Where required, parental or lawful guardian consent must be verified. Any applicable exception is assessed for its specific purpose. The service is not intended for child-directed advertising or unrelated behavioral profiling.
 
-## Changes
-We publish each new version with its effective date and keep earlier versions available. If a change is material, we will ask you to review it.
+## 9. Your choices and rights
+You may request information about processing, correction, completion, updating, erasure, withdrawal of consent, nomination or grievance handling, subject to applicable law and its commencement. Requests about school records are directed to the institution responsible. See the Data Rights and Grievance Policy for the intended request process.
 
-## Contact
-[Grievance Officer / Data Protection contact name, email and postal address — to be supplied]
+## 10. Changes and contact
+Published revisions will identify their version and effective date. Material changes to processing will be communicated as appropriate; new consent will be sought when required.
+
+For privacy or account-related questions, contact AMANEX Tech Services LLP through your designated institutional or demonstration coordinator. For institutional records, contact your school or Trust administrator. The production privacy contact will be provided when the service is launched.

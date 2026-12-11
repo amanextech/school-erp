@@ -523,7 +523,7 @@ def admin_list_documents(
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> AdminDocumentListOut:
-    """Requires ``PLATFORM_LEGAL_EDITOR`` or ``PLATFORM_LEGAL_PUBLISHER``."""
+    """Requires ``PLATFORM_OWNER``, ``PLATFORM_LEGAL_EDITOR`` or ``PLATFORM_LEGAL_PUBLISHER``."""
     context = PlatformContext(actor_user_id=auth_session.user_id)
     return AdminDocumentListOut(
         items=[
@@ -558,7 +558,8 @@ def admin_create_draft(
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> AdminVersionDetailOut:
-    """Requires ``PLATFORM_LEGAL_EDITOR``. Plain text or Markdown only; HTML is refused."""
+    """Requires ``PLATFORM_OWNER`` or ``PLATFORM_LEGAL_EDITOR``. Plain text or Markdown only;
+    HTML is refused."""
     context = PlatformContext(actor_user_id=auth_session.user_id)
     version = documents.create_draft(
         authority_session,
@@ -580,7 +581,7 @@ def admin_discard_draft(
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> AdminVersionOut:
-    """Requires ``PLATFORM_LEGAL_EDITOR``. Only drafts can be discarded."""
+    """Requires ``PLATFORM_OWNER`` or ``PLATFORM_LEGAL_EDITOR``. Only drafts can be discarded."""
     context = PlatformContext(actor_user_id=auth_session.user_id)
     documents.discard_draft(
         authority_session, context, version_id=version_id,
@@ -596,7 +597,7 @@ def admin_publish(
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> AdminVersionOut:
-    """Requires ``PLATFORM_LEGAL_PUBLISHER``. Publication is final."""
+    """Requires ``PLATFORM_OWNER`` or ``PLATFORM_LEGAL_PUBLISHER``. Publication is final."""
     context = PlatformContext(actor_user_id=auth_session.user_id)
     documents.publish(
         authority_session,

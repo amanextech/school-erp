@@ -75,12 +75,14 @@ export function identifierError(value: string, kind: IdentifierKind | "empty" | 
 export function identifierHint(kind: IdentifierKind | "empty" | "unknown", purpose: "sign-in" | "register") {
   if (purpose === "sign-in") {
     switch (kind) {
+      // GROUP-B-LEGAL-AND-UX-001: identifier and password are shown together, so the hint
+      // no longer announces a separate password step.
       case "email":
-        return "You will enter your password next, or can ask for an emailed code.";
+        return "A verified email address can also receive a one-time sign-in code.";
       case "mobile":
-        return "You will enter your password next, or can ask for a texted code. Without a country code, +91 is used.";
+        return "A verified mobile number can also receive a one-time sign-in code. Without a country code, +91 is used.";
       case "username":
-        return "You will enter your password next.";
+        return undefined;
       default:
         return "Sign in with your password. Verified email and mobile can also use a one-time code.";
     }

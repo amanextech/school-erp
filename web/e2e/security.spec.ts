@@ -28,7 +28,7 @@ function cspViolations(page: Page) {
 
 test("pages send the security headers and the CSP does not break them", async ({ page }) => {
   const violations = cspViolations(page);
-  for (const route of ["/", "/login", "/register", "/forgot-password", "/trusts"]) {
+  for (const route of ["/", "/platform", "/register", "/forgot-password", "/trusts"]) {
     const response = await page.goto(route);
     const headers = response!.headers();
     const csp = headers["content-security-policy"];
@@ -44,14 +44,14 @@ test("pages send the security headers and the CSP does not break them", async ({
     expect(headers["strict-transport-security"]).toBeUndefined();
   }
   // The application hydrated under the policy: the sign-in form is interactive.
-  await page.goto("/login");
+  await page.goto("/");
   await page.getByLabel(ID_LABEL).fill("synthetic.reader");
-  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+  await expect(page.getByLabel("Password", { exact: true })).toBeEditable();
   expect(violations).toEqual([]);
 });
 
 test("[api-layer] API responses carry the JSON-only policy and no-store", async ({ page }) => {
-  await page.goto("/login");
+  await page.goto("/");
   const headers = await page.evaluate(async () => {
     const r = await fetch("/api/v1/auth/me");
     return {
@@ -68,7 +68,7 @@ test("[api-layer] API responses carry the JSON-only policy and no-store", async 
 });
 
 test("a page cannot be framed by another site", async ({ page }) => {
-  await page.setContent(`<iframe id="f" src="${new URL("/login", test.info().project.use.baseURL).href}"></iframe>`);
+  await page.setContent(`<iframe id="f" src="${new URL("/", test.info().project.use.baseURL).href}"></iframe>`);
   const frame = page.frameLocator("#f");
   // frame-ancestors 'none' / X-Frame-Options DENY: the frame never shows the form.
   await expect(frame.getByLabel(ID_LABEL)).toHaveCount(0, { timeout: 5_000 });
@@ -79,7 +79,7 @@ test.describe("bot check (Turnstile, test keys)", () => {
 
   test("is not shown while browsing, only where an operation needs it", async ({ page }) => {
     const violations = cspViolations(page);
-    await page.goto("/login");
+    await page.goto("/");
     await expect(page.getByLabel(ID_LABEL)).toBeVisible();
     await expect(page.getByTestId("bot-check")).toHaveCount(0);
     await page.goto("/forgot-password");

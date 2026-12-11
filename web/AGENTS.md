@@ -16,12 +16,14 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 <!-- END:nextjs-agent-upgrade -->
 
-## Frontend ownership (GOV-001, 11 December 2026)
+## Frontend ownership (GOV-002, 11 December 2026)
 
-The root [`AGENTS.md`](../AGENTS.md) is authoritative for agent responsibilities, cross-agent coordination and the mandatory testing efficiency policy; it is not repeated here.
+The root [`AGENTS.md`](../AGENTS.md) is authoritative for agent responsibilities, the mandatory development workflow, the Git boundary and the testing efficiency policy; it is not repeated here. Engineering rules: [`docs/ENGINEERING-STANDARDS.md`](../docs/ENGINEERING-STANDARDS.md).
 
-- **Owner:** Antigravity owns this directory (Next.js, React, TypeScript, design and user experience, responsive layouts, frontend security, integration with approved backend APIs) and its verification (TypeScript, ESLint, Vitest, Playwright/browser). Claude may change files here only with explicit Product Owner authorization.
-- **Backend boundary:** do not modify `backend/`, database schemas or migrations without explicit Product Owner authorization. Integrate only with the approved contracts (`docs/FOUNDATION-API-REFERENCE.md`, `tests/contract/openapi.json`); report contract gaps or backend defects to the Solution Architect instead of working around them in the UI.
+- **Owner:** Antigravity is the implementation agent for this directory and for `backend/` (GOV-002). Other agents change files here only under a specific Product Owner assignment.
+- **Design system (mandatory):** institutional and public screens reuse `src/design-system/`; Platform Administration reuses `src/components/platform/ui.tsx` and `platform.css`; legal links come from `src/components/legal/legal-catalog.ts`. Do not recreate buttons, tables, headings, badges, forms, pagers or loading states, and do not copy one shell into the other. The approved Platform navy `#102C59` intentionally differs from the brand navy token.
+- **Data:** session only through `useSession()`; screen data through `useResource`; API calls through `src/lib/api/*` and `request()`; dates through `src/lib/format.ts`.
+- **API contracts:** integrate with `docs/FOUNDATION-API-REFERENCE.md` and `tests/contract/openapi.json`; when a contract changes, change the backend, the reference and the contract file together.
 - **Frontend testing:** run focused Vitest specs and the affected Playwright specs. Run the full Vitest or Playwright suite, or a repeated production build, only with Product Owner authorization. Browser runs use `infrastructure/e2e-environment.ps1` (disposable stack). Add `-Turnstile` when a change touches the bot check (`src/components/auth/bot-check.tsx`, `src/lib/turnstile.ts`); it uses only Cloudflare's published test keys.
 - **Security headers:** the CSP lives in `security-headers.mjs` and is applied by `next.config.ts`. Any new external origin, inline-script need or relaxation needs a recorded reason in `docs/APPLICATION-SECURITY.md`. `'unsafe-inline'` is an acknowledged residual risk, not a pattern to extend.
 

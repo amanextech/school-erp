@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import { Button, Panel, buttonClass } from "@/design-system";
+import { signInHref } from "@/lib/entry";
 
 /** Signed-out state for a private screen: a way to sign in, then back to this page. */
 export function SignInPanel({
@@ -29,7 +30,7 @@ export function SignInPanel({
       </p>
       <div className="flex flex-wrap gap-2">
         <Link
-          href={`/login?next=${encodeURIComponent(next)}`}
+          href={signInHref(next)}
           className={buttonClass("primary")}
           {...(newTab && { target: "_blank", rel: "noopener" })}
         >

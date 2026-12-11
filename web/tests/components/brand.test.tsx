@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -130,7 +130,7 @@ describe("Application bar branding", () => {
     expect(screen.getByTestId("brand-context").textContent).toContain("Navjivan Education Society");
 
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    expect(await screen.findByText("You have signed out.")).toBeTruthy();
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/?signed_out=1"));
     expect(screen.queryByTestId("brand-context")).toBeNull();
     expect(screen.getByTestId("brand-identity").textContent).toBe("VEENAKSHARA");
   });

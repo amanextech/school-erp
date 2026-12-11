@@ -1,31 +1,24 @@
-> **DRAFT — requires Product Owner and qualified legal review. Not published. Not legal advice.**
-> Synthetic starting text written by the engineering agent from the product's actual behaviour
-> (PRIVACY-LEGAL-001-BE, 11 December 2026). Bracketed items are deliberate placeholders: do not
-> fill them with assumed facts. Enter the approved text through the Legal Editor workflow; it
-> must not contain HTML.
+> Demonstration edition — 11 December 2026. This text describes the intended service and is provided for product evaluation. It is not an approved production policy. Use synthetic data only in demonstrations.
 
-# Data Collection Notice
+# Personal Data Collection Notice
 
-This notice explains what we collect when you create a VEENAKSHARA account, before you give us any information. VEENAKSHARA is provided by [Legal entity name, registered address — to be supplied by the Product Owner].
+This notice explains what AMANEX Tech Services LLP collects in connection with a VEENAKSHARA account and why. Read it before providing account information. Institutional collection of student or guardian records is covered by the responsible institution's own notices.
 
-## What we collect
-- Your first and last name.
-- The identifier you register with: a username, a mobile number or an email address.
-- A password, if you choose one. We store only a one-way protected form of it.
-- Records of verification codes we send you, and of sign-ins and sessions.
-- Security records about account activity (for example, failed sign-in attempts) used to protect accounts.
+## Information and purposes
+- **Name and account identifier:** Your name and chosen username, email address or mobile number help establish and identify your account.
+- **Contact verification:** Email or mobile verification information helps confirm control of the contact method and support recovery.
+- **Password and session information:** Protected credential representations, verification and session records enable secure sign-in and account management.
+- **Access information:** Institutional invitations, memberships and role assignments determine which services and records you are authorized to access.
+- **Security information:** Failed sign-in events, security checks and related audit records support account protection and abuse prevention.
+- **Privacy choices:** Document acknowledgements, consent events and privacy requests record your choices and help handle your requests.
 
-## Why we collect it
-- To create and run your account and let you sign in.
-- To verify that you control the mobile number or email address you gave.
-- To protect the service and its users against misuse and automated abuse.
-- [Legal basis for each purpose — pending legal review.]
+## Automated abuse prevention
+Cloudflare Turnstile runs on protected authentication operations. Cloudflare may process your IP address, connection characteristics, browser information and site-related signals to assess automated activity. VEENAKSHARA verifies the challenge result to protect the operation. See [Cloudflare Turnstile Privacy Addendum](https://www.cloudflare.com/turnstile-privacy-policy/).
 
-## Bot protection
-Sign-in, registration and account recovery forms use Cloudflare Turnstile. It runs in your browser and sends information about your browser and how you interact with the page to Cloudflare, which tells us whether the request looks automated. We do not receive what Turnstile collects. Cloudflare handles that information under its own privacy policy: [link to Cloudflare's Turnstile privacy information].
+## Your choices
+Information required for a particular account operation must be supplied for that operation to work. Optional processing is separate and must not be treated as automatically accepted. Where processing relies on consent, you can decline or withdraw it; withdrawal may affect only services that depend on that processing. Other lawful processing may continue where applicable.
 
-## Your choices and rights
-Creating an account does not give consent to anything optional. You can ask to access, correct, update or erase your information, withdraw any consent you have given, nominate someone, or raise a grievance. See the Data Rights and Grievance Policy.
+## Requests and assistance
+See the Privacy Policy and Data Rights and Grievance Policy for information about retention, access, correction, deletion, consent and complaint handling. In the demonstration, use synthetic account details and ask your demonstration coordinator for assistance.
 
-## Contact
-[Grievance Officer / Data Protection contact name, email and postal address — to be supplied]
+For privacy or account-related questions, contact AMANEX Tech Services LLP through your designated institutional or demonstration coordinator. For institutional records, contact your school or Trust administrator. The production privacy contact will be provided when the service is launched.

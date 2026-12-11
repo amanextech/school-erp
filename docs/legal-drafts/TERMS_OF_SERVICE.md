@@ -1,27 +1,33 @@
-> **DRAFT — requires Product Owner and qualified legal review. Not published. Not legal advice.**
-> Synthetic starting text written by the engineering agent from the product's actual behaviour
-> (PRIVACY-LEGAL-001-BE, 11 December 2026). Bracketed items are deliberate placeholders: do not
-> fill them with assumed facts. Enter the approved text through the Legal Editor workflow; it
-> must not contain HTML.
+> Demonstration edition — 11 December 2026. This text describes the intended service and is provided for product evaluation. It is not an approved production policy. Use synthetic data only in demonstrations.
 
 # Terms of Service
 
-[Effective date set on publication.]
+## 1. Service and scope
+VEENAKSHARA is developed by AMANEX Tech Services LLP for the administration of schools and educational trusts. These demonstration terms describe the conditions intended for evaluation and use of the platform. Commercial subscriptions, support commitments and institutional processing arrangements are governed by separately agreed written terms when applicable.
 
-These terms govern use of VEENAKSHARA, provided by [Legal entity name, registered address — to be supplied by the Product Owner]. Accepting these terms is an agreement about using the service. It is not consent to the processing of your personal data, which is explained in the Privacy Policy.
+## 2. Accounts and authorized access
+Use accurate account details and protect your credentials. Access to institutional records depends on explicit authorization from the institution or applicable platform role. An account alone does not authorize access to any school. Notify the responsible administrator if access is no longer appropriate or credentials may be compromised.
 
-## Accounts
-- Give accurate information and keep your sign-in details secret.
-- An account gives no access to any school's records by itself. Access is granted only by an authorized administrator of that school or Trust.
+## 3. Permitted use
+Use the service for authorized educational administration and evaluation. Follow the Acceptable Use Policy. Do not enter real student, guardian, staff or financial records into a demonstration environment. Do not attempt to bypass access controls or interfere with other users.
 
-## Acceptable use
-You must follow the Acceptable Use Policy.
+## 4. Institutional records
+Institutions are responsible for the accuracy and lawful collection of their records, appointment of authorized users and applicable notices. AMANEX's access to institutional information is limited to authorized service purposes. Nothing in these terms transfers ownership of institutional records to AMANEX merely because they are entered into the service.
 
-## Institutions
-Schools and Trusts using VEENAKSHARA are responsible for the records they enter and for their own notices to staff, students and guardians. [Institutional agreement terms — separate document, pending.]
+## 5. Privacy and consent
+The Privacy Policy and Data Collection Notice explain the handling of personal information. Acceptance of these terms concerns use of the service; it is not consent to unrelated or optional processing. Separate privacy choices apply where needed.
 
-## Availability and changes
-[Service levels, liability, suspension, termination, governing law and dispute resolution — to be drafted by legal counsel. No terms are assumed here.]
+## 6. Intellectual property
+The platform, its software and branding are provided for authorized use. Users must respect applicable intellectual property rights and must not misrepresent ownership or affiliation. Rights in materials supplied by institutions remain subject to their existing ownership and applicable agreements.
 
-## Contact
-[Grievance Officer / Data Protection contact name, email and postal address — to be supplied]
+## 7. Availability and changes
+Demonstration functionality may change, be unavailable or contain defects. Evaluation access does not establish a paid subscription, guaranteed service level or production support commitment. Users should not rely on demonstration data as the sole record of an institution's operations.
+
+## 8. Security-related restrictions
+Access may be limited when necessary to protect the service, investigate suspected misuse or comply with law. Any applicable institutional agreement and lawful rights continue to govern the handling of records and access following termination.
+
+## 9. Commercial and legal arrangements
+Fees, renewals, service levels, liability allocation, termination, governing law and dispute procedures for production customers will be set out in the applicable approved agreement. Nothing in this demonstration text limits rights that cannot lawfully be excluded.
+
+## 10. Contact
+For privacy or account-related questions, contact AMANEX Tech Services LLP through your designated institutional or demonstration coordinator. For institutional records, contact your school or Trust administrator. The production privacy contact will be provided when the service is launched.

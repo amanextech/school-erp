@@ -6,6 +6,7 @@ email delivery are implemented here (deferred to M1B-B+).
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 
 from sqlalchemy import func, or_, select, update
@@ -34,7 +35,7 @@ from app.authz.models import (
 )
 from app.db.columns import UTC_NOW
 from app.db.transaction import authority_operation, service_transaction
-from app.errors import AccessDenied, Conflict, InvalidInput, NotFound, ServiceError
+from app.errors import AccessDenied, ConcurrentUpdate, Conflict, InvalidInput, NotFound, ServiceError
 from app.organizations.models import ACTIVE, Organization, School
 from app.platform.models import (
     PlatformOperator,
@@ -42,6 +43,8 @@ from app.platform.models import (
     SupportAccessGrant,
 )
 from app.validation import email_value, instant_value, text_value
+
+logger = logging.getLogger(__name__)
 
 REVOKED = "REVOKED"
 PENDING = "PENDING"
@@ -439,7 +442,25 @@ def lookup_valid_session(
             return None
         if policy.idle_timeout is not None and found.last_activity_at + policy.idle_timeout <= now:
             return None
-        if touch and (now - found.last_activity_at) >= policy.touch_interval:
+    # REL-001: validation above is a pure read. Recording activity is a separate, short
+    # transaction, so concurrent requests on one session cannot fail each other's
+    # validation (MariaDB 1020 under REPEATABLE READ + innodb_snapshot_isolation, when the
+    # update follows a snapshot read of a row another request has just touched).
+    if touch and (now - found.last_activity_at) >= policy.touch_interval:
+        _touch_session(session, found, now)
+    return found
+
+
+def _touch_session(session: Session, found: AuthSession, now: datetime) -> None:
+    """Record activity once per touch interval; a concurrent touch already recorded it.
+
+    The guarded update only moves ``last_activity_at`` forward on a still-ACTIVE session,
+    so it never revives a revoked one. When another request touches or revokes the same
+    row at the same moment, that request's write stands and this one is skipped — no
+    retry, and the already-validated request is not failed for it.
+    """
+    try:
+        with service_transaction(session):
             session.execute(
                 update(AuthSession)
                 .where(
@@ -449,8 +470,10 @@ def lookup_valid_session(
                 )
                 .values(last_activity_at=now)
             )
-            found.last_activity_at = now
-    return found
+    except ConcurrentUpdate:
+        logger.info("session activity touch skipped: concurrent update session_id=%s", found.id)
+        return
+    found.last_activity_at = now
 
 
 @authority_operation

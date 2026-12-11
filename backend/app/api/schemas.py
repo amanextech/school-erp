@@ -351,6 +351,15 @@ class AuthSessionOut(BaseModel):
     redirect_to: str | None = None
 
 
+class ProfileNameIn(BaseModel):
+    """GROUP-C-PLATFORM-OPERATIONS-001: the account holder's own first and last name."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str = Field(max_length=200)
+    last_name: str = Field(max_length=200)
+
+
 class AuthUserOut(BaseModel):
     id: int
     username: str | None = None

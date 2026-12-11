@@ -1,0 +1,200 @@
+# VEENAKSHARA — Engineering Standards
+
+> **Status: APPROVED.** Adopted by the Product Owner in `EOD-CHECKPOINT-004` (11 December 2026), from the `PRE-COMMIT-HEALTH-001` proposal.
+> **Applies to:** every implementation agent (currently Antigravity) and every human contributor. It covers the frontend (`web/`), the backend (`backend/`) and the database.
+> **Precedence:** root [`AGENTS.md`](../AGENTS.md) governs agents, Git and testing. [`ARCHITECTURE-DECISIONS.md`](ARCHITECTURE-DECISIONS.md) and [`PRODUCT-SCOPE.md`](PRODUCT-SCOPE.md) govern architecture and scope. This document governs *how* code is written inside those decisions. It adds no new architectural layer, role or product feature.
+> **Changes:** any change to this document needs Product Owner approval.
+
+The rule behind every section: **reuse what exists before creating something new.** If a shared component, token, helper or API already does the job, use it. Write a second implementation only when there is a recorded reason, and add that reason to the module record in `docs/completed-work/`.
+
+---
+
+## 1. Frontend design system (mandatory)
+
+### 1.1 Two approved design foundations
+
+| Area | Authoritative files | Used by |
+|---|---|---|
+| Institutional and public | `web/src/design-system/` (`index.ts` exports `brand`, `button`, `data-table`, `dialog`, `feedback`, `forms`, `password-field`, `layout`); tokens and themes in `themes.css`; brand tokens `--color-brand-navy` / `-purple` / `-gold` | `/`, `/dashboard`, `/account/*`, `/trusts/*`, `/register`, `/forgot-password`, `/reset-password`, `/invitations/*` |
+| Platform Administration | `web/src/components/platform/ui.tsx` (primitives); `platform.css` (`pa-` classes, `--pa-*` colour tokens, `--pa-fs-*` type tokens); `shell.tsx` (header, sidebar, footer); `icons.tsx`; `gate.tsx` | `/platform/*` |
+| Legal pages | `web/src/components/legal/` (`legal-catalog.ts`, `legal-footer.tsx`, `legal-shell.tsx`, `legal-page-layout.tsx`, `safe-markdown.tsx`) | `/legal/[slug]` and every footer |
+
+Keeping the two foundations separate is **intentional**, because each workspace has its own approved design. Do not merge them. Do not create a third foundation for a new module.
+
+### 1.2 Rules
+
+1. **Reuse the shared components.**
+   - Institutional and public pages: `Button` / `buttonClass`, `DataTable`, `ConfirmationDialog`, `Badge` / `StatusBadge`, `Notice`, `LoadingState` / `EmptyState` / `ErrorState`, form fields and `PasswordField` from `@/design-system`. Loading and error states use `ResourceView` from `@/components/api-states`.
+   - Platform pages: `PageHeading`, `Panel`, `Metrics`, `Badge`, `Callout`, `NotAvailable`, `FailureCallout`, `Loading`, `DataTable`, `Pager`, `Field`, `Tabs`, `Stepper`, `buttonProps`, `notPermitted` and `useLeaveGuard` from `components/platform/ui.tsx`.
+2. **Never recreate these locally:** buttons, tables, cards or panels, headings, status badges, form fields, pagers, loading states or error states. The exception is a documented reason.
+3. **Never copy CSS between page components.** Add a shared class to the owning stylesheet instead.
+4. **New CSS uses tokens, not literals.**
+   - Platform: `--pa-*` colours and `--pa-fs-*` font sizes.
+   - Institutional: Tailwind theme tokens from `themes.css`.
+5. **Branding.**
+   - Use `BrandLogo`, `BrandEmblem` and `BrandIdentity` from `@/design-system`, and the files in `public/brand/`.
+   - Never copy logo markup, redraw the artwork or hardcode brand colours in a page.
+   - Follow [`BRAND-GUIDELINES.md`](BRAND-GUIDELINES.md).
+6. **Keep the shells separate.** Never copy the Platform header or sidebar into institutional pages, and never copy the institutional `AppShell` / `layout.tsx` into Platform pages.
+7. **Legal links come only from `legal-catalog.ts`.**
+8. **Preserve responsive and accessible behaviour.**
+   - Labelled fields go through `Field` or the design-system form components.
+   - Actions are real `<button>` and `<Link>` elements.
+   - Messages use `role="alert"` or `role="status"`.
+   - Tables use `th scope="col"`.
+   - No horizontal overflow at 375 px.
+
+### 1.3 Approved Platform Administration design (do not change without Product Owner approval)
+
+- **Colours:** navy `#102C59` (`--pa-navy`); saffron-orange accent `#E87924`; white cards; colourful outline icons (`icons.tsx`).
+- **Branding:** English **VEENAKSHARA** with Hindi **वीणाक्षर**, and the enlarged square logo (a 68 px white tile with `object-fit: contain`).
+- **Header and navigation:** a single-row desktop header (92 px) and a collapsible sidebar (a 72 px rail; a drawer on mobile).
+- **Footer:** a compact navy footer carrying all **seven** legal links.
+- **Platform navy versus brand navy:** Platform navy `#102C59` intentionally differs from the general brand navy token `--color-brand-navy` `#082A59`. Keep both. Do not change approved colours just to make token values identical.
+
+### 1.4 Existing CSS literals
+
+`platform.css` still carries literals ported from the approved mockups:
+- near-identical light background tints;
+- literal font sizes alongside the `--pa-fs-*` tokens;
+- several different border-radius values.
+
+These are **P3** cleanup items (backlog H-04 and H-05). Do not mass-replace them. Consolidate an existing style only when a visual comparison shows no regression. New code uses tokens.
+
+---
+
+## 2. Frontend data and state
+
+| Rule | Where |
+|---|---|
+| All API calls go through `request()` and one client module per backend area. No ad-hoc `fetch`. | `web/src/lib/api/client.ts`, `web/src/lib/api/*.ts` (`auth`, `organizations`, `legal`, `platform`, `platform-legal`, …) |
+| Current-user data comes only from `useSession()`. Pages never call `getMe()` and never fetch the session on their own. | `web/src/lib/session.tsx` |
+| Screen data loads through `useResource`: one request per mount (a remount reuses the identical in-flight request), an explicit `reload()` after a change, and stale data dropped when the key changes. | `web/src/lib/use-resource.ts` |
+| After a successful non-GET request or a `403`, `request()` signals that access may have changed and the session reloads. Do not cache roles, permissions or tenant data anywhere else. | `client.ts` `accessMayHaveChanged` |
+| API timestamps are UTC. Format them only with `formatDate` / `formatDateTime`, never with `toLocale*` in a page. | `web/src/lib/format.ts` |
+| Pages gate themselves. Layouts always render `{children}`. | `components/platform/gate.tsx` (`PlatformArea`), `components/auth/entry.tsx` (`PlatformEntry`), `components/trusts/require.tsx` |
+| Return navigation from legal pages uses the safe `from` helper. | `web/src/lib/legal-return.ts` |
+| Bot checks use the existing Turnstile integration. Never disable it. | `components/auth/bot-check.tsx`, `lib/turnstile.ts` |
+| Security headers and the CSP live in `security-headers.mjs`. Every relaxation needs a recorded reason in `APPLICATION-SECURITY.md`. | `web/security-headers.mjs`, `next.config.ts` |
+
+---
+
+## 3. Backend
+
+| Rule | Where |
+|---|---|
+| **Boundaries:** routers in `app/api/*` stay thin; business rules live in service modules (`app/<area>/service.py`, `admin.py`, `registry.py`, …); persistence uses SQLAlchemy models (`app/<area>/models.py`). | `backend/app/` |
+| **Transactions:** service writes run inside `service_transaction`, and authority writes use `@authority_operation`. MariaDB 1020 / 1205 / 1213 map to `ConcurrentUpdate` (409). A business transaction is **never retried automatically**. | `app/db/transaction.py` |
+| **Reads stay reads:** a mandatory read must not fail because of a best-effort write. Run that write in its own short transaction and let it be skipped safely (REL-001 pattern). | `app/authn/service.py` `lookup_valid_session` / `_touch_session` |
+| **Authorization** uses the existing checks: `require_platform_role` / `require_platform_owner`, `resolve` (tenant and school permissions) and `guarded` (audited denials). Authority is never inferred from a route, username, email or email domain. | `app/platform/service.py`, `app/authz/access.py`, `app/audit/denials.py` |
+| **Tenant and school isolation** is enforced in services. Platform reads expose registry metadata only, never student, guardian or fee records. Support access needs an active, scoped, expiring grant. | `app/platform/registry.py`, `app/authz/access.py` |
+| **Validation:** use the shared helpers, never copies. | `app/validation.py`, `app/authn/profile.py` (person names) |
+| **Search:** user text in `LIKE` goes only through `contains_pattern` / `prefix_pattern`. | `app/db/patterns.py` |
+| **Bounded reads:** every list has a maximum `limit` and an `offset`. Counts use aggregates. Related data is fetched in a batch, never one query per row. | `registry.py`, `audit/repository.py`; budgets in `tests/test_query_budget_health001.py` |
+| **Errors:** use the standard mapping (`InvalidInput` → 422, `AccessDenied` → 403, `NotFound` → 404, `Conflict` / `ConcurrentUpdate` → 409, unauthenticated → 401). An unexpected error is logged with its correlation id and returns a generic 500. Response bodies never carry internals. | `app/errors.py`, `app/main.py` |
+| **Audit:** sensitive actions are audited. No secret, password, token, cookie or OTP ever appears in an audit row or a log. | `app/audit/events.py`, `app/audit/repository.py` |
+| **No bypass:** no direct SQL or database edits to get around business rules. Persistent data changes go only through an authorized, audited path (CLI or API) after a verified backup. | `app/platform/cli.py` |
+| **API conventions:** versioned under `/api/v1`. Writes need a CSRF header on cookie sessions. Create calls are idempotent where `Idempotency-Key` is supported. Optimistic concurrency uses `expected_row_version`. Contracts are recorded in `FOUNDATION-API-REFERENCE.md` and `web/tests/contract/openapi.json`. | `app/api/*`, [`FOUNDATION-API-REFERENCE.md`](FOUNDATION-API-REFERENCE.md) |
+| **Migrations:** Alembic only (`backend/migrations/versions/`). Applying a migration to a persistent database needs explicit Product Owner authorization. | `backend/migrations/` |
+
+### 3.1 Authentication
+
+- **Exactly two sign-in entry points:**
+  - `/platform` for Platform Administration;
+  - `/` for institutional sign-in.
+  `/login` redirects to `/`.
+- **One shared engine; authority comes from the backend.** The authentication engine is shared, but access always comes from verified backend records (platform operator and role assignments, organization memberships and role grants). After a sign-in at the wrong entry point, the account is signed out again.
+- **Preserve:**
+  - password sign-in;
+  - sign-in with a verified email or mobile number;
+  - the approved OTP alternatives;
+  - Cloudflare Turnstile;
+  - server-side sessions (absolute and idle timeouts, revocation);
+  - recovery;
+  - the platform/institutional authorization boundary.
+- **Do not introduce** authenticator-app TOTP or MFA.
+
+---
+
+## 4. Session reliability (REL-001, must remain intact)
+
+- **Backend:** session validation is a read-only transaction. The activity update is a separate best-effort transaction, at most once per `touch_interval`, guarded by `status = ACTIVE`, and skipped on conflict.
+- **Frontend:** `useResource` never sends two identical in-flight mount requests. The session is fetched only by `SessionProvider`.
+- **Never:**
+  - put a database write back into a mandatory session-read transaction;
+  - add page-level session fetching or duplicate `/auth/me` calls;
+  - cache authentication data across users or tenants;
+  - turn an authentication failure into a silent success;
+  - hide or swallow an unexpected server exception.
+- **RISK-002 stays OPEN.** The intermittent `500` once seen on `/auth/me` is unexplained because its traceback was not captured. Fixing the confirmed `409` does not fix the `500`.
+
+---
+
+## 5. Performance
+
+1. **Measure first.** Identify the slow request, query or component; record a comparable baseline (request count, SQL statement count, timing); find the actual cause.
+2. **Measure again after the fix,** and confirm that correctness and authorization are unchanged.
+3. **Frontend:**
+   - use the shared session state, the shared API clients and `useResource`;
+   - use the shared formatters;
+   - paginate lists;
+   - avoid duplicate requests;
+   - keep component boundaries sensible and avoid unnecessary re-rendering.
+4. **Backend:**
+   - keep reads bounded and fetch related data in batches (no N+1);
+   - use aggregate counts and the existing indexes;
+   - keep transactions short;
+   - apply authorization consistently.
+5. **No speculative caches or indexes without evidence.** A new index is a migration and needs approval.
+6. **Local development timings are not production scalability measurements,** and must never be reported as such.
+
+---
+
+## 6. Mandatory development workflow
+
+The same workflow appears in root [`AGENTS.md`](../AGENTS.md):
+
+1. **Read before coding:**
+   - the root and subdirectory `AGENTS.md`;
+   - `docs/completed-work/PROJECT-STATUS.md` and the module record;
+   - this document;
+   - the API contracts;
+   - the related implementation;
+   - the open risks.
+2. **Reuse before creating:** search for:
+   - shared UI components and tokens;
+   - existing APIs, services and repositories;
+   - validation, authentication and authorization helpers;
+   - date formatters;
+   - test helpers.
+3. **Work within the approved scope.** Routine engineering decisions need no repeated approval. For a consequential decision, document the options and stop that part.
+4. **Verify proportionately.**
+   - UI: TypeScript, ESLint on the affected files, focused Vitest, and a browser check.
+   - Backend: focused API, authorization and database tests in the disposable environment.
+   - Shared code: also test the affected consumers.
+   - No full historical regression without Product Owner authorization.
+5. **Pre-commit health review before every major Git checkpoint,** proportionate to the change. Check:
+   - reliability;
+   - security boundaries;
+   - duplicate or stale code;
+   - design-system reuse;
+   - performance clues;
+   - focused test results;
+   - documentation consistency;
+   - unintended files and secrets.
+6. **Stop at the Git boundary.** No staging, committing, pushing, rebasing, resetting, cleaning or force-pushing without explicit Product Owner authorization. Read-only Git inspection is allowed.
+
+---
+
+## 7. Backlog recorded at adoption (11 December 2026)
+
+| Ref | Item | Priority | Direction |
+|---|---|---|---|
+| H-01 | The legacy Platform routes `/trusts/platform`, `/trusts/new` and `/trusts/onboard-school` duplicate `/platform/*` and are still linked for owners in `components/app-shell.tsx`. | P2 | Accepted direction: redirect to `/platform`, `/platform/organizations/new` and `/platform/schools/new` in a later focused cleanup. Keep `/trusts` and `/trusts/[trustId]`, which institutional users still use. Route mapping and affected tests are in the [handover](ANTIGRAVITY-TECHNICAL-HANDOVER-2026-12-11.md) §J. |
+| H-02 | `components/dashboard/platform-workspace.tsx` is no longer used by any route; only `tests/components/dashboard-workspaces.test.tsx` imports it. | P2 | Leave it for now. Retire it with its test once no supported flow depends on it. |
+| H-03 | Platform navy `#102C59` versus brand navy `#082A59`. | — | **Decided:** intentional; keep both. |
+| H-04 | `platform.css` mockup literals (tints, font sizes, radii). | P3 | Tokenise gradually with visual comparison. |
+| H-05 | Inline styles in `platform/pages/legal.tsx`. | P3 | Move them to `pa-` classes when that page is next edited. |
+| H-06 | Two loading and error families: design-system `LoadingState` / `ResourceView` and Platform `Loading` / `FailureCallout`. | P3 | Intentional, one per foundation. Do not add a third. |
+| H-07 | `platform_audit_event` has no index for category (`action_code`) or date filters. | P3 | Only when volume warrants it, as an approved additive migration: `(action_code, id)` and `(occurred_at, id)`. |
+| H-08 | Some modules export symbols used only inside their own file. | P3 | Narrow these exports when the file is next edited. |

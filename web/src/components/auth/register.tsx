@@ -48,7 +48,7 @@ export function Register() {
             Your account is ready. It does not give access to any school or Trust yet: an
             administrator must invite you or add you to one.
           </Notice>
-          <Link href="/login" className="inline-block font-medium text-link hover:underline">
+          <Link href="/" className="inline-block font-medium text-link hover:underline">
             Go to sign in
           </Link>
         </div>
@@ -63,7 +63,7 @@ export function Register() {
       footer={
         <>
           Already registered?{" "}
-          <Link className={linkClass} href="/login">
+          <Link className={linkClass} href="/">
             Sign in
           </Link>
         </>

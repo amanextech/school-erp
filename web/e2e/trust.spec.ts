@@ -11,6 +11,7 @@ import {
   captured,
   capturedCount,
   enterCode,
+  expectSignedIn,
   linkContact,
   registerContact,
   shot,
@@ -46,18 +47,17 @@ test.afterAll(async () => {
 });
 
 async function signInWithEmailCode(page: Page, email: string) {
-  await page.goto("/login");
+  await page.goto("/");
   await page.getByLabel("Username, email or mobile number").fill(email);
-  await page.getByRole("button", { name: "Continue" }).click();
   const before = capturedCount(email);
   await page.getByRole("button", { name: "Email me a sign-in code instead" }).click();
   await enterCode(page, await captured(email, before), "Sign in");
-  await expect(page).not.toHaveURL(/\/login/);
+  await expectSignedIn(page);
 }
 
 async function ownerSignIn(page: Page) {
   await signIn(page, OWNER.username, OWNER.password);
-  await expect(page).not.toHaveURL(/\/login/);
+  await expectSignedIn(page);
 }
 
 async function acceptInvitation(page: Page, trustName: string) {

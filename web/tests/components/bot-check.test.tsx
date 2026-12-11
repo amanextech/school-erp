@@ -70,15 +70,17 @@ afterEach(() => {
 });
 
 describe("Bot check (Turnstile)", () => {
-  it("is not shown while choosing how to sign in, only at the password step", async () => {
+  it("is shown with the single-step form, after the password and before Sign in", async () => {
+    // GROUP-A-UI-FIX-001: identifier, password and the check are all on the first screen.
     const cf = fakeTurnstile();
     show(<Login />);
     await screen.findByLabelText(ID);
-    expect(screen.queryByTestId("bot-check")).toBeNull();
-    expect(cf.widgets).toHaveLength(0);
-    await userEvent.type(screen.getByLabelText(ID), "synthetic.user");
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(cf.live()).toHaveLength(1));
+    const check = screen.getByTestId("bot-check");
+    const password = screen.getByLabelText("Password");
+    const signIn = screen.getByRole("button", { name: "Sign in" });
+    expect(password.compareDocumentPosition(check) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(check.compareDocumentPosition(signIn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const options = cf.live()[0].options;
     expect(options.sitekey).toBe(SITE_KEY);
     expect(options.action).toBe("login");
@@ -90,8 +92,7 @@ describe("Bot check (Turnstile)", () => {
     const cf = fakeTurnstile();
     const api = show(<Login />);
     await userEvent.type(await screen.findByLabelText(ID), "synthetic.user");
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await userEvent.type(await screen.findByLabelText("Password"), "a long synthetic passphrase");
+    await userEvent.type(screen.getByLabelText("Password"), "a long synthetic passphrase");
     const signIn = screen.getByRole("button", { name: "Sign in" }) as HTMLButtonElement;
     await waitFor(() => expect(cf.live()).toHaveLength(1));
     expect(signIn.disabled).toBe(true);

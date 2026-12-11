@@ -2,7 +2,7 @@
  * Test-harness helpers. Captured messages are read from the per-run capture file the
  * API's capture-only adapter writes (outside the application; there is no HTTP route).
  */
-import { expect, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -69,24 +69,74 @@ export async function shot(page: Page, name: string) {
   if (dir) await page.screenshot({ path: path.join(dir, "screenshots", `${name}.png`), fullPage: true });
 }
 
+/**
+ * AUTH-ROUTING-001-R2: exactly two sign-in entry points share one form. The synthetic
+ * platform owner signs in at /platform; every other account at the institutional entry "/".
+ */
+export function entryFor(identifier: string): "/" | "/platform" {
+  return identifier !== "" && (identifier === OWNER.username || identifier === OWNER.email)
+    ? "/platform"
+    : "/";
+}
+
 export async function signIn(page: Page, identifier: string, password: string, next?: string) {
-  await page.goto(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
+  const entry = entryFor(identifier);
+  await page.goto(next ? `${entry}?next=${encodeURIComponent(next)}` : entry);
+  // GROUP-A-UI-FIX-001: single-step sign-in — identifier and password on one form.
   await page.getByLabel(ID_LABEL).fill(identifier);
-  await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
+/** Signed in: the header offers sign-out (the address is no longer a sign-in signal). */
+export async function expectSignedIn(page: Page) {
+  await expect(page.getByRole("button", { name: "Sign out", exact: true }).first()).toBeVisible();
+}
+
 export async function signOut(page: Page) {
-  // The header's sign-out control.
+  // The header's sign-out control; it returns to the account's own sign-in entry point.
   await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
-  await expect(page.getByText("You have signed out.")).toBeVisible();
+  // Next.js keeps recently visited pages mounted but hidden (display: none) for back/forward
+  // navigation; a hidden copy can hold the same text. Only the visible confirmation counts.
+  const confirmation = page.getByText("You have signed out.").filter({ visible: true });
+  await expect(confirmation).toBeVisible();
+  await recordHiddenCopies(page, "You have signed out.");
   await signInRequired(page);
 }
 
-/** A protected screen without a valid session shows the sign-in panel and no records. */
+/** AUTH-ROUTING-001-R2 diagnostic: where every element with this text sits, visible or not. */
+async function recordHiddenCopies(page: Page, text: string) {
+  const found = await page.evaluate((wanted) => {
+    return [...document.querySelectorAll("div,p,span")]
+      .filter((el) => el.childElementCount === 0 && el.textContent?.trim() === wanted)
+      .map((el) => {
+        let hiddenBy = "";
+        for (let node: Element | null = el; node; node = node.parentElement) {
+          if (getComputedStyle(node).display === "none") {
+            hiddenBy = `${node.tagName.toLowerCase()}[style="${node.getAttribute("style") ?? ""}"]`;
+            break;
+          }
+        }
+        return { visible: el.getClientRects().length > 0, hiddenBy };
+      });
+  }, text);
+  test.info().annotations.push({
+    type: "hidden-copies",
+    description: `${page.url()} :: ${JSON.stringify(found)}`,
+  });
+}
+
+/**
+ * Without a valid session a protected screen shows no records: it sends the visitor to the
+ * sign-in form at its entry point ("/" or "/platform"). Hidden retained pages are ignored.
+ */
 export async function signInRequired(page: Page) {
-  await expect(page.getByRole("heading", { name: "Sign in required" })).toBeVisible();
+  await expect(page.getByLabel(ID_LABEL).filter({ visible: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("heading", { name: /^(Institutional|Platform Administration) Sign In$/ })
+      .filter({ visible: true }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign out", exact: true })).toHaveCount(0);
 }
 

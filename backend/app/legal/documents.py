@@ -4,8 +4,10 @@
   (HTML tags, ``javascript:``/``vbscript:``/``data:`` links) is refused on input, and
   clients render it as text, never as raw HTML.
 * Drafting (``PLATFORM_LEGAL_EDITOR``) and publishing (``PLATFORM_LEGAL_PUBLISHER``)
-  are separate roles, held only when given explicitly. No other operator, and no
-  tenant user, can see a draft.
+  are separate delegated roles, held only when given explicitly. An ACTIVE
+  ``PLATFORM_OWNER`` holds both authorities itself (Product Owner decision,
+  GROUP-B-LEGAL-AND-UX-001, 11 December 2026), always checked against the stored role
+  assignment. No other operator, and no tenant user, can see a draft.
 * A published version is never changed. Title, content and hash cannot be updated by
   any application identity at all; a correction is a new version.
 * Only ``PUBLIC`` documents are ever served publicly, and only published versions
@@ -36,7 +38,13 @@ from app.legal.models import (
     LegalDocument,
     LegalDocumentVersion,
 )
-from app.platform.models import LEGAL_EDITOR, LEGAL_PUBLISHER
+from app.platform.models import LEGAL_EDITOR, LEGAL_PUBLISHER, OWNER
+
+# Who may do what. The Platform Owner is included in every set; the delegated roles keep
+# their separation of duties (an editor does not publish, a publisher does not draft).
+_READ_LEGAL = (OWNER, LEGAL_EDITOR, LEGAL_PUBLISHER)
+_DRAFT_LEGAL = (OWNER, LEGAL_EDITOR)
+_PUBLISH_LEGAL = (OWNER, LEGAL_PUBLISHER)
 from app.platform.service import require_platform_role
 from app.validation import instant_value
 
@@ -223,7 +231,7 @@ def admin_documents(
 ) -> list[tuple[LegalDocument, list[LegalDocumentVersion]]]:
     """Every document, internal ones included, with every version (drafts included)."""
     with session.begin():
-        require_platform_role(session, _platform(context), LEGAL_EDITOR, LEGAL_PUBLISHER)
+        require_platform_role(session, _platform(context), *_READ_LEGAL)
         documents = list(session.scalars(select(LegalDocument).order_by(LegalDocument.id)))
         versions = list(
             session.scalars(select(LegalDocumentVersion).order_by(LegalDocumentVersion.id))
@@ -236,7 +244,7 @@ def admin_documents(
 
 def admin_version(session: Session, context: PlatformContext, version_id: int) -> VersionView:
     with session.begin():
-        require_platform_role(session, _platform(context), LEGAL_EDITOR, LEGAL_PUBLISHER)
+        require_platform_role(session, _platform(context), *_READ_LEGAL)
         row = session.execute(
             select(LegalDocumentVersion, LegalDocument.document_code, LegalDocument.audience)
             .join(LegalDocument, LegalDocument.id == LegalDocumentVersion.document_id)
@@ -267,7 +275,7 @@ def create_draft(
     if not isinstance(material_change, bool):
         raise InvalidInput("material_change must be a boolean.")
     with service_transaction(session):
-        require_platform_role(session, context, LEGAL_EDITOR)
+        require_platform_role(session, context, *_DRAFT_LEGAL)
         document = document_by_code(session, document_code)
         session.refresh(document, with_for_update=True)
         taken = session.scalar(
@@ -345,7 +353,7 @@ def discard_draft(
 ) -> LegalDocumentVersion:
     _platform(context)
     with service_transaction(session):
-        require_platform_role(session, context, LEGAL_EDITOR)
+        require_platform_role(session, context, *_DRAFT_LEGAL)
         _, version = _locked_version(session, version_id, expected_row_version)
         version.status = DISCARDED
         platform_event(session, context, "legal_document_version.discarded", version)
@@ -366,7 +374,7 @@ def publish(
     _platform(context)
     effective = None if effective_from is None else instant_value(effective_from, "effective_from")
     with service_transaction(session):
-        require_platform_role(session, context, LEGAL_PUBLISHER)
+        require_platform_role(session, context, *_PUBLISH_LEGAL)
         document, version = _locked_version(session, version_id, expected_row_version)
         now = session.scalar(select(UTC_NOW))
         effective = effective or now

@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
-import { ID_LABEL, OWNER, PASSWORD, linkContact, shot, signIn, signOut, unique } from "./support";
+import { ID_LABEL, OWNER, PASSWORD, expectSignedIn, linkContact, shot, signIn, signOut, unique } from "./support";
 
 test.describe.configure({ mode: "serial" });
 
@@ -92,7 +92,8 @@ async function acceptInvitation(page: Page, name: string) {
 test("unauthenticated screens show the full logo, the product title and the favicon", async ({ page }) => {
   const problems = watch(page);
   for (const [route, title] of [
-    ["/login", "Sign in · VEENAKSHARA"],
+    ["/", "Institutional Sign In · VEENAKSHARA"],
+    ["/platform", "Platform Administration · VEENAKSHARA"],
     ["/register", "Create an account · VEENAKSHARA"],
     ["/forgot-password", "Forgot password · VEENAKSHARA"],
   ]) {
@@ -103,13 +104,12 @@ test("unauthenticated screens show the full logo, the product title and the favi
     await expect(identity(page)).toHaveText("VEENAKSHARA");
     await expect(context(page)).toHaveCount(0);
     await noHorizontalOverflow(page);
-    if (route === "/login") await shot(page, "40-brand-login");
+    if (route === "/") await shot(page, "40-brand-login");
   }
 
+  // AUTH-ROUTING-001-R2: "/" is the institutional sign-in entry, not a module menu.
   await page.goto("/");
-  await expect(page).toHaveTitle("VEENAKSHARA — School Management ERP");
-  await expect(page.getByRole("heading", LOGO)).toBeVisible();
-  await brandImagesIntact(page);
+  await expect(page.getByRole("heading", { name: "Institutional Sign In" })).toBeVisible();
   await shot(page, "41-brand-home");
 
   // Icons declared in <head>, each served as an image.
@@ -144,7 +144,7 @@ test("unauthenticated screens show the full logo, the product title and the favi
 test("Platform Administration branding; synthetic Trust and school set up for context checks", async ({ page }) => {
   const problems = watch(page);
   await signIn(page, OWNER.username, OWNER.password);
-  await expect(page).not.toHaveURL(/\/login/);
+  await expectSignedIn(page);
   await page.goto("/trusts/platform");
   await expect(context(page)).toHaveText("Platform Administration");
   await brandImagesIntact(page);

@@ -32,6 +32,7 @@ from app.api.schemas import (
     AuthMeOut,
     AuthSessionOut,
     AuthUserOut,
+    ProfileNameIn,
     ContactLinkEmailIn,
     ContactLinkEmailVerifyIn,
     ContactLinkMobileIn,
@@ -2276,3 +2277,44 @@ def revoke_session_endpoint(
         )
     response.headers["Cache-Control"] = "no-store"
     return SessionRevokeOut(id=revoked.id, status="REVOKED", already_revoked=already_revoked)
+
+
+# --- GROUP-C-PLATFORM-OPERATIONS-001: the account holder's own name -------------------
+
+
+@auth_router.patch(
+    "/me/profile",
+    response_model=AuthUserOut,
+    dependencies=[Depends(require_csrf)],
+    responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+)
+def update_own_profile_name(
+    response: Response,
+    payload: ProfileNameIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> AuthUserOut:
+    """Set the signed-in account's own first and last name (nothing else); audited."""
+    import uuid as _uuid
+
+    from app.authn import profile as profile_service
+
+    user = profile_service.update_own_name(
+        authority_session,
+        user_id=auth_session.user_id,
+        first_name=payload.first_name,
+        last_name=payload.last_name,
+        correlation_id=str(_uuid.uuid4()),
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return AuthUserOut(
+        id=user.id,
+        username=user.username,
+        first_name=user.first_name,
+        last_name=user.last_name,
+        login_email=user.login_email,
+        email_verified=user.email_verified_at is not None,
+        mobile_number=user.mobile_number,
+        mobile_verified=user.mobile_verified_at is not None,
+        account_status=user.account_status,
+    )

@@ -180,6 +180,12 @@ verify the email: platform authority starts when the owner verifies that email i
 app (`/account/contacts`); until then `/auth/me` reports `platform_activation_pending`
 and platform actions are refused with `PLATFORM_ACTIVATION_PENDING`.
 
+**Other operators' sign-in credential (PLATFORM-ACCOUNT-001).** An operator added with
+`add-operator` (any active role, e.g. `PLATFORM_LEGAL_EDITOR`) gets its one-time
+credential the same way with `activate-operator --user-id <id> --username <username>`.
+It grants no role, never replaces an existing credential and never verifies the email;
+the verified-email gate applies exactly as for the owner.
+
 **Capture-only email/SMS (development and test only).** `SCHOOL_ERP_DELIVERY_CAPTURE=memory`
 or `file` records OTPs and recovery links instead of sending them (`file` also needs
 `SCHOOL_ERP_DELIVERY_CAPTURE_DIR` and `SCHOOL_ERP_DELIVERY_CAPTURE_RUN_ID`). Unset means

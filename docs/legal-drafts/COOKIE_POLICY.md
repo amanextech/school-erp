@@ -1,20 +1,24 @@
-> **DRAFT — requires Product Owner and qualified legal review. Not published. Not legal advice.**
-> Synthetic starting text written by the engineering agent from the product's actual behaviour
-> (PRIVACY-LEGAL-001-BE, 11 December 2026). Bracketed items are deliberate placeholders: do not
-> fill them with assumed facts. Enter the approved text through the Legal Editor workflow; it
-> must not contain HTML.
+> Demonstration edition — 11 December 2026. This text describes the intended service and is provided for product evaluation. It is not an approved production policy. Use synthetic data only in demonstrations.
 
 # Cookie Policy
 
-VEENAKSHARA uses only cookies needed to run the service. It does not use advertising or analytics cookies.
+## 1. About cookies
+Cookies are small pieces of information stored by your browser. VEENAKSHARA uses browser storage to support authentication and security. This policy describes the current application design and the role of external security services.
 
-| Cookie | Purpose | Duration |
-|---|---|---|
-| school_erp_session | Keeps you signed in; readable only by the server | Until you sign out or the session expires |
-| school_erp_login_csrf | Protects the sign-in and registration forms against cross-site request forgery | Short-lived |
+## 2. Application cookies
+- **school_erp_session:** Maintains your authenticated session. It is designed to be inaccessible to ordinary page scripts and remains subject to session expiry and revocation.
+- **school_erp_login_csrf:** Supports protection against forged authentication requests. It is short-lived.
 
-Cloudflare Turnstile, used on sign-in and registration forms, may use its own technologies in your browser. See [Cloudflare's Turnstile privacy information].
+These cookies are used for essential service functions. The current application design does not include advertising or analytics cookies. Actual production cookie attributes and lifetimes depend on the deployed configuration and will be confirmed before launch.
 
-Because these cookies are necessary, the service cannot work without them. [Whether a cookie notice or choice is required — pending legal review.]
+## 3. Cloudflare Turnstile
+Protected sign-in, registration and recovery operations use Turnstile to distinguish legitimate browser activity from automation. Turnstile may use browser technologies and process network and browser signals. Its processing is described in the [Cloudflare Turnstile Privacy Addendum](https://www.cloudflare.com/turnstile-privacy-policy/).
 
-Provider: [Legal entity name, registered address — to be supplied by the Product Owner]. Contact: [Grievance Officer / Data Protection contact name, email and postal address — to be supplied]
+## 4. Managing cookies
+You can manage cookies through your browser settings. Removing or blocking essential cookies may sign you out or prevent authentication and security checks from working. Cookie controls are not a substitute for withdrawing consent to a separate processing purpose.
+
+## 5. Future changes
+If optional analytics or other non-essential technologies are introduced, their purposes and available choices will be explained before use as required. This policy will be updated to reflect actual deployed behavior.
+
+## 6. Contact
+For privacy or account-related questions, contact AMANEX Tech Services LLP through your designated institutional or demonstration coordinator. For institutional records, contact your school or Trust administrator. The production privacy contact will be provided when the service is launched.
