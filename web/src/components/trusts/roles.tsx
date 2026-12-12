@@ -18,7 +18,7 @@ import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 
 import { loadRoleChoices } from "./staff";
-import { useTrust } from "./trust-shell";
+import { useSchoolScope, useTrust } from "./trust-shell";
 
 const AREAS: Record<string, string> = {
   organization: "Trust",
@@ -45,7 +45,11 @@ const ProtectedBadge = () => <Badge tone="blue">Protected system role</Badge>;
 export function RoleList() {
   const { trust } = useTrust();
   const { can } = useAccess(trust.id);
-  const data = useResource(() => loadRoleChoices(trust.id), `roles-${trust.id}`);
+  const { schoolId: schoolScopeId } = useSchoolScope(trust.id);
+  const data = useResource(
+    () => loadRoleChoices(trust.id, schoolScopeId),
+    `roles-${trust.id}-${schoolScopeId ?? "all"}`,
+  );
   const base = `/trusts/${trust.id}/roles`;
 
   return (
@@ -53,8 +57,12 @@ export function RoleList() {
       {({ roles, permissions }) => (
         <div className="space-y-8">
           <Section
-            title="Roles"
-            description="A role is a named set of permissions that can be given to staff."
+            title={schoolScopeId ? "School-applicable roles" : "Roles"}
+            description={
+              schoolScopeId
+                ? "Approved non-system roles that can be assigned within your school (read-only)."
+                : "A role is a named set of permissions that can be given to staff."
+            }
             actions={
               can("role.manage") ? (
                 <Link href={`${base}/new`} className={buttonClass("primary")}>
@@ -87,12 +95,13 @@ export function RoleList() {
                     ),
                   },
                   { header: "Status", cell: (role) => <StatusBadge status={role.status} /> },
-                  { header: "Permissions", cell: (role) => role.permissions.length },
+                  { header: "Granted permissions", cell: (role) => role.permissions.length },
                 ]}
               />
             )}
           </Section>
-          <Disclosure summary={`All available permissions (${permissions.length})`}>
+          <Disclosure summary={`Available permission catalogue (${permissions.length})`}>
+            <p className="mb-2 text-sm text-secondary">Open a role to see the permissions granted to it.</p>
             <div className="grid gap-4 sm:grid-cols-2">
               {byArea(permissions).map(([area, items]) => (
                 <div key={area}>
@@ -265,15 +274,16 @@ export function RoleDetail() {
   const { trust } = useTrust();
   const { roleId } = useParams<{ roleId: string }>();
   const id = Number(roleId);
+  const { isSchoolWorkspace, schoolId } = useSchoolScope(trust.id);
   const data = useResource(async () => {
     const [role, permissions] = await Promise.all([
-      getRole(trust.id, id),
-      listPermissions(trust.id),
+      getRole(trust.id, id, schoolId),
+      listPermissions(trust.id, schoolId),
     ]);
     if (!role.ok) return role;
     if (!permissions.ok) return permissions;
     return { ok: true, data: { role: role.data, permissions: permissions.data } };
-  }, `role-${trust.id}-${roleId}`);
+  }, `role-${trust.id}-${roleId}-${schoolId}`);
   const [message, setMessage] = useState("");
 
   return (
@@ -287,6 +297,7 @@ export function RoleDetail() {
             key={role.row_version}
             role={role}
             permissions={permissions}
+            readOnly={isSchoolWorkspace}
             reload={data.reload}
             onSaved={setMessage}
           />
@@ -299,11 +310,13 @@ export function RoleDetail() {
 function RoleEditor({
   role,
   permissions,
+  readOnly,
   reload,
   onSaved,
 }: {
   role: Role;
   permissions: Permission[];
+  readOnly: boolean;
   reload: () => Promise<void>;
   onSaved: (message: string) => void;
 }) {
@@ -314,7 +327,7 @@ function RoleEditor({
   const { pending, failure, run } = useAction();
   const inactive = role.status === "INACTIVE";
   const { can, holds } = useAccess(role.organization_id);
-  const canManage = can("role.manage");
+  const canManage = !readOnly && can("role.manage");
 
   async function submit(event: FormEvent) {
     event.preventDefault();

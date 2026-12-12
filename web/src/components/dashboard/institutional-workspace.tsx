@@ -3,25 +3,32 @@
 import Link from "next/link";
 import { useState } from "react";
 
-import { ResourceView } from "@/components/api-states";
+import { Icon } from "@/components/platform/icons";
+import { WorkspaceShell, displayName } from "@/components/platform/shell";
+import { buildSchoolNav, resolveSchoolId } from "./school-nav";
+import { buildTrusteeNav } from "./trustee-nav";
+import { useInsideWorkspaceShell } from "./workspace-host";
 import {
   Badge,
-  Card,
-  EmptyState,
-  Notice,
-  PageHeader,
-  Select,
-  StatusBadge,
-  buttonClass,
-  linkClass,
-} from "@/design-system";
+  DataTable,
+  Loading,
+  Metrics,
+  PageHeading,
+  Panel,
+  buttonProps,
+} from "@/components/platform/ui";
+import { EmptyState, Notice, Select, buttonClass } from "@/design-system";
 import type { Membership } from "@/lib/api/auth";
-import { getOrganization, listMembers, pageSchools, type School } from "@/lib/api/organizations";
-import { typeLabel } from "@/lib/organization";
+import {
+  getOrganization,
+  listMemberInvitations,
+  listMembers,
+  pageApprovals,
+  pageSchools,
+  type School,
+} from "@/lib/api/organizations";
 import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
-
-import { WorkspaceFrame, type WorkspaceNavGroup } from "./workspace-frame";
 
 /**
  * Institutional landing workspace (/dashboard).
@@ -33,13 +40,17 @@ export function InstitutionalWorkspace() {
   const activeMemberships = (me?.memberships ?? []).filter(
     (m) => m.membership_status === "ACTIVE",
   );
-  const [selectedOrgId, setSelectedOrgId] = useState<number | null>(null);
+  const { inside: insideShell, selectedOrgId: hostOrgId, setSelectedOrgId: setHostOrgId } =
+    useInsideWorkspaceShell();
+  const [localOrgId, setLocalOrgId] = useState<number | null>(null);
+  const selectedOrgId = insideShell ? hostOrgId : localOrgId;
+  const setSelectedOrgId = insideShell ? setHostOrgId : setLocalOrgId;
 
   if (!me) return null;
 
   if (isPlatformOperator) {
     return (
-      <div className="mx-auto max-w-xl space-y-4">
+      <div className="mx-auto max-w-xl space-y-4 p-6">
         <Notice tone="info">
           Platform operators do not hold institutional dashboards. Use Platform Administration.
         </Notice>
@@ -52,9 +63,8 @@ export function InstitutionalWorkspace() {
 
   if (activeMemberships.length === 0) {
     return (
-      <div className="mx-auto max-w-xl space-y-4">
-        <PageHeader
-          accent
+      <div className="mx-auto max-w-xl space-y-4 p-6">
+        <PageHeading
           title="Welcome to VEENAKSHARA"
           description="You do not have an active organization or school membership yet."
         />
@@ -79,338 +89,399 @@ export function InstitutionalWorkspace() {
   const isTrustWide =
     membership.organization_type === "TRUST" && membership.tenant_permissions.length > 0;
 
-  return (
-    <div className="space-y-4">
-      {activeMemberships.length > 1 && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <label htmlFor="workspace-org-select" className="text-xs font-medium text-secondary">
-            Institution
-          </label>
-          <Select
-            id="workspace-org-select"
-            value={String(membership.organization_id)}
-            onChange={(e) => setSelectedOrgId(Number(e.target.value))}
-            className="w-auto py-1.5 text-sm"
-          >
-            {activeMemberships.map((m) => (
-              <option key={m.organization_id} value={m.organization_id}>
-                {m.display_name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      )}
+  const orgSelector =
+    activeMemberships.length > 1 ? (
+      <div className="flex items-center gap-2">
+        <label htmlFor="workspace-org-select" className="text-xs font-medium text-secondary">
+          Institution
+        </label>
+        <Select
+          id="workspace-org-select"
+          value={String(membership.organization_id)}
+          onChange={(e) => setSelectedOrgId(Number(e.target.value))}
+          className="w-auto py-1.5 text-sm"
+        >
+          {activeMemberships.map((m) => (
+            <option key={m.organization_id} value={m.organization_id}>
+              {m.display_name}
+            </option>
+          ))}
+        </Select>
+      </div>
+    ) : undefined;
 
-      {isTrustWide ? (
-        <TrusteeWorkspace membership={membership} />
-      ) : (
-        <PrincipalWorkspace membership={membership} />
-      )}
-    </div>
+  const userName = displayName(me);
+
+  return isTrustWide ? (
+    <TrusteeWorkspace
+      membership={membership}
+      userName={userName}
+      orgSelector={orgSelector}
+    />
+  ) : (
+    <PrincipalWorkspace
+      membership={membership}
+      userName={userName}
+      orgSelector={orgSelector}
+    />
   );
 }
 
-function TrusteeWorkspace({ membership }: { membership: Membership }) {
+function TrusteeWorkspace({
+  membership,
+  userName,
+  orgSelector,
+}: {
+  membership: Membership;
+  userName: string | null;
+  orgSelector?: React.ReactNode;
+}) {
   const orgId = membership.organization_id;
   const perms = new Set(membership.tenant_permissions);
   const canViewSchools = perms.has("school.view");
   const canViewStaff = perms.has("membership.view");
-  const canViewRoles = perms.has("role.view");
-  const canViewSupport = perms.has("support_grant.view");
 
   const orgResource = useResource(() => getOrganization(orgId), `dash-org-${orgId}`);
   const schoolsResource = useResource(
-    () => (canViewSchools ? pageSchools(orgId, 10, 0) : Promise.resolve({ ok: true as const, data: { items: [], total: 0, limit: 10, offset: 0 } })),
-    `dash-schools-${orgId}`,
+    () =>
+      canViewSchools
+        ? pageSchools(orgId, 10, 0)
+        : Promise.resolve({ ok: false as const, kind: "forbidden" as const, message: "Not permitted" }),
+    `dash-schools-${orgId}-${canViewSchools}`,
   );
   const membersResource = useResource(
-    () => (canViewStaff ? listMembers(orgId) : Promise.resolve({ ok: true as const, data: [] })),
-    `dash-members-${orgId}`,
+    () =>
+      canViewStaff
+        ? listMembers(orgId)
+        : Promise.resolve({ ok: false as const, kind: "forbidden" as const, message: "Not permitted" }),
+    `dash-members-${orgId}-${canViewStaff}`,
+  );
+  const invitationsResource = useResource(
+    () =>
+      canViewStaff
+        ? listMemberInvitations(orgId)
+        : Promise.resolve({ ok: false as const, kind: "forbidden" as const, message: "Not permitted" }),
+    `dash-invs-${orgId}-${canViewStaff}`,
+  );
+  const approvalsResource = useResource(
+    () => pageApprovals(orgId, { status: "PENDING", limit: 1, offset: 0 }),
+    `dash-approvals-${orgId}`,
   );
 
-  const navGroups: WorkspaceNavGroup[] = [
-    {
-      heading: "Trust Administration",
-      items: [
-        { label: "Overview", href: "/dashboard", current: true },
-        { label: "Trust Profile", href: `/trusts/${orgId}` },
-        ...(canViewSchools ? [{ label: "Schools", href: `/trusts/${orgId}/schools` }] : []),
-        ...(canViewStaff ? [{ label: "Staff & Invitations", href: `/trusts/${orgId}/staff` }] : []),
-        ...(canViewRoles ? [{ label: "Roles", href: `/trusts/${orgId}/roles` }] : []),
-        ...(canViewRoles
-          ? [{ label: "Role Assignments", href: `/trusts/${orgId}/assignments` }]
-          : []),
-        ...(canViewRoles && canViewStaff
-          ? [{ label: "Super Admins", href: `/trusts/${orgId}/administrators` }]
-          : []),
-        ...(canViewSupport
-          ? [{ label: "Support Access", href: `/trusts/${orgId}/support` }]
-          : []),
-        { label: "Approvals", href: `/trusts/${orgId}/approvals` },
-      ],
-    },
-    {
-      heading: "Account",
-      items: [{ label: "My Account", href: "/account" }],
-    },
-  ];
+  const { topNav, sideSections } = buildTrusteeNav({
+    orgId,
+    permissions: membership.tenant_permissions,
+    pathname: "/dashboard",
+  });
+
+  const { inside: insideShell } = useInsideWorkspaceShell();
 
   const org = orgResource.resource.state === "ready" ? orgResource.resource.data : null;
+  const schoolsPage = schoolsResource.resource.state === "ready" ? schoolsResource.resource.data : null;
+  const activeMembers =
+    membersResource.resource.state === "ready"
+      ? membersResource.resource.data.filter((m) => m.membership_status === "ACTIVE").length
+      : null;
+  const pendingInvitations =
+    invitationsResource.resource.state === "ready"
+      ? invitationsResource.resource.data.filter((i) => i.status === "PENDING").length
+      : null;
+  const pendingApprovals =
+    approvalsResource.resource.state === "ready" ? approvalsResource.resource.data.total : null;
 
-  return (
-    <WorkspaceFrame sidebarLabel="Trust navigation" groups={navGroups}>
-      <PageHeader
-        accent
-        title={membership.display_name}
-        description="Trust Administration"
-        badge={<StatusBadge status={org?.status ?? membership.organization_status} />}
+  const content = (
+    <>
+      <PageHeading
+        title="Trust Overview"
+        description={`${userName ? `Welcome back, ${userName} · ` : ""}${org?.display_name ?? membership.display_name}`}
+        action={orgSelector}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Card title="Authorized Trust Scope">
-          <ResourceView resource={orgResource.resource} onRetry={orgResource.retry} label="Loading Trust">
-            {(data) => (
-              <dl className="space-y-2 text-sm">
-                <div className="flex flex-wrap justify-between gap-2">
-                  <dt className="text-secondary">Organization</dt>
-                  <dd className="font-medium text-heading">{data.display_name}</dd>
-                </div>
-                <div className="flex flex-wrap justify-between gap-2">
-                  <dt className="text-secondary">Type</dt>
-                  <dd>{typeLabel(data.organization_type)}</dd>
-                </div>
-                <div className="flex flex-wrap justify-between gap-2">
-                  <dt className="text-secondary">Time zone</dt>
-                  <dd>{data.timezone}</dd>
-                </div>
-                <div className="flex flex-wrap justify-between gap-2">
-                  <dt className="text-secondary">Scope</dt>
-                  <dd>
-                    <Badge tone="blue">Trust-wide ({perms.size} permissions)</Badge>
-                  </dd>
-                </div>
-              </dl>
-            )}
-          </ResourceView>
-        </Card>
+      <Metrics
+        items={[
+          { label: "Schools", icon: "schools", tone: "blue", value: schoolsPage?.total ?? null },
+          { label: "Active members", icon: "operators", tone: "teal", value: activeMembers },
+          { label: "Pending invitations", icon: "clock", tone: "orange", value: pendingInvitations },
+          { label: "Pending approvals", icon: "check", tone: "green", value: pendingApprovals },
+        ]}
+      />
 
-        <Card title="Schools">
-          {!canViewSchools ? (
-            <EmptyState title="School list unavailable">
-              Your current role does not include school viewing permission.
-            </EmptyState>
-          ) : (
-            <ResourceView
-              resource={schoolsResource.resource}
-              onRetry={schoolsResource.retry}
-              label="Loading schools"
-            >
-              {(page) =>
-                page.items.length === 0 ? (
-                  <EmptyState title="No schools added yet">
-                    Add a school from the Schools section.
-                  </EmptyState>
-                ) : (
-                  <div className="space-y-3">
-                    <ul className="divide-y divide-line text-sm">
-                      {page.items.map((school) => (
-                        <li key={school.id} className="flex items-center justify-between gap-2 py-2">
-                          <div className="min-w-0">
-                            <p className="truncate font-medium text-heading">{school.display_name}</p>
-                            <p className="truncate text-xs text-secondary">{school.legal_name}</p>
-                          </div>
-                          <StatusBadge status={school.status} />
-                        </li>
-                      ))}
-                    </ul>
-                    <Link href={`/trusts/${orgId}/schools`} className={linkClass}>
-                      Manage schools ({page.total}) →
-                    </Link>
-                  </div>
-                )
-              }
-            </ResourceView>
-          )}
-        </Card>
-
-        <Card title="Supported Trust Actions">
-          <p className="text-sm leading-6 text-secondary">
-            Manage Trust profile, schools, staff invitations, role definitions, and governance
-            approvals.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {canViewSchools && (
-              <Link href={`/trusts/${orgId}/schools`} className={buttonClass("primary")}>
-                Schools
-              </Link>
-            )}
-            {canViewStaff && (
-              <Link href={`/trusts/${orgId}/staff`} className={buttonClass("secondary")}>
-                Staff & invitations
-                {membersResource.resource.state === "ready"
-                  ? ` (${membersResource.resource.data.length})`
-                  : ""}
-              </Link>
-            )}
-            {canViewRoles && (
-              <Link href={`/trusts/${orgId}/roles`} className={buttonClass("secondary")}>
-                Roles
-              </Link>
-            )}
-            <Link href={`/trusts/${orgId}/approvals`} className={buttonClass("secondary")}>
-              Approvals
+      <Panel title="Quick Actions" icon="pulse">
+        <div className="pa-action-grid">
+          {canViewSchools && (
+            <Link href={`/trusts/${orgId}/schools`} className="pa-action-tile">
+              <Icon name="schools" tone="blue" size={25} />
+              <strong>Manage Schools</strong>
+              <Icon name="arrow" size={16} className="pa-action-arrow" />
             </Link>
-          </div>
-        </Card>
+          )}
+          {canViewStaff && (
+            <Link href={`/trusts/${orgId}/staff`} className="pa-action-tile">
+              <Icon name="operators" tone="teal" size={25} />
+              <strong>Staff &amp; Invitations</strong>
+              <Icon name="arrow" size={16} className="pa-action-arrow" />
+            </Link>
+          )}
+          <Link href={`/trusts/${orgId}/approvals`} className="pa-action-tile">
+            <Icon name="check" tone="green" size={25} />
+            <strong>Review Approvals</strong>
+            <Icon name="arrow" size={16} className="pa-action-arrow" />
+          </Link>
+          <Link href={`/trusts/${orgId}`} className="pa-action-tile">
+            <Icon name="organizations" tone="purple" size={25} />
+            <strong>Trust Profile</strong>
+            <Icon name="arrow" size={16} className="pa-action-arrow" />
+          </Link>
+        </div>
+      </Panel>
 
-        <Card title="Upcoming Modules">
-          <p className="text-sm leading-6 text-secondary">
-            Academic structures, Admissions, Student Management, and Student Fee Management will
-            appear here as subsequent milestones are delivered.
-          </p>
-        </Card>
-      </div>
-    </WorkspaceFrame>
+      <Panel
+        title="Schools"
+        icon="schools"
+        action={
+          canViewSchools ? (
+            <Link href={`/trusts/${orgId}/schools`} {...buttonProps("link")}>
+              Manage schools
+            </Link>
+          ) : undefined
+        }
+      >
+        {!canViewSchools ? (
+          <p className="pa-muted">Your current role does not include school viewing permission.</p>
+        ) : schoolsResource.resource.state === "loading" ? (
+          <Loading label="Loading schools" />
+        ) : (
+          <DataTable
+            columns={["School", "Code", "Status", "Action"]}
+            empty="No schools added yet."
+          >
+            {(schoolsPage?.items ?? []).map((school) => (
+              <tr key={school.id}>
+                <td>{school.display_name}</td>
+                <td>{school.school_code}</td>
+                <td>
+                  <Badge tone={school.status === "ACTIVE" ? "green" : "orange"}>
+                    {school.status === "ACTIVE" ? "Active" : school.status}
+                  </Badge>
+                </td>
+                <td>
+                  <Link href={`/trusts/${orgId}/schools`} className="pa-text-link">
+                    View Details
+                  </Link>
+                </td>
+              </tr>
+            ))}
+          </DataTable>
+        )}
+      </Panel>
+
+      <Panel title="Authorized Trust Scope" icon="support">
+        <p>
+          <strong>{org?.display_name ?? membership.display_name}</strong> · Trust Administration
+        </p>
+        <p className="pa-muted">
+          Access is restricted to your assigned Trust and permitted school records.
+        </p>
+      </Panel>
+    </>
+  );
+
+  if (insideShell) return content;
+
+  return (
+    <WorkspaceShell
+      subtitle="Trust Administration"
+      topNav={topNav}
+      sideSections={sideSections}
+      sidebarLabel="Trust navigation"
+      testId="trustee-shell"
+    >
+      {content}
+    </WorkspaceShell>
   );
 }
 
-function PrincipalWorkspace({ membership }: { membership: Membership }) {
+function PrincipalWorkspace({
+  membership,
+  userName,
+  orgSelector,
+}: {
+  membership: Membership;
+  userName: string | null;
+  orgSelector?: React.ReactNode;
+}) {
   const orgId = membership.organization_id;
-  const schoolIds = Object.keys(membership.school_permissions).map(Number);
-  const canViewSchools =
-    membership.tenant_permissions.includes("school.view") ||
-    Object.values(membership.school_permissions).some((codes) => codes.includes("school.view"));
+  const { inside: insideShell, school } = useInsideWorkspaceShell();
+  const primarySchoolId = school?.organizationId === orgId ? school.id : resolveSchoolId(membership, "/dashboard");
+  const hasPerm = (code: string) =>
+    primarySchoolId !== undefined &&
+    (membership.tenant_permissions.includes(code) ||
+      membership.school_permissions[String(primarySchoolId)]?.includes(code));
+
+  const canViewSchools = hasPerm("school.view");
+  const canViewCampuses = hasPerm("campus.view");
+  const canViewStaff = hasPerm("membership.view");
 
   const orgResource = useResource(() => getOrganization(orgId), `dash-p-org-${orgId}`);
   const schoolsResource = useResource(
     () =>
       canViewSchools
         ? pageSchools(orgId, 10, 0)
-        : Promise.resolve({ ok: true as const, data: { items: [], total: 0, limit: 10, offset: 0 } }),
-    `dash-p-schools-${orgId}`,
+        : Promise.resolve({ ok: false as const, kind: "forbidden" as const, message: "Not permitted" }),
+    `dash-p-schools-${orgId}-${canViewSchools}`,
+  );
+  const membersResource = useResource(
+    () =>
+      canViewStaff
+        ? listMembers(orgId, primarySchoolId)
+        : Promise.resolve({ ok: false as const, kind: "forbidden" as const, message: "Not permitted" }),
+    `dash-p-members-${orgId}-${primarySchoolId}-${canViewStaff}`,
+  );
+  const invitationsResource = useResource(
+    () =>
+      canViewStaff
+        ? listMemberInvitations(orgId, primarySchoolId)
+        : Promise.resolve({ ok: false as const, kind: "forbidden" as const, message: "Not permitted" }),
+    `dash-p-invs-${orgId}-${primarySchoolId}-${canViewStaff}`,
+  );
+  const approvalsResource = useResource(
+    () => primarySchoolId === undefined
+      ? Promise.resolve({ ok: false as const, kind: "forbidden" as const, message: "No school selected." })
+      : pageApprovals(orgId, { status: "PENDING", schoolId: primarySchoolId, limit: 1, offset: 0 }),
+    `dash-p-approvals-${orgId}-${primarySchoolId}`,
   );
 
   const assignedSchools: School[] =
     schoolsResource.resource.state === "ready" ? schoolsResource.resource.data.items : [];
-  const primarySchool =
-    assignedSchools.find((s) => schoolIds.includes(s.id)) ?? assignedSchools[0] ?? null;
+  const primarySchool = assignedSchools.find((s) => s.id === primarySchoolId) ?? null;
 
-  const headingTitle = primarySchool?.display_name ?? membership.display_name;
+  const { topNav, sideSections } = buildSchoolNav({
+    orgId,
+    membership,
+    pathname: "/dashboard",
+    schoolId: primarySchoolId,
+  });
 
-  const navGroups: WorkspaceNavGroup[] = [
-    {
-      heading: "School Administration",
-      items: [
-        { label: "Overview", href: "/dashboard", current: true },
-        ...(canViewSchools
-          ? [{ label: "School & Campus", href: `/trusts/${orgId}/schools` }]
-          : []),
-        { label: "My Account", href: "/account" },
-        { label: "Security & Sessions", href: "/account/security" },
-      ],
-    },
-    {
-      heading: "Upcoming Modules",
-      items: [
-        { label: "Academic Setup", statusLabel: "Planned" },
-        { label: "Admissions", statusLabel: "Planned" },
-        { label: "Student Records", statusLabel: "Planned" },
-        { label: "Student Fees", statusLabel: "Planned" },
-      ],
-    },
-  ];
+  const activeStaff =
+    membersResource.resource.state === "ready"
+      ? membersResource.resource.data.filter((m) => m.membership_status === "ACTIVE").length
+      : null;
+  const pendingInvitations =
+    invitationsResource.resource.state === "ready"
+      ? invitationsResource.resource.data.filter((i) => i.status === "PENDING").length
+      : null;
+  const pendingApprovals =
+    approvalsResource.resource.state === "ready" ? approvalsResource.resource.data.total : null;
 
-  return (
-    <WorkspaceFrame sidebarLabel="School navigation" groups={navGroups}>
-      <PageHeader
-        accent
-        title={headingTitle}
-        description="School Administration"
-        badge={
-          <StatusBadge
-            status={primarySchool?.status ?? membership.organization_status}
-          />
-        }
+  const orgName =
+    orgResource.resource.state === "ready"
+      ? orgResource.resource.data.display_name
+      : membership.display_name;
+
+  const content = (
+    <>
+      <PageHeading
+        title="School Overview"
+        description={`${userName ? `Welcome back, ${userName} · ` : ""}${primarySchool?.display_name ?? orgName}`}
+        action={orgSelector}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Card title="Active School Identity">
-          {primarySchool ? (
-            <dl className="space-y-2 text-sm">
-              <div className="flex flex-wrap justify-between gap-2">
-                <dt className="text-secondary">School name</dt>
-                <dd className="font-medium text-heading">{primarySchool.display_name}</dd>
-              </div>
-              <div className="flex flex-wrap justify-between gap-2">
-                <dt className="text-secondary">Legal name</dt>
-                <dd>{primarySchool.legal_name}</dd>
-              </div>
-              <div className="flex flex-wrap justify-between gap-2">
-                <dt className="text-secondary">School code</dt>
-                <dd>{primarySchool.school_code}</dd>
-              </div>
-              {orgResource.resource.state === "ready" && (
-                <div className="flex flex-wrap justify-between gap-2">
-                  <dt className="text-secondary">Time zone</dt>
-                  <dd>{orgResource.resource.data.timezone}</dd>
-                </div>
-              )}
-              {membership.organization_type === "TRUST" && (
-                <div className="flex flex-wrap justify-between gap-2">
-                  <dt className="text-secondary">Parent Trust</dt>
-                  <dd>{membership.display_name}</dd>
-                </div>
-              )}
-            </dl>
-          ) : (
-            <ResourceView
-              resource={orgResource.resource}
-              onRetry={orgResource.retry}
-              label="Loading school"
-            >
-              {(org) => (
-                <dl className="space-y-2 text-sm">
-                  <div className="flex flex-wrap justify-between gap-2">
-                    <dt className="text-secondary">Institution</dt>
-                    <dd className="font-medium text-heading">{org.display_name}</dd>
-                  </div>
-                  <div className="flex flex-wrap justify-between gap-2">
-                    <dt className="text-secondary">Time zone</dt>
-                    <dd>{org.timezone}</dd>
-                  </div>
-                </dl>
-              )}
-            </ResourceView>
+      <Metrics
+        items={[
+          {
+            label: "Assigned schools",
+            icon: "schools",
+            tone: "blue",
+            value: schoolsResource.resource.state === "ready" ? schoolsResource.resource.data.total : null,
+          },
+          { label: "Active staff", icon: "operators", tone: "teal", value: activeStaff },
+          { label: "Pending invitations", icon: "clock", tone: "orange", value: pendingInvitations },
+          { label: "Pending approvals", icon: "check", tone: "green", value: pendingApprovals },
+        ]}
+      />
+
+      <Panel title="Quick Actions" icon="pulse">
+        <div className="pa-action-grid">
+          {canViewSchools && (
+            <Link href={`/trusts/${orgId}/schools/${primarySchoolId}`} className="pa-action-tile">
+              <Icon name="schools" tone="blue" size={25} />
+              <strong>School Profile</strong>
+              <Icon name="arrow" size={16} className="pa-action-arrow" />
+            </Link>
           )}
-        </Card>
-
-        <Card title="School & Account Settings">
-          <p className="text-sm leading-6 text-secondary">
-            View assigned school and campus details, or manage your account security and active
-            sessions.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {canViewSchools && (
-              <Link href={`/trusts/${orgId}/schools`} className={buttonClass("primary")}>
-                School & campus details
-              </Link>
-            )}
-            <Link href="/account/security" className={buttonClass("secondary")}>
-              Password & security
+          {canViewCampuses && (
+            <Link href={`/trusts/${orgId}/schools/${primarySchoolId}/campuses`} className="pa-action-tile">
+              <Icon name="pin" tone="purple" size={25} />
+              <strong>Campus Records</strong>
+              <Icon name="arrow" size={16} className="pa-action-arrow" />
             </Link>
-            <Link href="/account/contacts" className={buttonClass("secondary")}>
-              Email & mobile
-            </Link>
-          </div>
-        </Card>
-      </div>
+          )}
+          <Link href={`/trusts/${orgId}/approvals`} className="pa-action-tile">
+            <Icon name="check" tone="green" size={25} />
+            <strong>Review Approvals</strong>
+            <Icon name="arrow" size={16} className="pa-action-arrow" />
+          </Link>
+          <Link href="/account/privacy" className="pa-action-tile">
+            <Icon name="audit" tone="indigo" size={25} />
+            <strong>Privacy Preferences</strong>
+            <Icon name="arrow" size={16} className="pa-action-arrow" />
+          </Link>
+        </div>
+      </Panel>
 
-      <Card title="Upcoming Academic & Student Modules">
-        <EmptyState title="School operations modules not yet enabled">
-          Academic years, classes, admissions, student records, and fee management will appear here
-          once School Foundation and Release 1 business modules are implemented.
-        </EmptyState>
-      </Card>
-    </WorkspaceFrame>
+      <Panel title="School Information" icon="schools">
+        {!canViewSchools ? (
+          <p className="pa-muted">Your current role does not include school viewing permission.</p>
+        ) : schoolsResource.resource.state === "loading" ? (
+          <Loading label="Loading school" />
+        ) : (
+          <DataTable
+            columns={["School", "Code", "Status", "Action"]}
+            empty="No assigned schools found."
+          >
+            {assignedSchools.map((school) => (
+              <tr key={school.id}>
+                <td>{school.display_name}</td>
+                <td>{school.school_code}</td>
+                <td>
+                  <Badge tone={school.status === "ACTIVE" ? "green" : "orange"}>
+                    {school.status === "ACTIVE" ? "Active" : school.status}
+                  </Badge>
+                </td>
+                <td>
+                  <Link href={`/trusts/${orgId}/schools/${school.id}`} className="pa-text-link">
+                    View profile
+                  </Link>
+                </td>
+              </tr>
+            ))}
+          </DataTable>
+        )}
+      </Panel>
+
+      <Panel title="Authorized School Scope" icon="support">
+        <p>
+          <strong>{orgName}</strong> · {primarySchool?.display_name ?? "Assigned School"}
+        </p>
+        <p className="pa-muted">
+          Access is restricted to the assigned school and permitted records. Trust-wide
+          administration is not available here.
+        </p>
+      </Panel>
+    </>
+  );
+
+  if (insideShell) return content;
+
+  return (
+    <WorkspaceShell
+      subtitle="School Administration"
+      topNav={topNav}
+      sideSections={sideSections}
+      sidebarLabel="School navigation"
+      testId="school-shell"
+    >
+      {content}
+    </WorkspaceShell>
   );
 }

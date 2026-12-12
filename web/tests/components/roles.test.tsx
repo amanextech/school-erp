@@ -16,7 +16,7 @@ describe("Roles and permissions", () => {
     renderInTrust(<RoleList />);
     expect(await screen.findByRole("link", { name: "Office Clerk" })).toBeTruthy();
     expect(screen.getAllByText("Protected system role")).toHaveLength(1);
-    expect(screen.getByText("All available permissions (4)")).toBeTruthy();
+    expect(screen.getByText("Available permission catalogue (4)")).toBeTruthy();
   });
 
   it("creates a role with selected permissions", async () => {
@@ -98,5 +98,12 @@ describe("Roles and permissions", () => {
     await userEvent.selectOptions(dialog.getByLabelText("Role"), "12");
     await userEvent.click(dialog.getByRole("button", { name: "Assign role" }));
     expect(await dialog.findByText("The member is not active.")).toBeTruthy();
+    expect(dialog.getByRole("option", { name: "Whole Trust" })).toHaveProperty("disabled", false);
+    api.recover();
+    await userEvent.click(dialog.getByRole("button", { name: "Assign role" }));
+    expect(await screen.findByText("Role assigned.")).toBeTruthy();
+    expect(api.writes().at(-1)?.body).toMatchObject({
+      membership_id: 2, role_id: 12, scope_type: "TENANT", school_id: null,
+    });
   });
 });

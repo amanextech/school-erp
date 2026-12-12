@@ -19,17 +19,18 @@ import { mockApi } from "../support/harness";
 
 vi.mock("next/navigation", async () => (await import("../support/navigation")).nextNavigationMock);
 
-describe("LegalFooter (FE-01-R1)", () => {
-  it("renders centered public links with dot separators, no emblem/badges, and current-year copyright", () => {
+describe("LegalFooter (UI-REGRESSION-001)", () => {
+  it("renders approved navy footer with VEENAKSHARA logo, English/Devanagari branding, new-tab links, and copyright", () => {
     const year = new Date().getFullYear();
     render(<LegalFooter variant="public" />);
 
     const footer = screen.getByTestId("legal-footer");
     expect(footer.getAttribute("data-variant")).toBe("public");
-    expect(footer.querySelector("img")).toBeNull();
-    expect(footer.textContent).not.toContain("A product by");
-    expect(footer.textContent).not.toContain("Unavailable");
-    expect(footer.textContent).not.toContain("pending publication");
+    expect(footer.className).toContain("pa-footer");
+    expect(footer.querySelector("img")).not.toBeNull();
+    expect(footer.textContent).toContain("VEENAKSHARA");
+    expect(footer.textContent).toContain("वीणाक्षर");
+    expect(footer.textContent).not.toContain("Platform Administration");
     expect(footer.textContent).toContain("VEENAKSHARA is a product of AMANEX Tech Services LLP.");
     expect(footer.textContent).toContain(`© ${year} AMANEX Tech Services LLP. All rights reserved.`);
 
@@ -39,9 +40,13 @@ describe("LegalFooter (FE-01-R1)", () => {
     expect(links.map((l) => l.getAttribute("href"))).toEqual(
       PUBLIC_LEGAL_DOCUMENTS.map((doc) => doc.href),
     );
+    for (const link of links) {
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    }
   });
 
-  it("renders compact authenticated footer with essential links and copyright without fixed positioning", () => {
+  it("renders compact authenticated footer with essential new-tab links and copyright without fixed positioning", () => {
     render(<LegalFooter variant="authenticated" year={2026} />);
 
     const footer = screen.getByTestId("legal-footer");
@@ -57,11 +62,15 @@ describe("LegalFooter (FE-01-R1)", () => {
       "Cookie Policy",
       "Data Rights & Grievance",
     ]);
+    for (const link of links) {
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    }
   });
 });
 
 describe("LegalPageLayout & SafeMarkdown", () => {
-  it("renders published document metadata, readable content and return navigation", () => {
+  it("renders published document metadata, semantic content in pa-legal-body, and orange Back CTA", () => {
     render(
       <LegalPageLayout
         title="Privacy Policy"
@@ -73,6 +82,9 @@ describe("LegalPageLayout & SafeMarkdown", () => {
       >
         <h2>Data Fiduciary</h2>
         <p>Sample structured policy content.</p>
+        <ul>
+          <li>First bullet</li>
+        </ul>
       </LegalPageLayout>,
     );
 
@@ -82,10 +94,12 @@ describe("LegalPageLayout & SafeMarkdown", () => {
     expect(within(layout).getByText("v1.0")).toBeTruthy();
     expect(within(layout).getByText("2026-12-15")).toBeTruthy();
     expect(within(layout).getByText("en")).toBeTruthy();
-    expect(within(layout).getByText("Sample structured policy content.")).toBeTruthy();
-    expect(within(layout).getByRole("link", { name: /Back to sign in/ }).getAttribute("href")).toBe(
-      "/",
-    );
+    expect(layout.querySelector(".pa-legal-body h2")?.textContent).toBe("Data Fiduciary");
+    expect(layout.querySelector(".pa-legal-body p")?.textContent).toBe("Sample structured policy content.");
+    expect(layout.querySelector(".pa-legal-body ul li")?.textContent).toBe("First bullet");
+
+    expect(within(layout).queryByTestId("page-back")).toBeNull();
+    expect(within(layout).queryByRole("link", { name: /Back/ })).toBeNull();
   });
 
   it("renders Markdown safely without raw HTML, duplicate H1, stray blockquote >, or unsafe link schemes", () => {

@@ -28,6 +28,7 @@ from app.audit.denials import guarded
 from app.audit.events import changes_between, security_change, tenant_event
 from app.authz.access import (
     Access,
+    current_school_memberships,
     delegation_sources,
     durable_access,
     lock_organization,
@@ -651,6 +652,7 @@ def assign_role(
     starts_at: datetime | None = None,
     ends_at: datetime | None = None,
     refuse_system_role: bool = False,
+    require_current_school_membership: bool = False,
 ) -> RoleAssignment:
     """Give a member a role, organization-wide or at one school.
 
@@ -670,6 +672,12 @@ def assign_role(
         if organization.status != ACTIVE:
             raise Conflict("The organization is not active.")
         member = _owned(session, OrganizationMembership, organization.id, membership_id)
+        if require_current_school_membership and school_id is not None and not access.allows("role.assign"):
+            eligible = current_school_memberships(organization.id, school_id).where(
+                RoleAssignment.membership_id == membership_id,
+            )
+            if not session.scalar(select(eligible.exists())):
+                raise NotFound("OrganizationMembership not found.")
         if member.user_id == context.actor_user_id:
             raise AccessDenied("You cannot assign a role to yourself.", reason="SELF_ASSIGNMENT")
         account = session.get(UserAccount, member.user_id, populate_existing=True)

@@ -36,6 +36,15 @@ const MESSAGES: Record<string, string> = {
     "The automated-access check did not succeed, so nothing was sent. Complete the check again, then submit.",
   BOT_CHECK_UNAVAILABLE:
     "The automated-access check is temporarily unavailable, so nothing was sent. Please try again shortly.",
+  LEGAL_ACCEPTANCE_REQUIRED:
+    "Please review and confirm all required legal notices and the Terms of Service before continuing.",
+  LEGAL_VERSION_INVALID:
+    "A selected legal document version is no longer valid. We have refreshed the current documents; please review and confirm again.",
+  LEGAL_VERSION_OUTDATED:
+    "A newer version of a legal document was published. Please review the updated document and confirm again.",
+  LEGAL_PUBLICATION_PENDING:
+    "Registration is temporarily unavailable while required legal documents are pending publication.",
+  SELF_HANDLING: "You cannot handle your own privacy request.",
 };
 
 export const messageForCode = (code: string | undefined): string | null =>

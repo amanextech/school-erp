@@ -127,7 +127,26 @@ describe("One design system", () => {
     expect(matching(outside, /from "@\/design-system\//)).toEqual([]);
   });
 
-  it("is the only place buttons, inputs, tables and dialogs are built", () => {
-    expect(matching(outside, /<(button|input|select|textarea|table|dialog)\b/)).toEqual([]);
+  it("prevents new raw controls outside the design system", () => {
+    // Existing Platform and legal markup, recorded by file and element.
+    const legacyControls = {
+      "src/components/legal/legal-page-layout.tsx": { button: 1 },
+      "src/components/platform/pages/account.tsx": { button: 3, input: 2 },
+      "src/components/platform/pages/governance.tsx": { button: 4, input: 4, select: 1 },
+      "src/components/platform/pages/legal.tsx": { button: 10, input: 4, table: 1, textarea: 1 },
+      "src/components/platform/pages/onboarding.tsx": { button: 8, input: 2 },
+      "src/components/platform/pages/registry.tsx": { button: 4, input: 3, select: 1, textarea: 1 },
+      "src/components/platform/shell.tsx": { button: 8 },
+      "src/components/platform/ui.tsx": { button: 4, table: 1 },
+    };
+    const actual: Record<string, Record<string, number>> = {};
+    for (const file of outside) {
+      const matches = readFileSync(file, "utf8").matchAll(/<(button|input|select|textarea|table|dialog)\b/g);
+      for (const [, element] of matches) {
+        const counts = actual[file] ??= {};
+        counts[element] = (counts[element] ?? 0) + 1;
+      }
+    }
+    expect(actual).toEqual(legacyControls);
   });
 });

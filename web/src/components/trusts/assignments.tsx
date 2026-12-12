@@ -8,20 +8,22 @@ import { listMembers, listRoleAssignments } from "@/lib/api/organizations";
 import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 
-import { AssignRoleDialog, assignableRoles } from "./access-forms";
+import { AssignRoleDialog, assignableRoles, useGrantScopes } from "./access-forms";
 import { AssignmentTable } from "./assignment-table";
 import { loadRoleChoices } from "./staff";
-import { useTrust } from "./trust-shell";
+import { useSchoolScope, useTrust } from "./trust-shell";
 
 export function Assignments() {
   const { trust } = useTrust();
   const { can, membership, schoolsWith } = useAccess(trust.id);
-  const canAssign = can("role.assign") || schoolsWith("role.assign").length > 0;
+  const { schoolId: schoolScopeId } = useSchoolScope(trust.id);
+  const canAssign = can("role.assign", schoolScopeId) ||
+    (schoolScopeId === undefined && schoolsWith("role.assign").length > 0);
   const data = useResource(async () => {
     const [assignments, choices, members] = await Promise.all([
-      listRoleAssignments(trust.id),
-      loadRoleChoices(trust.id),
-      listMembers(trust.id),
+      listRoleAssignments(trust.id, schoolScopeId ? { schoolId: schoolScopeId } : {}),
+      loadRoleChoices(trust.id, schoolScopeId),
+      listMembers(trust.id, schoolScopeId),
     ]);
     if (!assignments.ok) return assignments;
     if (!choices.ok) return choices;
@@ -35,14 +37,22 @@ export function Assignments() {
         membersFailure: members.ok || members.kind === "forbidden" ? null : members.message,
       },
     };
-  }, `assignments-${trust.id}`);
+  }, `assignments-${trust.id}-${schoolScopeId ?? "all"}`);
 
   const [roleId, setRoleId] = useState("");
   const [status, setStatus] = useState("ACTIVE");
   const [assigning, setAssigning] = useState(false);
   const [message, setMessage] = useState("");
   const ready = data.resource.state === "ready" ? data.resource.data : null;
-  const canOffer = !!ready && ready.members.length > 0 && assignableRoles(ready.roles).length > 0;
+  const grantScopes = useGrantScopes(trust.id, ready?.permissions ?? [], schoolScopeId);
+  const eligibleMembers = (ready?.members ?? []).filter(
+    (member) => member.membership_id !== membership?.membership_id &&
+      member.membership_status === "ACTIVE" && member.account_status === "ACTIVE",
+  );
+  const canOffer = eligibleMembers.length > 0 && assignableRoles(ready?.roles ?? []).some((role) => {
+    const scope = grantScopes(role);
+    return scope.tenant || scope.school;
+  });
 
   return (
     <Section
@@ -63,7 +73,7 @@ export function Assignments() {
         </Notice>
       )}
       {canAssign && ready && !canOffer && (
-        <Notice>Assigning needs at least one visible staff member and one active custom role.</Notice>
+        <Notice>Assigning needs another active staff member at the selected scope and a role you are authorized to grant.</Notice>
       )}
       <ResourceView resource={data.resource} onRetry={data.retry}>
         {(loaded) => (
@@ -109,10 +119,8 @@ export function Assignments() {
       {assigning && ready && (
         <AssignRoleDialog
           organizationId={trust.id}
-          // The server never lets people give themselves a role.
-          members={ready.members.filter(
-            (member) => member.membership_id !== membership?.membership_id,
-          )}
+          schoolId={schoolScopeId}
+          members={eligibleMembers}
           roles={ready.roles}
           permissions={ready.permissions}
           onClose={() => setAssigning(false)}

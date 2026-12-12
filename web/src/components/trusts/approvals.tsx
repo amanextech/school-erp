@@ -33,10 +33,17 @@ import { newKey } from "@/lib/organization";
 import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 
-import { useTrust } from "./trust-shell";
+import { useSchoolScope, useTrust } from "./trust-shell";
 
 const LIMIT = 25;
-const STATUSES: ApprovalStatus[] = ["PENDING", "APPROVED", "REJECTED", "CANCELLED", "EXPIRED"];
+const STATUS_TABS: { value: ApprovalStatus | ""; label: string }[] = [
+  { value: "", label: "All Requests" },
+  { value: "PENDING", label: "Pending" },
+  { value: "APPROVED", label: "Approved" },
+  { value: "REJECTED", label: "Rejected" },
+  { value: "CANCELLED", label: "Cancelled" },
+  { value: "EXPIRED", label: "Expired" },
+];
 
 export const approvalLabel = (value: string) =>
   value.toLowerCase().replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
@@ -50,22 +57,28 @@ export function Approvals() {
   const [creating, setCreating] = useState(false);
   const [made, setMade] = useState(false);
 
+  const { isSchoolWorkspace: isSchoolScoped, schoolId: schoolScopeId } = useSchoolScope(trust.id);
+
   const types = useResource(() => listApprovalTypes(trust.id), `approval-types-${trust.id}`);
   const list = useResource(
-    () => pageApprovals(trust.id, { status, limit: LIMIT, offset }),
-    `approvals-${trust.id}-${status}-${offset}`,
+    () => pageApprovals(trust.id, { status, schoolId: schoolScopeId, limit: LIMIT, offset }),
+    `approvals-${trust.id}-${schoolScopeId ?? "all"}-${status}-${offset}`,
   );
   const usable = (types.resource.state === "ready" ? types.resource.data.items : []).filter(
     // Types limited to one school are offered once a school-level request form exists.
-    (type) => type.scopes.includes("TENANT") && can(type.create_permission),
+    (type) => !isSchoolScoped && type.scopes.includes("TENANT") && can(type.create_permission),
   );
 
   return (
     <div className="space-y-4">
       {made && <Notice tone="success">The approval request was sent.</Notice>}
       <Section
-        title="Approval requests"
-        description="Requests that need someone with the right authority to approve them."
+        title={isSchoolScoped ? "School Approval Requests" : "Approval requests"}
+        description={
+          isSchoolScoped
+            ? "Approval requests scoped to your authorized school."
+            : "Requests that need someone with the right authority to approve them."
+        }
         actions={
           usable.length > 0 ? (
             <Button variant="primary" onClick={() => setCreating(true)}>
@@ -74,33 +87,36 @@ export function Approvals() {
           ) : undefined
         }
       >
-        <div className="max-w-xs">
-          <FormField label="Show">
-            {(props) => (
-              <Select
-                {...props}
-                value={status}
-                onChange={(event) => {
-                  setStatus(event.target.value as ApprovalStatus | "");
+        <div role="tablist" aria-label="Approval status filter" className="flex flex-wrap gap-1.5 border-b border-line pb-3">
+          {STATUS_TABS.map((tab) => {
+            const active = status === tab.value;
+            return (
+              <Button
+                key={tab.label}
+                variant="unstyled"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setStatus(tab.value);
                   setOffset(0);
                 }}
+                className={`rounded-control px-3 py-1.5 text-sm font-medium transition-colors ${
+                  active
+                    ? "bg-action text-on-action"
+                    : "on-surface border border-line bg-surface text-heading hover:bg-surface-muted"
+                }`}
               >
-                <option value="">All requests</option>
-                {STATUSES.map((value) => (
-                  <option key={value} value={value}>
-                    {approvalLabel(value)}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </FormField>
+                {tab.label}
+              </Button>
+            );
+          })}
         </div>
         <ResourceView resource={list.resource} onRetry={list.retry} label="Loading approval requests">
           {(page) =>
             page.items.length === 0 ? (
               <EmptyState title={status ? "No requests with this status" : "No approval requests"}>
                 {types.resource.state === "ready" && types.resource.data.total === 0
-                  ? "No kinds of approval have been set up for this organization yet, so nothing can be requested. Requests will appear here once approval types are introduced."
+                  ? "No approval workflows are configured yet, so no approval requests can be submitted."
                   : "Requests you made, and requests waiting for your decision, appear here."}
               </EmptyState>
             ) : (
@@ -111,25 +127,43 @@ export function Approvals() {
                   rowKey={(row) => row.id}
                   columns={[
                     {
-                      header: "Request",
+                      header: "Request ID",
+                      cell: (row: ApprovalRequest) => `#${row.id}`,
+                      nowrap: true,
+                    },
+                    {
+                      header: "Request Type",
                       cell: (row: ApprovalRequest) => (
                         <>
-                          <Link href={`/trusts/${trust.id}/approvals/${row.id}`} className={linkClass}>
+                          <span className="font-medium text-heading">
                             {approvalLabel(row.request_type)}
-                          </Link>
+                          </span>
                           <span className="block text-xs text-secondary">
                             {approvalLabel(row.requested_action)} · {approvalLabel(row.target_kind)}
                           </span>
                         </>
                       ),
                     },
-                    { header: "Status", cell: (row) => <StatusBadge status={row.status} /> },
                     {
-                      header: "Needed by",
-                      cell: (row) => (row.expires_at ? formatDateTime(row.expires_at) : "No deadline"),
+                      header: "Requested By",
+                      cell: (row: ApprovalRequest) => `User #${row.requested_by_user_id}`,
                       nowrap: true,
                     },
-                    { header: "Requested", cell: (row) => formatDateTime(row.created_at), nowrap: true },
+                    {
+                      header: "Submitted On",
+                      cell: (row: ApprovalRequest) => formatDateTime(row.created_at),
+                      nowrap: true,
+                    },
+                    { header: "Status", cell: (row) => <StatusBadge status={row.status} /> },
+                    {
+                      header: "Action",
+                      align: "right",
+                      cell: (row: ApprovalRequest) => (
+                        <Link href={`/trusts/${trust.id}/approvals/${row.id}`} className={linkClass}>
+                          View details
+                        </Link>
+                      ),
+                    },
                   ]}
                 />
                 <Pagination offset={offset} limit={LIMIT} total={page.total} onChange={setOffset} />

@@ -8,6 +8,7 @@
 
 import { botCheckHeaders } from "../turnstile";
 import { publicPost, request, type ApiResult } from "./client";
+import type { LegalAcceptanceIn } from "./legal";
 
 export type AuthMethod = "PASSWORD" | "MOBILE_OTP" | "EMAIL_OTP" | "EXTERNAL_IDP";
 
@@ -175,7 +176,12 @@ export const checkUsername = (username: string) =>
   );
 
 export const registerWithUsername = (
-  body: Names & { username: string; password: string; password_confirmation: string },
+  body: Names & {
+    username: string;
+    password: string;
+    password_confirmation: string;
+    legal_acceptances?: LegalAcceptanceIn[] | null;
+  },
   botToken?: string | null,
 ) =>
   publicPost<{ user_id: number; username: string }>("/auth/register/username", body, {
@@ -184,18 +190,24 @@ export const registerWithUsername = (
 
 export const startContactRegistration = (
   channel: "EMAIL" | "SMS",
-  body: Names & { target: string },
+  body: Names & { target: string; legal_acceptances?: LegalAcceptanceIn[] | null },
 ) =>
   channel === "EMAIL"
     ? publicPost<RegistrationIntent>("/auth/register/email", {
         first_name: body.first_name,
         last_name: body.last_name,
         email: body.target,
+        ...(body.legal_acceptances !== undefined
+          ? { legal_acceptances: body.legal_acceptances }
+          : {}),
       })
     : publicPost<RegistrationIntent>("/auth/register/mobile", {
         first_name: body.first_name,
         last_name: body.last_name,
         mobile_number: body.target,
+        ...(body.legal_acceptances !== undefined
+          ? { legal_acceptances: body.legal_acceptances }
+          : {}),
       });
 
 export const requestRegistrationOtp = (

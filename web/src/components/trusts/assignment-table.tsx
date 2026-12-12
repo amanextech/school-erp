@@ -13,6 +13,7 @@ import {
 } from "@/lib/api/organizations";
 import { formatDate, isPast } from "@/lib/format";
 import { useAccess } from "@/lib/session";
+import { useTrust } from "./trust-shell";
 
 function assignmentState(assignment: RoleAssignment) {
   if (assignment.status !== "ACTIVE") return "WITHDRAWN";
@@ -26,6 +27,7 @@ export function AssignmentTable({
   assignments,
   roles,
   members,
+  readOnly = false,
   onChanged,
 }: {
   trustId: number;
@@ -33,9 +35,11 @@ export function AssignmentTable({
   roles: Role[];
   /** Given when the list covers several people. */
   members?: Member[];
+  readOnly?: boolean;
   onChanged: () => void;
 }) {
   const [target, setTarget] = useState<RoleAssignment | null>(null);
+  const { selectedSchool } = useTrust();
   const { can, holds } = useAccess(trustId);
   const role = (assignment: RoleAssignment) => roles.find((item) => item.id === assignment.role_id);
   const roleName = (assignment: RoleAssignment) =>
@@ -57,14 +61,14 @@ export function AssignmentTable({
             ? [
                 {
                   header: "Staff member",
-                  cell: (item: RoleAssignment) => (
+                  cell: (item: RoleAssignment) => members.some((member) => member.membership_id === item.membership_id) ? (
                     <Link
                       href={`/trusts/${trustId}/staff/${item.membership_id}`}
                       className={linkClass}
                     >
                       {who(item)}
                     </Link>
-                  ),
+                  ) : who(item),
                 },
               ]
             : []),
@@ -73,7 +77,9 @@ export function AssignmentTable({
             header: "Applies to",
             nowrap: true,
             cell: (item) =>
-              item.scope_type === "SCHOOL" ? `School ${item.school_id}` : "Whole Trust",
+              item.scope_type !== "SCHOOL"
+                ? "Whole Trust"
+                : selectedSchool?.id === item.school_id ? selectedSchool.name : `School ${item.school_id}`,
           },
           { header: "Status", cell: (item) => <StatusBadge status={assignmentState(item)} /> },
           {
@@ -86,7 +92,9 @@ export function AssignmentTable({
             align: "right",
             cell: (item) => {
               if (item.status !== "ACTIVE") return "—";
-              if (role(item)?.is_system_role) {
+              const assignedRole = role(item);
+              if (readOnly || !assignedRole) return "-";
+              if (assignedRole.is_system_role) {
                 return (
                   <Link
                     href={`/trusts/${trustId}/administrators`}
@@ -99,7 +107,7 @@ export function AssignmentTable({
               // Taking a role away needs the same authority as giving it.
               if (
                 !can("role.assign", item.school_id) ||
-                !holds(role(item)?.permissions ?? [], item.school_id)
+                !holds(assignedRole.permissions, item.school_id)
               ) {
                 return "—";
               }

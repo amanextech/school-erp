@@ -272,6 +272,26 @@ def durable_access(session: Session, context: AuthContext) -> Access:
     return _access_from(context, [h for h in _held_by(session, context) if h.ends_at is None])
 
 
+def current_school_memberships(organization_id: int, school_id: int):
+    """Membership IDs with an enabled, currently effective link to the school."""
+    return (
+        select(RoleAssignment.membership_id)
+        .join(Role, and_(
+            Role.organization_id == RoleAssignment.organization_id,
+            Role.id == RoleAssignment.role_id,
+        ))
+        .where(
+            RoleAssignment.organization_id == organization_id,
+            RoleAssignment.scope_type == ScopeType.SCHOOL.value,
+            RoleAssignment.school_id == school_id,
+            RoleAssignment.status == ACTIVE,
+            Role.status == ACTIVE,
+            RoleAssignment.starts_at <= UTC_NOW,
+            or_(RoleAssignment.ends_at.is_(None), RoleAssignment.ends_at > UTC_NOW),
+        )
+    )
+
+
 def delegation_sources(
     session: Session, context: AuthContext, needed: Iterable[str], school_id: int | None
 ) -> tuple[set[int], datetime | None]:

@@ -91,6 +91,12 @@ export function SafeMarkdown({
       continue;
     }
 
+    if (/^(?:-{3,}|\*{3,})$/.test(trimmed)) {
+      blocks.push(<hr key={key++} />);
+      i++;
+      continue;
+    }
+
     if (trimmed.startsWith(">")) {
       const quoteLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith(">")) {
@@ -163,6 +169,7 @@ export function SafeMarkdown({
       i < lines.length &&
       lines[i].trim() !== "" &&
       !/^(#{1,4}|[-*]|\d+\.)\s+/.test(lines[i].trim()) &&
+      !/^(?:-{3,}|\*{3,})$/.test(lines[i].trim()) &&
       !lines[i].trim().startsWith(">")
     ) {
       paragraph.push(lines[i].trim());

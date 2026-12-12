@@ -36,10 +36,11 @@ function statusBadge(status: LegalDocumentStatus) {
 }
 
 /**
- * Reusable layout for future public legal document pages (FE-02).
+ * Reusable layout for public legal document pages (FE-02 / UI-REGRESSION-001).
  *
- * Provides responsive reading width, accessible typography, version/effective-date
- * metadata, return navigation, and loading/unavailable/error/draft states.
+ * Preserves the approved Platform legal document styling (`pa-legal-article`,
+ * `pa-panel pa-legal-doc`, `pa-legal-body`), orange Back CTA, metadata row, and
+ * loading/unavailable/error/draft states.
  */
 export function LegalPageLayout({
   title,
@@ -47,8 +48,6 @@ export function LegalPageLayout({
   effectiveDate,
   language,
   status = "PUBLISHED",
-  backHref = "/",
-  backLabel = "Back to home",
   state = "ready",
   unavailableTitle = "Document not yet published",
   unavailableMessage = "This legal document is not currently available.",
@@ -59,9 +58,7 @@ export function LegalPageLayout({
   children,
 }: LegalPageLayoutProps) {
   const hasMetadata = Boolean(version || effectiveDate || language);
-  // GROUP-B-LEGAL-AND-UX-001: the shared VEENAKSHARA heading (orange accent bar) and panel,
-  // with the return action top-right as on every Platform page.
-  const heading = <PageHeading title={title} back={{ href: backHref, label: backLabel }} />;
+  const heading = <PageHeading title={title} />;
 
   return (
     <article data-testid="legal-page-layout" className="pa-legal-article">

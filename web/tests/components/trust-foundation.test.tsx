@@ -144,7 +144,7 @@ describe("Approvals", () => {
     mockApi();
     renderInTrust(<Approvals />);
     expect(await screen.findByText("No approval requests")).toBeTruthy();
-    expect(screen.getByText(/No kinds of approval have been set up/)).toBeTruthy();
+    expect(await screen.findByText("No approval workflows are configured yet, so no approval requests can be submitted.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "New request" })).toBeNull();
   });
 
@@ -159,7 +159,18 @@ describe("Approvals", () => {
     });
     renderInTrust(<Approvals />);
     expect(await screen.findByText("Synthetic type")).toBeTruthy();
-    await userEvent.selectOptions(screen.getByLabelText("Show"), "APPROVED");
+    const filters = within(screen.getByRole("tablist", { name: "Approval status filter" }));
+    expect(filters.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "All Requests", "Pending", "Approved", "Rejected", "Cancelled", "Expired",
+    ]);
+    expect(filters.getByRole("tab", { name: "All Requests", selected: true })).toBeTruthy();
+    await userEvent.click(filters.getByRole("tab", { name: "Approved" }));
+    expect(filters.getByRole("tab", { name: "Approved", selected: true })).toBeTruthy();
     expect(await screen.findByText("No requests with this status")).toBeTruthy();
+    expect(screen.queryByText("Synthetic type")).toBeNull();
+    expect(api.calls.some(({ method, path }) =>
+      method === "GET" && path.split("?")[0] === "/organizations/9001/approvals" &&
+      new URLSearchParams(path.split("?")[1]).get("status") === "APPROVED",
+    )).toBe(true);
   });
 });

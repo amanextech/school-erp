@@ -1,4 +1,4 @@
-"""MariaDB-backed HTTP integration tests for TRUST-001 (/api/v1/organizations)."""
+﻿"""MariaDB-backed HTTP integration tests for TRUST-001 (/api/v1/organizations)."""
 
 from __future__ import annotations
 
@@ -1255,7 +1255,7 @@ def test_roles_permissions_and_assignments_lifecycle_and_ceilings(
     # List permissions & initial system role.
     perms = client.get(f"/api/v1/organizations/{org_a}/permissions")
     assert perms.status_code == 200
-    assert perms.json()["total"] == 19  # + privacy_request.view/.manage (0021)
+    assert perms.json()["total"] == 20  # Includes membership.invite_school (0022)
 
     roles_list = client.get(f"/api/v1/organizations/{org_a}/roles")
     assert roles_list.status_code == 200
@@ -2214,3 +2214,74 @@ def test_trust_014_standalone_school_onboarding_and_isolation(sessions: Sessions
     # Cross-tenant isolation: existing multi-school Trust admin cannot read standalone org.
     client.cookies.set("school_erp_session", admin_tok)
     assert client.get(f"/api/v1/organizations/{org_id}").status_code in (403, 404)
+
+
+def test_school_foundation_002_final_scoped_profile_invite_assign_and_withdraw(sessions: Sessions) -> None:
+    tenant = sup.make_tenant(sessions, "Closure")
+    other = sup.make_tenant(sessions, "Other")
+    school, other_school = tenant.schools[:2]
+    principal = sup.make_person(sessions, tenant, "principal")
+    staff = sup.make_person(sessions, tenant, "staff")
+    unrelated = sup.make_person(sessions, tenant, "other-school")
+    role = sup.make_role(sessions, tenant, "CLOSURE_SCHOOL_READER", ("school.view",))
+    principal_role = sup.make_role(sessions, tenant, "CLOSURE_PRINCIPAL", (
+        "school.view", "school.manage", "membership.view", "membership.invite_school",
+        "role.view", "role.assign",
+    ))
+    sup.give(sessions, tenant.context, principal, principal_role, school=school)
+    sup.give(sessions, tenant.context, staff, role, school=school)
+    sup.give(sessions, tenant.context, unrelated, role, school=other_school)
+    second_role = sup.make_role(sessions, tenant, "CLOSURE_STAFF_ROLE", ("school.view",))
+    with sessions() as s:
+        protected = s.scalar(select(Role.id).where(Role.organization_id == tenant.organization.id, Role.is_system_role))
+        invitee_email = s.get(UserAccount, other.admin.user_id).login_email
+    sup.sql(sessions, "UPDATE user_account SET email_verified_at=UTC_TIMESTAMP(6) WHERE id=:id", id=other.admin.user_id)
+
+    client = _client_for(sessions)
+    client.cookies.set("school_erp_session", _bind_and_issue(sessions, principal.user_id, "closure-principal"))
+    org_url = f"/api/v1/organizations/{tenant.organization.id}"
+    profile = f"{org_url}/schools/{school.id}"
+    initial = client.get(profile)
+    assert initial.status_code == 200
+    version = initial.json()["row_version"]
+    assert client.patch(profile, json={"expected_row_version": version, "display_name": " "}).status_code == 422
+    assert client.patch(profile, json={"expected_row_version": version, "school_code": "BLOCKED"}).status_code == 403
+    saved = client.patch(profile, json={"expected_row_version": version, "display_name": "Closure School"})
+    assert saved.status_code == 200
+    assert client.get(profile).json()["display_name"] == "Closure School"
+    assert client.patch(profile, json={"expected_row_version": version, "display_name": "Stale"}).status_code == 409
+    assert client.get(f"{org_url}/schools/{other_school.id}").status_code in (403, 404)
+
+    scope = {"scope_type": "SCHOOL", "school_id": school.id}
+    member_url = f"{org_url}/members"
+    assert client.get(f"{member_url}/{staff.membership.id}", params={"school_id": school.id}).status_code == 200
+    assert client.get(f"{member_url}/{unrelated.membership.id}", params={"school_id": school.id}).status_code == 404
+    assert client.get(f"{org_url}/roles/{role.id}", params={"school_id": school.id}).status_code == 200
+    assert client.get(f"{org_url}/roles/{protected}", params={"school_id": school.id}).status_code == 404
+
+    invite_url = f"{member_url}/invitations"
+    invite = {
+        **scope, "role_id": role.id, "invited_email": invitee_email,
+        "expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+    }
+    assert client.post(invite_url, json={**invite, "school_id": other_school.id}).status_code == 403
+    assert client.post(invite_url, json={**invite, "role_id": protected}).status_code == 409
+    created = client.post(invite_url, json=invite)
+    assert created.status_code == 201
+    assert client.post(invite_url, json=invite).status_code == 409
+    accepted, membership, assignment = sup.run(
+        sessions, authn.accept_invitation_by_id,
+        invitation_id=created.json()["id"], accepting_user_id=other.admin.user_id,
+    )
+    assert accepted.status == "ACCEPTED"
+    assert membership.user_id == other.admin.user_id and assignment.school_id == school.id
+
+    assignment_url = f"{org_url}/role-assignments"
+    payload = {**scope, "role_id": second_role.id, "membership_id": staff.membership.id}
+    assert client.post(assignment_url, json={**payload, "membership_id": unrelated.membership.id}).status_code == 404
+    assert client.post(assignment_url, json={**payload, "membership_id": principal.membership.id}).status_code == 403
+    response = client.post(assignment_url, json=payload)
+    assert response.status_code == 201
+    made = response.json()
+    revoked = client.post(f"{assignment_url}/{made['id']}/revoke", json={"expected_row_version": made["row_version"]})
+    assert revoked.status_code == 200 and revoked.json()["status"] == "REVOKED"

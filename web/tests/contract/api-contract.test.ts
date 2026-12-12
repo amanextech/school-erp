@@ -6,7 +6,9 @@
 import { describe, expect, it } from "vitest";
 
 import * as auth from "@/lib/api/auth";
+import * as legal from "@/lib/api/legal";
 import * as api from "@/lib/api/organizations";
+import { updateOwnName } from "@/lib/api/platform";
 import { forgetLoginCsrf } from "@/lib/api/client";
 import { formatDate, parseInstant } from "@/lib/format";
 
@@ -92,6 +94,9 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ["revokeSuperAdminInvitation", () => api.revokeSuperAdminInvitation(9001, 200)],
   ["revokeSuperAdmin", () => api.revokeSuperAdmin(9001, 100, 1)],
   ["listMembers", () => api.listMembers(9001)],
+  ["listMembers at school", () => api.listMembers(9001, 17)],
+  ["getMember at school", () => api.getMember(9001, 2, 17)],
+  ["listMemberInvitations at school", () => api.listMemberInvitations(9001, 17)],
   ["getMember", () => api.getMember(9001, 2)],
   ["listMemberInvitations", () => api.listMemberInvitations(9001)],
   [
@@ -102,6 +107,13 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ["revokeMember", () => api.revokeMember(9001, 2, 1)],
   ["listPermissions", () => api.listPermissions(9001)],
   ["listRoles", () => api.listRoles(9001)],
+  ["updateSchool", () => api.updateSchool(9001, 17, 1, { display_name: "Example School" })],
+  ["listSchoolCampuses", () => api.listSchoolCampuses(9001, 17)],
+  ["getSchoolCampus", () => api.getSchoolCampus(9001, 17, 4)],
+  ["listRoles at school", () => api.listRoles(9001, 17)],
+  ["listPermissions at school", () => api.listPermissions(9001, 17)],
+  ["getRole at school", () => api.getRole(9001, 11, 17)],
+  ["listRoleAssignments at school", () => api.listRoleAssignments(9001, { schoolId: 17 })],
   ["getRole", () => api.getRole(9001, 11)],
   ["createRole", () => api.createRole(9001, { role_code: "A", display_name: "A", permissions: [] })],
   ["updateRole", () => api.updateRole(9001, 11, { expected_row_version: 2, status: "INACTIVE" })],
@@ -127,12 +139,54 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ["listApprovalTypes", () => api.listApprovalTypes(9001)],
   ["pageApprovals", () => api.pageApprovals(9001, { status: "PENDING", limit: 25, offset: 0 })],
   ["getApproval", () => api.getApproval(9001, 1)],
+  ["getApproval at school", () => api.getApproval(9001, 1, 17)],
   ["approve", () => api.decideApproval(9001, 1, "approve", null)],
   ["reject", () => api.decideApproval(9001, 1, "reject", null)],
   ["cancel", () => api.decideApproval(9001, 1, "cancel", null)],
   [
     "createApproval",
     () => api.createApproval(9001, { request_type: "T", target_kind: "K", target_id: null, requested_action: "A", reason: "r", ...scope }, "k"),
+  ],
+  ["listPublicLegalDocuments", () => legal.listPublicLegalDocuments()],
+  ["updateOwnName", () => updateOwnName({ first_name: "A", last_name: "B" })],
+  ["getPublicLegalDocument", () => legal.getPublicLegalDocument("PRIVACY_POLICY")],
+  ["getPublicLegalDocumentVersions", () => legal.getPublicLegalDocumentVersions("PRIVACY_POLICY")],
+  ["getPublicLegalVersion", () => legal.getPublicLegalVersion(1)],
+  ["getRegistrationRequirements", () => legal.getRegistrationRequirements()],
+  ["listProcessingPurposes", () => legal.listProcessingPurposes()],
+  ["getAccountLegalStatus", () => legal.getAccountLegalStatus()],
+  [
+    "confirmAccountLegalAcceptances",
+    () => legal.confirmAccountLegalAcceptances([{ document_version_id: 1, action: "ACKNOWLEDGED" }]),
+  ],
+  ["listAccountConsents", () => legal.listAccountConsents()],
+  ["listAccountConsentHistory", () => legal.listAccountConsentHistory()],
+  ["grantAccountConsent", () => legal.grantAccountConsent("MARKETING", 1)],
+  ["withdrawAccountConsent", () => legal.withdrawAccountConsent("MARKETING")],
+  [
+    "submitAccountPrivacyRequest",
+    () =>
+      legal.submitAccountPrivacyRequest({
+        category: "ACCESS",
+        processing_context: "PLATFORM_ACCOUNT",
+        organization_id: null,
+        details: "Request details",
+      }),
+  ],
+  ["listAccountPrivacyRequests", () => legal.listAccountPrivacyRequests()],
+  ["getAccountPrivacyRequest", () => legal.getAccountPrivacyRequest(1)],
+  ["withdrawAccountPrivacyRequest", () => legal.withdrawAccountPrivacyRequest(1, 1)],
+  ["replyToAccountPrivacyRequest", () => legal.replyToAccountPrivacyRequest(1, "Reply", 1)],
+  ["listOrganizationPrivacyRequests", () => legal.listOrganizationPrivacyRequests(9001, { limit: 25, offset: 0 })],
+  ["getOrganizationPrivacyRequest", () => legal.getOrganizationPrivacyRequest(9001, 1)],
+  [
+    "transitionOrganizationPrivacyRequest",
+    () =>
+      legal.transitionOrganizationPrivacyRequest(9001, 1, {
+        to_status: "IN_REVIEW",
+        note: "Reviewing",
+        expected_row_version: 1,
+      }),
   ],
 ];
 
@@ -142,7 +196,7 @@ function operationFor(method: string, path: string) {
   const template = Object.keys(paths).find(
     (candidate) =>
       paths[candidate][method.toLowerCase()] &&
-      new RegExp(`^${candidate.replace(/\{[^}]+\}/g, "\\d+")}$`).test(clean),
+      new RegExp(`^${candidate.replace(/\{[^}]+\}/g, "[^/]+")}$`).test(clean),
   );
   return template ? paths[template][method.toLowerCase()] : null;
 }

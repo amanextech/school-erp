@@ -14,7 +14,6 @@ import { formatDate } from "@/lib/format";
 
 import type { LegalFooterDocument } from "./legal-catalog";
 import { LegalPageLayout } from "./legal-page-layout";
-import { useLegalReturn } from "./legal-shell";
 import { SafeMarkdown } from "./safe-markdown";
 
 type LoadState =
@@ -36,9 +35,6 @@ type LoadState =
  */
 export function PublicLegalPage({ document }: { document: LegalFooterDocument }) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
-  // GROUP-B-LEGAL-AND-UX-001: Back goes where this reader came from (trusted context only).
-  const back = useLegalReturn();
-  const nav = { backHref: back.href, backLabel: back.label };
 
   const load = useCallback(async () => {
     setState({ status: "loading" });
@@ -108,13 +104,12 @@ export function PublicLegalPage({ document }: { document: LegalFooterDocument })
   }
 
   if (state.status === "loading") {
-    return <LegalPageLayout {...nav} title={document.title} state="loading" />;
+    return <LegalPageLayout title={document.title} state="loading" />;
   }
 
   if (state.status === "unavailable") {
     return (
       <LegalPageLayout
-        {...nav}
         title={document.title}
         state="unavailable"
         unavailableTitle="Document not currently available"
@@ -126,7 +121,6 @@ export function PublicLegalPage({ document }: { document: LegalFooterDocument })
   if (state.status === "error") {
     return (
       <LegalPageLayout
-        {...nav}
         title={document.title}
         state="error"
         errorMessage={state.message}
@@ -159,7 +153,6 @@ export function PublicLegalPage({ document }: { document: LegalFooterDocument })
 
   return (
     <LegalPageLayout
-      {...nav}
       title={version.title}
       version={version.version_label}
       effectiveDate={formatDate(version.effective_from)}

@@ -19,23 +19,24 @@ import {
   loadRoleChoices,
   superAdminMemberships,
 } from "./staff";
-import { useTrust } from "./trust-shell";
+import { useSchoolScope, useTrust } from "./trust-shell";
 
 export function MemberDetail() {
   const { trust } = useTrust();
   const { membershipId } = useParams<{ membershipId: string }>();
   const id = Number(membershipId);
   const { can, membership, schoolsWith } = useAccess(trust.id);
-  const canViewRoles = can("role.view");
-  const canSeeAdmins = canViewRoles && can("membership.view");
+  const { isSchoolWorkspace, schoolId } = useSchoolScope(trust.id);
+  const canViewRoles = can("role.view", schoolId);
+  const canSeeAdmins = !isSchoolWorkspace && canViewRoles && can("membership.view");
   // The server never lets people give themselves a role.
   const canAssign =
-    (can("role.assign") || schoolsWith("role.assign").length > 0) &&
+    !isSchoolWorkspace && (can("role.assign") || schoolsWith("role.assign").length > 0) &&
     membership?.membership_id !== id;
 
   const member = useResource(async () => {
     const [record, admins] = await Promise.all([
-      getMember(trust.id, id),
+      getMember(trust.id, id, schoolId),
       superAdminMemberships(trust.id, canSeeAdmins),
     ]);
     return record.ok
@@ -44,20 +45,20 @@ export function MemberDetail() {
           data: { ...record.data, isSuperAdmin: admins.ids.has(id), adminsUnknown: admins.failed },
         }
       : record;
-  }, `member-${trust.id}-${membershipId}-${canSeeAdmins}`);
+  }, `member-${trust.id}-${membershipId}-${schoolId}-${canSeeAdmins}`);
 
   const access = useResource(async () => {
     if (!canViewRoles) {
       return { ok: true, data: { assignments: [], roles: [], permissions: [] } };
     }
     const [assignments, choices] = await Promise.all([
-      listRoleAssignments(trust.id, { membershipId: id }),
-      loadRoleChoices(trust.id),
+      listRoleAssignments(trust.id, { membershipId: id, schoolId }),
+      loadRoleChoices(trust.id, schoolId),
     ]);
     if (!assignments.ok) return assignments;
     if (!choices.ok) return choices;
     return { ok: true, data: { assignments: assignments.data, ...choices.data } };
-  }, `member-access-${trust.id}-${membershipId}-${canViewRoles}`);
+  }, `member-access-${trust.id}-${membershipId}-${schoolId}-${canViewRoles}`);
 
   const [assigning, setAssigning] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -79,7 +80,7 @@ export function MemberDetail() {
             <Section
               title={record.login_email ?? `Member ${record.membership_id}`}
               actions={
-                can("membership.manage") &&
+                !isSchoolWorkspace && can("membership.manage") &&
                 record.membership_status !== "REVOKED" &&
                 !record.isSuperAdmin ? (
                   <Button variant="danger" onClick={() => setRemoving(true)}>
@@ -145,6 +146,7 @@ export function MemberDetail() {
                     trustId={trust.id}
                     assignments={data.assignments}
                     roles={data.roles}
+                    readOnly={isSchoolWorkspace}
                     onChanged={() => void access.reload()}
                   />
                 )}

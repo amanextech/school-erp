@@ -36,7 +36,7 @@ export function PageHeading({
    * GROUP-A-UI-FIX-001: the explicit parent route, shown top-right beside the heading. An
    * ordinary link, so the browser's own Back button keeps working as usual.
    */
-  back?: { href: string; label: string };
+  back?: { href: string; label: string; ariaLabel?: string; variant?: ButtonVariant };
 }) {
   return (
     <>
@@ -65,7 +65,13 @@ export function PageHeading({
         {(back || action) && (
           <div className="pa-heading-actions">
             {back && (
-              <Link href={back.href} {...buttonProps("secondary")} className="pa-btn pa-back-link" data-testid="page-back">
+              <Link
+                href={back.href}
+                {...buttonProps(back.variant ?? "secondary")}
+                className="pa-btn pa-back-link"
+                data-testid="page-back"
+                aria-label={back.ariaLabel}
+              >
                 <span aria-hidden="true">←</span> {back.label}
               </Link>
             )}

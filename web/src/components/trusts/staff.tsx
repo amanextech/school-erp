@@ -24,7 +24,7 @@ import { useResource } from "@/lib/use-resource";
 
 import { InviteDialog, assignableRoles, useGrantScopes } from "./access-forms";
 import { INVITATION_CREATED, InvitationTable } from "./invitations";
-import { useTrust } from "./trust-shell";
+import { useSchoolScope, useTrust } from "./trust-shell";
 
 const PAGE = 25;
 
@@ -48,10 +48,11 @@ export async function superAdminMemberships(organizationId: number, readable: bo
 
 export async function loadRoleChoices(
   organizationId: number,
+  schoolId?: number,
 ): Promise<ApiResult<{ roles: Role[]; permissions: Permission[] }>> {
   const [roles, permissions] = await Promise.all([
-    listRoles(organizationId),
-    listPermissions(organizationId),
+    listRoles(organizationId, schoolId),
+    listPermissions(organizationId, schoolId),
   ]);
   if (!roles.ok) return roles;
   if (!permissions.ok) return permissions;
@@ -93,30 +94,38 @@ export function RemoveMemberDialog({
 export function Staff() {
   const { trust } = useTrust();
   const { can, schoolsWith } = useAccess(trust.id);
+  const { schoolId: schoolScopeId } = useSchoolScope(trust.id);
   const canManage = can("membership.manage");
+  const canInviteSchool =
+    !!schoolScopeId &&
+    can("membership.invite_school", schoolScopeId) &&
+    can("role.view", schoolScopeId) &&
+    can("role.assign", schoolScopeId);
   const canInvite =
-    canManage && can("role.view") && (can("role.assign") || schoolsWith("role.assign").length > 0);
+    (canManage && can("role.view") && (can("role.assign") || schoolsWith("role.assign").length > 0)) ||
+    canInviteSchool;
   const canSeeAdmins = can("role.view") && can("membership.view");
+  const canViewRoles = can("role.view", schoolScopeId);
   const members = useResource(async () => {
     const [list, admins] = await Promise.all([
-      listMembers(trust.id),
+      listMembers(trust.id, schoolScopeId),
       superAdminMemberships(trust.id, canSeeAdmins),
     ]);
     return list.ok
       ? { ok: true, data: { members: list.data, admins: admins.ids, adminsUnknown: admins.failed } }
       : list;
-  }, `members-${trust.id}-${canSeeAdmins}`);
+  }, `members-${trust.id}-${schoolScopeId ?? "all"}-${canSeeAdmins}`);
   const invitations = useResource(
-    () => listMemberInvitations(trust.id),
-    `member-invitations-${trust.id}`,
+    () => listMemberInvitations(trust.id, schoolScopeId),
+    `member-invitations-${trust.id}-${schoolScopeId ?? "all"}`,
   );
   // Roles are only needed, and only readable, with role.view.
   const choices = useResource<{ roles: Role[]; permissions: Permission[] }>(
     async () =>
-      can("role.view")
-        ? loadRoleChoices(trust.id)
+      canViewRoles
+        ? loadRoleChoices(trust.id, schoolScopeId)
         : { ok: true, data: { roles: [], permissions: [] } },
-    `role-choices-${trust.id}-${can("role.view")}`,
+    `role-choices-${trust.id}-${schoolScopeId ?? "all"}-${canViewRoles}`,
   );
 
   const [search, setSearch] = useState("");
@@ -127,7 +136,7 @@ export function Staff() {
   const [message, setMessage] = useState("");
 
   const ready = choices.resource.state === "ready" ? choices.resource.data : null;
-  const grantScopes = useGrantScopes(trust.id, ready?.permissions ?? []);
+  const grantScopes = useGrantScopes(trust.id, ready?.permissions ?? [], schoolScopeId);
   const offerable = ready
     ? assignableRoles(ready.roles).filter((role) => {
         const where = grantScopes(role);
@@ -138,7 +147,14 @@ export function Staff() {
   return (
     <div className="space-y-8">
       {message && <Notice tone="success">{message}</Notice>}
-      <Section title="Staff members" description="People who belong to this Trust.">
+      <Section
+        title="Staff members"
+        description={
+          schoolScopeId
+            ? "Staff members assigned to your authorized school."
+            : "People who belong to this Trust."
+        }
+      >
         <ResourceView resource={members.resource} onRetry={members.retry}>
           {({ members: list, admins, adminsUnknown }) => {
             const term = search.trim().toLocaleLowerCase();
@@ -265,7 +281,9 @@ export function Staff() {
 
       <Section
         title="Staff invitations"
-        description="Super Administrator invitations are managed under Super Admins."
+        description={schoolScopeId !== undefined
+          ? "Invite eligible staff to this school. Invitees accept from My invitations after signing in with their verified email."
+          : "Super Administrator invitations are managed under Super Admins."}
         actions={
           canInvite ? (
             <Button
@@ -282,6 +300,9 @@ export function Staff() {
           <Notice tone="warning">
             Inviting needs access to this Trust’s roles. {choices.resource.failure.message}
           </Notice>
+        )}
+        {canInviteSchool && ready && !offerable.length && (
+          <Notice>No eligible school role is available. A Trust administrator can review the approved roles.</Notice>
         )}
         {canInvite && can("role.manage") && ready && !offerable.length && (
           <Notice>
@@ -312,6 +333,7 @@ export function Staff() {
       {inviting && ready && (
         <InviteDialog
           organizationId={trust.id}
+          schoolId={schoolScopeId}
           staff={{ roles: offerable, permissions: ready.permissions }}
           onClose={() => setInviting(false)}
           onDone={(invitation) => {

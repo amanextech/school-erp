@@ -104,6 +104,40 @@ class SchoolListOut(BaseModel):
     offset: int
 
 
+class SchoolUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_row_version: int = Field(ge=1)
+    legal_name: str | None = Field(default=None, min_length=1, max_length=200)
+    display_name: str | None = Field(default=None, min_length=1, max_length=200)
+    contact_email: str | None = Field(default=None, max_length=254)
+    contact_phone: str | None = Field(default=None, max_length=32)
+    contact_address: str | None = Field(default=None, max_length=500)
+    school_code: str | None = Field(default=None, min_length=1, max_length=40)
+    status: Literal["ACTIVE", "INACTIVE"] | None = None
+
+
+class CampusOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    campus_code: str | None = None
+    name: str
+    address_json: dict[str, Any] | None = None
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    row_version: int
+
+
+class CampusListOut(BaseModel):
+    items: list[CampusOut]
+    total: int
+    limit: int
+    offset: int
+
+
 class StandaloneSchoolOut(BaseModel):
     organization: OrganizationOut
     school: SchoolOut

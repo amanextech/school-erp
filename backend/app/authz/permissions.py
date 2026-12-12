@@ -19,6 +19,7 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "campus.manage": ("Add and change campuses", False),
     "campus_assignment.manage": ("Assign, end and cancel school-campus use", False),
     "membership.view": ("View members", True),
+    "membership.invite_school": ("Invite staff into an assigned school", True),
     "membership.manage": ("Add, suspend and remove members", False),
     "role.view": ("View roles and who holds them", True),
     "role.manage": ("Define roles and their permissions", False),

@@ -9,17 +9,24 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from app.audit.denials import record_refusal
 from app.authn import service as authn_service
 from app.authn.models import UserInvitation
 from app.authz import service as authz_service
-from app.authz.access import resolve
+from app.authz.access import current_school_memberships, resolve
 from app.authz.context import ScopeType
-from app.authz.models import OrganizationMembership, Role, RoleAssignment, UserAccount
-from app.db.columns import UTC_NOW
+from app.authz.models import (
+    OrganizationMembership,
+    Permission,
+    Role,
+    RoleAssignment,
+    RolePermission,
+    UserAccount,
+)
+from app.authz.permissions import SCHOOL_APPLICABLE
 from app.db.transaction import authority_operation
 from app.errors import AccessDenied, Conflict, InvalidInput, NotFound
 from app.organizations._guards import require_active_tenant_user
@@ -69,11 +76,12 @@ def list_members_for_user(
     organization_id: int,
     *,
     status: str | None = None,
+    school_id: int | None = None,
     limit: int = 20,
     offset: int = 0,
     correlation_id: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """List Trust staff memberships for an authorized TENANT-scoped viewer."""
+    """List Trust staff memberships (or school-assigned staff when school_id is set)."""
     if status is not None and status not in MEMBERSHIP_STATUSES:
         raise InvalidInput("status must be ACTIVE, SUSPENDED, or REVOKED.")
     ctx = _require_tenant_user(
@@ -85,13 +93,22 @@ def list_members_for_user(
     )
     with session.begin():
         access = resolve(session, ctx)
-        allowed = access.allows("membership.view")
+        allowed = (
+            access.allows("membership.view", school_id)
+            if school_id is not None
+            else access.allows("membership.view")
+        )
         if allowed:
             query = (
                 select(OrganizationMembership, UserAccount)
                 .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
                 .where(OrganizationMembership.organization_id == organization_id)
             )
+            if school_id is not None:
+                query = query.where(
+                    OrganizationMembership.id.in_(current_school_memberships(organization_id, school_id)),
+                    OrganizationMembership.membership_status == ACTIVE,
+                )
             if status is not None:
                 query = query.where(OrganizationMembership.membership_status == status)
             rows = list(session.execute(query.order_by(OrganizationMembership.id)).all())
@@ -109,9 +126,10 @@ def get_member_for_user(
     organization_id: int,
     membership_id: int,
     *,
+    school_id: int | None = None,
     correlation_id: str | None = None,
 ) -> dict[str, Any]:
-    """Retrieve a single Trust staff membership for an authorized TENANT-scoped viewer."""
+    """Retrieve a staff membership within the viewer's requested scope."""
     ctx = _require_tenant_user(
         session,
         user_id,
@@ -121,17 +139,23 @@ def get_member_for_user(
     )
     with session.begin():
         access = resolve(session, ctx)
-        allowed = access.allows("membership.view")
+        allowed = access.allows("membership.view", school_id)
         row = None
         if allowed:
-            row = session.execute(
+            query = (
                 select(OrganizationMembership, UserAccount)
                 .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
                 .where(
                     OrganizationMembership.organization_id == organization_id,
                     OrganizationMembership.id == membership_id,
                 )
-            ).one_or_none()
+            )
+            if school_id is not None:
+                query = query.where(
+                    OrganizationMembership.id.in_(current_school_memberships(organization_id, school_id)),
+                    OrganizationMembership.membership_status == ACTIVE,
+                )
+            row = session.execute(query).one_or_none()
     if not allowed:
         record_refusal(session, ctx, "member.get", "NOT_PERMITTED")
         raise AccessDenied("Not permitted.")
@@ -145,9 +169,10 @@ def list_member_invitations_for_user(
     user_id: int,
     organization_id: int,
     *,
+    school_id: int | None = None,
     correlation_id: str | None = None,
 ) -> list[UserInvitation]:
-    """List non-Super-Admin staff invitations for an authorized TENANT-scoped viewer."""
+    """List non-Super-Admin staff invitations (school-filtered when school_id is set)."""
     ctx = _require_tenant_user(
         session,
         user_id,
@@ -157,25 +182,32 @@ def list_member_invitations_for_user(
     )
     with session.begin():
         access = resolve(session, ctx)
-        allowed = access.allows("membership.view")
+        allowed = (
+            access.allows("membership.view", school_id)
+            if school_id is not None
+            else access.allows("membership.view")
+        )
         if allowed:
-            invitations = list(
-                session.scalars(
-                    select(UserInvitation)
-                    .join(
-                        Role,
-                        and_(
-                            Role.organization_id == UserInvitation.organization_id,
-                            Role.id == UserInvitation.role_id,
-                        ),
-                    )
-                    .where(
-                        UserInvitation.organization_id == organization_id,
-                        ~Role.is_system_role,
-                    )
-                    .order_by(UserInvitation.id)
+            query = (
+                select(UserInvitation)
+                .join(
+                    Role,
+                    and_(
+                        Role.organization_id == UserInvitation.organization_id,
+                        Role.id == UserInvitation.role_id,
+                    ),
+                )
+                .where(
+                    UserInvitation.organization_id == organization_id,
+                    ~Role.is_system_role,
                 )
             )
+            if school_id is not None:
+                query = query.where(
+                    UserInvitation.scope_type == ScopeType.SCHOOL.value,
+                    UserInvitation.school_id == school_id,
+                )
+            invitations = list(session.scalars(query.order_by(UserInvitation.id)))
     if not allowed:
         record_refusal(session, ctx, "member.invitation.list", "NOT_PERMITTED")
         raise AccessDenied("Not permitted.")
@@ -207,41 +239,34 @@ def invite_member_for_user(
     )
     with session.begin():
         access = resolve(session, ctx)
-        allowed = access.allows("membership.manage") and access.allows(
-            "role.assign", school_id if scope_type is ScopeType.SCHOOL else None
-        )
+        if scope_type is ScopeType.SCHOOL:
+            allowed = (
+                school_id is not None
+                and (access.allows("membership.manage") or access.allows("membership.invite_school", school_id))
+                and access.allows("role.assign", school_id)
+            )
+        else:
+            allowed = access.allows("membership.manage") and access.allows("role.assign", None)
         role = session.scalar(
             select(Role).where(
                 Role.organization_id == organization_id,
                 Role.id == role_id,
             )
         )
-        now = session.scalar(select(UTC_NOW))
-        existing_member = (
-            session.scalar(
-                select(OrganizationMembership.id)
-                .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
-                .where(
-                    OrganizationMembership.organization_id == organization_id,
-                    OrganizationMembership.membership_status != "REVOKED",
-                    func.lower(UserAccount.login_email) == normalized_email,
+        role_codes = (
+            set(
+                session.scalars(
+                    select(Permission.code)
+                    .join(RolePermission, RolePermission.permission_id == Permission.id)
+                    .where(
+                        RolePermission.organization_id == organization_id,
+                        RolePermission.role_id == role_id,
+                        RolePermission.grant_status == ACTIVE,
+                    )
                 )
-                .limit(1)
             )
-            is not None
-        )
-        pending_invite = (
-            session.scalar(
-                select(UserInvitation.id)
-                .where(
-                    UserInvitation.organization_id == organization_id,
-                    UserInvitation.status == authn_service.PENDING,
-                    UserInvitation.expires_at > now,
-                    func.lower(UserInvitation.invited_email) == normalized_email,
-                )
-                .limit(1)
-            )
-            is not None
+            if role is not None
+            else set()
         )
     if not allowed:
         record_refusal(session, ctx, "member.invite", "NOT_PERMITTED")
@@ -250,11 +275,8 @@ def invite_member_for_user(
         raise NotFound("Role not found.")
     if role.is_system_role:
         raise Conflict("Super Administrator invitations must use the super-admins endpoint.")
-    if existing_member:
-        raise Conflict("An active or suspended membership already exists for this email.")
-    if pending_invite:
-        raise Conflict("A pending invitation already exists for this email.")
-
+    if scope_type is ScopeType.SCHOOL and (role_codes - SCHOOL_APPLICABLE):
+        raise Conflict("This role has organization-wide permissions and cannot be assigned at school scope.")
     return authn_service.create_invitation(
         session,
         ctx,
@@ -263,6 +285,7 @@ def invite_member_for_user(
         scope_type=scope_type,
         school_id=school_id,
         expires_at=expires_at,
+        ordinary_staff=True,
     )
 
 

@@ -23,7 +23,7 @@ from app.authn.contracts import (
 from app.authn.models import AuthSession, ExternalIdentity, UserInvitation
 from app.authn.policy import SessionPolicy
 from app.authn.tokens import generate_token, hash_token
-from app.authz.access import lock_organization, not_suspended, resolve
+from app.authz.access import Access, durable_access, lock_organization, not_suspended, resolve
 from app.authz.context import AuthContext, PlatformContext, ScopeType, SupportContext
 from app.authz.models import (
     OrganizationMembership,
@@ -33,6 +33,7 @@ from app.authz.models import (
     RolePermission,
     UserAccount,
 )
+from app.authz.permissions import SCHOOL_APPLICABLE, SUPER_ADMIN_ROLE_CODE
 from app.db.columns import UTC_NOW
 from app.db.transaction import authority_operation, service_transaction
 from app.errors import AccessDenied, ConcurrentUpdate, Conflict, InvalidInput, NotFound, ServiceError
@@ -546,6 +547,41 @@ def revoke_all_user_sessions(
 # --- User Invitations ---
 
 
+def _check_staff_invitation_recipient(
+    session: Session, organization_id: int, email: str, now: datetime, school_id: int | None,
+) -> None:
+    """Run under the organization lock used by issuance and acceptance."""
+    existing_member = session.scalar(
+        select(OrganizationMembership.id)
+        .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
+        .where(
+            OrganizationMembership.organization_id == organization_id,
+            OrganizationMembership.membership_status != REVOKED,
+            func.lower(UserAccount.login_email) == email,
+        )
+        .limit(1)
+    )
+    pending = session.scalar(
+        select(UserInvitation.id)
+        .where(
+            UserInvitation.organization_id == organization_id,
+            UserInvitation.status == PENDING,
+            UserInvitation.expires_at > now,
+            func.lower(UserInvitation.invited_email) == email,
+        )
+        .limit(1)
+    )
+    if school_id is not None and (existing_member is not None or pending is not None):
+        raise Conflict(
+            "An invitation cannot be created for this address. Use Role Assignments for staff "
+            "already listed at your school, or ask a Trust administrator to review the request."
+        )
+    if existing_member is not None:
+        raise Conflict("An active or suspended membership already exists for this email.")
+    if pending is not None:
+        raise Conflict("A pending invitation already exists for this email.")
+
+
 @authority_operation
 @guarded("invitation.create", errors=(ServiceError,))
 def create_invitation(
@@ -557,6 +593,7 @@ def create_invitation(
     scope_type: ScopeType,
     school_id: int | None = None,
     expires_at: datetime,
+    ordinary_staff: bool = False,
 ) -> tuple[UserInvitation, str]:
     """Create a single-use, tenant-scoped invitation without sending email."""
     if type(context) is not AuthContext:
@@ -572,11 +609,10 @@ def create_invitation(
 
     with service_transaction(session):
         org = lock_organization(session, context.organization_id, exclusive=True)
-        access = resolve(session, context)
         if org is None or org.status != ACTIVE:
             raise AccessDenied("Organization is unavailable.")
-        access.require("membership.manage")
-        access.require("role.assign", school_id if scope_type is ScopeType.SCHOOL else None)
+        access = durable_access(session, context)
+        _require_invitation_authority(access, school_id)
 
         now = _db_now(session)
         if expires_utc <= now:
@@ -600,6 +636,8 @@ def create_invitation(
         )
         if role is None:
             raise NotFound("Role not found.")
+        if ordinary_staff and role.is_system_role:
+            raise Conflict("Choose an eligible staff role for this invitation.")
         if role.is_system_role and scope_type is not ScopeType.TENANT:
             raise AccessDenied("System administrator role requires TENANT scope.")
 
@@ -614,8 +652,10 @@ def create_invitation(
                 )
             )
         )
+        if school_id is not None and role_perms - SCHOOL_APPLICABLE:
+            raise Conflict("The role is not school-applicable.")
         for code in role_perms:
-            access.require(code, school_id if scope_type is ScopeType.SCHOOL else None)
+            access.require(code, school_id)
 
         if school_id is not None:
             school = session.scalar(
@@ -637,6 +677,9 @@ def create_invitation(
         )
         if inviter_membership is None:
             raise AccessDenied("Inviter has no active membership.")
+
+        if ordinary_staff:
+            _check_staff_invitation_recipient(session, context.organization_id, normalized_email, now, school_id)
 
         invitation = UserInvitation(
             organization_id=context.organization_id,
@@ -792,6 +835,64 @@ def list_invitations_for_user(session: Session, user_id: int) -> list[dict]:
     return out
 
 
+def _require_invitation_authority(access: Access, school_id: int | None) -> None:
+    """Invitations create lasting assignments and require lasting authority."""
+    if not access.allows("membership.manage"):
+        if school_id is None:
+            access.require("membership.manage")
+        else:
+            access.require("membership.invite_school", school_id)
+    access.require("role.assign", school_id)
+
+
+def _revalidate_invitation_issuer(session: Session, invitation: UserInvitation, role: Role) -> None:
+    school_id = invitation.school_id
+    if invitation.invited_by_membership_id is None:
+        # Platform onboarding issues the first protected Trust invitation directly.
+        if (
+            invitation.invited_by_user_id is not None
+            and invitation.scope_type == ScopeType.TENANT.value
+            and school_id is None
+            and role.is_system_role
+            and role.role_code == SUPER_ADMIN_ROLE_CODE
+        ):
+            return
+        raise AccessDenied("Invitation is invalid or unavailable.")
+
+    issuer = session.scalar(
+        select(OrganizationMembership).where(
+            OrganizationMembership.organization_id == invitation.organization_id,
+            OrganizationMembership.id == invitation.invited_by_membership_id,
+            OrganizationMembership.membership_status == ACTIVE,
+        )
+    )
+    if issuer is None:
+        raise AccessDenied("Invitation is invalid or unavailable.")
+    context = AuthContext(
+        actor_user_id=issuer.user_id,
+        organization_id=invitation.organization_id,
+        scope=ScopeType.TENANT,
+    )
+    access = durable_access(session, context)
+    _require_invitation_authority(access, school_id)
+
+    grants = session.execute(
+        select(Permission.code, RolePermission.grant_status, RolePermission.updated_at)
+        .join(RolePermission, RolePermission.permission_id == Permission.id)
+        .where(
+            RolePermission.organization_id == invitation.organization_id,
+            RolePermission.role_id == role.id,
+        )
+    ).all()
+    if any(status == ACTIVE and changed > invitation.created_at for _, status, changed in grants):
+        raise Conflict("The invited role has changed. Ask for a new invitation.")
+    codes = {code for code, status, _ in grants if status == ACTIVE}
+    if school_id is not None and (role.is_system_role or codes - SCHOOL_APPLICABLE):
+        raise Conflict("The invited role is no longer eligible at school scope.")
+    for code in codes:
+        access.require(code, school_id)
+
+
 def _accept_invitation(
     session: Session, selector, accepting_user_id: int, *, addressed_id: int | None = None
 ) -> tuple[UserInvitation, OrganizationMembership, RoleAssignment]:
@@ -852,6 +953,7 @@ def _accept_invitation(
             )
             if school is None:
                 raise Conflict("Invited school is no longer active.")
+        _revalidate_invitation_issuer(session, invitation, role)
 
         membership = session.scalar(
             select(OrganizationMembership).where(

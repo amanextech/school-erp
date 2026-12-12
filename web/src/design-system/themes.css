@@ -96,12 +96,12 @@
   --ds-nav-hover: #061f43;
   --ds-nav-indicator: #ffb000;
 
-  --ds-action: #0b4a6f;
-  --ds-action-hover: #083a58;
-  --ds-on-action: #ffffff;
-  --ds-accent: #ff6b5a;
-  --ds-accent-hover: #f55d4b;
-  --ds-on-accent: #0a2133; /* white on Coral is not readable */
+  --ds-action: #ff8a1f;
+  --ds-action-hover: #f07b10;
+  --ds-on-action: #000000;
+  --ds-accent: #ff8a1f;
+  --ds-accent-hover: #f07b10;
+  --ds-on-accent: #000000;
 
   --ds-danger: #9e1b32; /* deeper and redder than Coral on purpose */
   --ds-danger-hover: #831528;

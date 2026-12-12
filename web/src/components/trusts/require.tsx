@@ -7,7 +7,7 @@ import Link from "next/link";
 import { EmptyState, linkClass } from "@/design-system";
 import { useAccess } from "@/lib/session";
 
-import { useTrust } from "./trust-shell";
+import { useSchoolScope, useTrust } from "./trust-shell";
 
 const noAccess = (
   <EmptyState title="Not available to your account">
@@ -23,14 +23,25 @@ const noAccess = (
 export function RequirePermission({
   codes,
   anySchool = false,
+  schoolScoped = false,
   children,
 }: {
   codes: string[];
   anySchool?: boolean;
+  schoolScoped?: boolean;
   children: ReactNode;
 }) {
   const { trust } = useTrust();
-  const { can, canSomewhere } = useAccess(trust.id);
+  const { can, canSomewhere, me } = useAccess(trust.id);
+  const { isSchoolWorkspace, schoolId } = useSchoolScope(trust.id);
+  // Resolve session scope before any school-capable page can issue a Trust-wide read.
+  if (schoolScoped && !me) return null;
+  if (schoolScoped && isSchoolWorkspace) {
+    if (schoolId === undefined) {
+      return <EmptyState title="School selection unavailable">A single authorized school is required to open this page.</EmptyState>;
+    }
+    return codes.every((code) => can(code, schoolId)) ? <>{children}</> : noAccess;
+  }
   const held = anySchool ? canSomewhere : (code: string) => can(code);
   return codes.every(held) ? <>{children}</> : noAccess;
 }

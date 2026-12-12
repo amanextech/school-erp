@@ -83,4 +83,8 @@ export function findLegalDocumentBySlug(slug: string): LegalFooterDocument | und
   return PUBLIC_LEGAL_DOCUMENTS.find((doc) => doc.slug === slug);
 }
 
+export function findLegalDocumentByCode(code: string): LegalFooterDocument | undefined {
+  return PUBLIC_LEGAL_DOCUMENTS.find((doc) => doc.code === code);
+}
+
 export const LEGAL_OWNER_NAME = "AMANEX Tech Services LLP";

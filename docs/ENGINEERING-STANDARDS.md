@@ -61,6 +61,14 @@ Keeping the two foundations separate is **intentional**, because each workspace 
 
 These are **P3** cleanup items (backlog H-04 and H-05). Do not mass-replace them. Consolidate an existing style only when a visual comparison shows no regression. New code uses tokens.
 
+### 1.5 Component reuse and visual preservation
+
+Do not interpret shared component reuse as authorization to change an approved design. When replacing or refactoring an existing component:
+- preserve its approved visual appearance;
+- preserve all existing functionality and accessibility;
+- verify browser rendering (not only unit tests);
+- identify and fix visual regressions before reporting completion.
+
 ---
 
 ## 2. Frontend data and state

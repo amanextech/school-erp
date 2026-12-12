@@ -80,11 +80,14 @@ describe("InstitutionalWorkspace (/dashboard)", () => {
     );
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: /Saraswati Vidya Mandal/ }),
+      await screen.findByRole("heading", { level: 1, name: "Trust Overview" }),
     ).toBeTruthy();
     expect(screen.getAllByText("Trust Administration").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Saraswati Vidya Mandal/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Authorized Trust Scope")).toBeTruthy();
-    expect(screen.getByText("Supported Trust Actions")).toBeTruthy();
+    expect(screen.getByText("Quick Actions")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Privacy Requests" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Privacy Preferences" })).toBeTruthy();
   });
 
   it("renders School Administration workspace for School-scoped Principal without Trust-wide admin links", async () => {
@@ -101,13 +104,17 @@ describe("InstitutionalWorkspace (/dashboard)", () => {
     );
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: /VEENAKSHARA QA School/ }),
+      await screen.findByRole("heading", { level: 1, name: "School Overview" }),
     ).toBeTruthy();
     expect(screen.getAllByText("School Administration").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Active School Identity")).toBeTruthy();
-    expect(screen.getByText("Upcoming Academic & Student Modules")).toBeTruthy();
+    expect(screen.getByText("School Information")).toBeTruthy();
+    expect(screen.getByText("Authorized School Scope")).toBeTruthy();
+    expect(
+      screen.getAllByRole("link", { name: /Privacy Preferences/ }).length,
+    ).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText("Super Admins")).toBeNull();
     expect(screen.queryByText("Support Access")).toBeNull();
+    expect(screen.queryByText("Privacy Requests")).toBeNull();
   });
 
   it("denies Platform Operator from institutional /dashboard", async () => {

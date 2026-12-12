@@ -1,0 +1,179 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import { createContext, Suspense, useContext, useState, type ReactNode } from "react";
+
+import { AppShellFrame, SessionGate } from "@/components/app-shell";
+import { LegalStatusBanner } from "@/components/legal/legal-status-banner";
+import { WorkspaceShell } from "@/components/platform/shell";
+import { Loading } from "@/components/platform/ui";
+import { pageSchools } from "@/lib/api/organizations";
+import { useSession } from "@/lib/session";
+import { useResource } from "@/lib/use-resource";
+
+import { buildSchoolNav, resolveActiveSchoolMembership, resolveSchoolId } from "./school-nav";
+import { buildTrusteeNav, resolveActiveTrustMembership } from "./trustee-nav";
+
+interface WorkspaceShellContextValue {
+  inside: boolean;
+  selectedOrgId: number | null;
+  setSelectedOrgId: (id: number | null) => void;
+  school?: { organizationId: number; id?: number };
+}
+
+const WorkspaceShellContext = createContext<WorkspaceShellContextValue>({
+  inside: false,
+  selectedOrgId: null,
+  setSelectedOrgId: () => {},
+});
+
+export function useInsideWorkspaceShell(): WorkspaceShellContextValue {
+  return useContext(WorkspaceShellContext);
+}
+
+/**
+ * Persistent, role-aware shell for all institutional routes (/dashboard, /trusts/*, /account/*).
+ * Keeps the Trustee WorkspaceShell mounted across all 12 Trustee sections so the sidebar,
+ * header, identity, footer, and session never unmount or flash during navigation.
+ */
+export function WorkspaceHost({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const { status } = useSession();
+  const [selectedOrgId, setSelectedOrgId] = useState<number | null>(null);
+
+  const isDashboard = pathname === "/dashboard";
+
+  const me = status.state === "ready" ? status.me : null;
+  const trustMembership =
+    me && !me.is_platform_operator
+      ? resolveActiveTrustMembership(me.memberships, pathname, selectedOrgId)
+      : null;
+  const schoolMembership =
+    me && !me.is_platform_operator && !trustMembership
+      ? resolveActiveSchoolMembership(me.memberships, pathname, selectedOrgId)
+      : null;
+  const standaloneOrg = schoolMembership?.organization_type === "STANDALONE_SCHOOL" &&
+    schoolMembership.tenant_permissions.includes("school.view") &&
+    Object.keys(schoolMembership.school_permissions).length === 0
+    ? schoolMembership.organization_id
+    : undefined;
+  const standalone = useResource(
+    () => standaloneOrg === undefined
+      ? Promise.resolve({ ok: false as const, kind: "forbidden" as const, message: "No standalone school." })
+      : pageSchools(standaloneOrg, 2, 0),
+    `standalone-workspace-${standaloneOrg ?? "none"}`,
+  );
+  const standaloneId = standalone.resource.state === "ready" && standalone.resource.data.total === 1
+    ? standalone.resource.data.items[0]?.id
+    : undefined;
+  const requestedSchool = /^\/trusts\/\d+\/schools\/(\d+)(?:\/|$)/.exec(pathname);
+  const schoolId = schoolMembership
+    ? resolveSchoolId(schoolMembership, pathname) ??
+      (standaloneOrg !== undefined && (!requestedSchool || Number(requestedSchool[1]) === standaloneId)
+        ? standaloneId
+        : undefined)
+    : undefined;
+
+  if (status.state === "signed_out" || status.state === "unavailable") {
+    return isDashboard ? (
+      <>{children}</>
+    ) : (
+      <AppShellFrame>
+        <SessionGate>{children}</SessionGate>
+      </AppShellFrame>
+    );
+  }
+
+  // Loading state: keep WorkspaceShell rendered on /trusts/* and /account/* so the
+  // layout never flashes from the legacy AppShell to WorkspaceShell.
+  if (status.state === "loading") {
+    if (isDashboard) {
+      return <>{children}</>;
+    }
+    return (
+      <WorkspaceShellContext.Provider value={{ inside: true, selectedOrgId, setSelectedOrgId }}>
+        <WorkspaceShell
+          subtitle="Institutional Administration"
+          topNav={[]}
+          sideSections={[]}
+          sidebarLabel="Workspace navigation"
+          testId="workspace-loading-shell"
+        >
+          <Suspense fallback={<Loading label="Loading" />}>{children}</Suspense>
+        </WorkspaceShell>
+      </WorkspaceShellContext.Provider>
+    );
+  }
+
+  // Trustee Administration: one persistent WorkspaceShell across /dashboard, /trusts/*, /account/*
+  if (me && trustMembership) {
+    const { topNav, sideSections } = buildTrusteeNav({
+      orgId: trustMembership.organization_id,
+      permissions: trustMembership.tenant_permissions,
+      pathname,
+    });
+
+    return (
+      <WorkspaceShellContext.Provider value={{ inside: true, selectedOrgId, setSelectedOrgId }}>
+        <WorkspaceShell
+          subtitle="Trust Administration"
+          topNav={topNav}
+          sideSections={sideSections}
+          sidebarLabel="Trust navigation"
+          testId="trustee-shell"
+        >
+          <div key={me.user.id}>
+            <LegalStatusBanner />
+            <Suspense fallback={<Loading label="Loading" />}>{children}</Suspense>
+          </div>
+        </WorkspaceShell>
+      </WorkspaceShellContext.Provider>
+    );
+  }
+
+  // School Administration: one persistent WorkspaceShell across /dashboard, /trusts/*, /account/*
+  if (me && schoolMembership) {
+    const { topNav, sideSections } = buildSchoolNav({
+      orgId: schoolMembership.organization_id,
+      membership: schoolMembership,
+      pathname,
+      schoolId,
+    });
+
+    return (
+      <WorkspaceShellContext.Provider value={{
+        inside: true,
+        selectedOrgId,
+        setSelectedOrgId,
+        school: { organizationId: schoolMembership.organization_id, id: schoolId },
+      }}>
+        <WorkspaceShell
+          subtitle="School Administration"
+          topNav={topNav}
+          sideSections={sideSections}
+          sidebarLabel="School navigation"
+          testId="school-shell"
+        >
+          <div key={me.user.id}>
+            <LegalStatusBanner />
+            <Suspense fallback={<Loading label="Loading" />}>{children}</Suspense>
+          </div>
+        </WorkspaceShell>
+      </WorkspaceShellContext.Provider>
+    );
+  }
+
+  // Platform Operator / unassigned user: preserve existing behavior unchanged.
+  if (isDashboard) {
+    return <>{children}</>;
+  }
+
+  return (
+    <AppShellFrame>
+      <div key={me?.user.id ?? "anon"}>
+        <LegalStatusBanner />
+        <Suspense fallback={<Loading label="Loading" />}>{children}</Suspense>
+      </div>
+    </AppShellFrame>
+  );
+}

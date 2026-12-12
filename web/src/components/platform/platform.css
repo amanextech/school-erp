@@ -49,6 +49,7 @@
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
   background: var(--pa-surface);
   color: var(--pa-ink);
   font-size: var(--pa-fs-body);
@@ -64,9 +65,14 @@
 }
 
 /* ---------- Header ------------------------------------------------------------------ */
+.pa-top,
+.pa-footer {
+  --pa-navy: #102c59;
+  --pa-gold: #ebc45c;
+}
 .pa-top {
   min-height: 92px;
-  background: var(--pa-navy);
+  background: var(--pa-navy, #102c59);
   color: #fff;
   display: flex;
   align-items: center;
@@ -185,19 +191,21 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  border: 1px solid #6a85aa;
+  border: 1px solid #ff8a1f;
   border-radius: 8px;
-  color: #fff;
-  background: transparent;
+  color: #000;
+  background: #ff8a1f;
   padding: 9px 12px;
   font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
 }
 .pa-signout .pa-ico {
-  color: var(--pa-gold);
+  color: #000;
 }
 .pa-signout:hover {
-  background: #21426d;
+  background: #f07b10;
+  border-color: #f07b10;
 }
 .pa-signout:disabled {
   opacity: 0.6;
@@ -266,8 +274,8 @@
 .pa-side-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 20px;
+  justify-content: flex-end;
+  margin-bottom: 16px;
 }
 .pa-side-label {
   font-size: var(--pa-fs-caps);
@@ -492,6 +500,8 @@
   border-radius: 12px;
   margin-bottom: 20px;
   padding: 22px 23px;
+  min-width: 0;
+  max-width: 100%;
 }
 .pa-panel-head {
   display: flex;
@@ -699,8 +709,23 @@
   outline: 2px solid var(--pa-orange);
   outline-offset: 2px;
 }
-.pa-btn[data-variant="primary"] { background: #105475; color: #fff; }
-.pa-btn[data-variant="primary"]:hover { background: #0a405d; }
+.pa-btn[data-variant="primary"] { background: #ff8a1f; border-color: #ff8a1f; color: #000; }
+.pa-btn[data-variant="primary"]:hover { background: #f07b10; border-color: #f07b10; }
+/* Compact primary CTAs inside Trustee & School Administration (/trusts/*, /account/*) */
+[data-testid="trustee-shell"] button.bg-action,
+[data-testid="trustee-shell"] a.bg-action,
+[data-testid="school-shell"] button.bg-action,
+[data-testid="school-shell"] a.bg-action {
+  background-color: #ff8a1f;
+  color: #000000;
+  box-shadow: none;
+}
+[data-testid="trustee-shell"] button.bg-action:hover:not(:disabled),
+[data-testid="trustee-shell"] a.bg-action:hover,
+[data-testid="school-shell"] button.bg-action:hover:not(:disabled),
+[data-testid="school-shell"] a.bg-action:hover {
+  background-color: #f07b10;
+}
 .pa-btn[data-variant="secondary"] { background: #fff; color: #155475; border-color: #b9cfdc; }
 .pa-btn[data-variant="secondary"]:hover { background: #f3f8fb; }
 .pa-btn[data-variant="danger"] { background: #fff; color: #a12232; border-color: #e4b4bd; }
@@ -1116,6 +1141,19 @@
   list-style: disc;
   margin-left: 22px;
 }
+.pa-legal-body ol li {
+  list-style: decimal;
+  margin-left: 22px;
+}
+.pa-legal-body hr {
+  border: 0;
+  border-top: 1px solid var(--pa-line);
+  margin: 20px 0;
+}
+.pa-legal-body strong {
+  font-weight: 700;
+  color: var(--pa-navy);
+}
 .pa-legal-body a {
   color: var(--pa-blue, #1f5fbf);
 }
@@ -1281,7 +1319,7 @@
   .pa-dual { grid-template-columns: 1fr; }
 }
 @media (max-width: 520px) {
-  .pa-top { padding: 10px 12px; }
+  .pa-top { padding: 10px 12px; gap: 10px; }
   .pa-profile-icon { display: none; }
   .pa-profile { gap: 8px; }
   .pa-profile strong { font-size: 12px; max-width: 96px; }

@@ -22,6 +22,8 @@ from app.api.schemas import (
     ApprovalTypeListOut,
     ApprovalTypeOut,
     FirstSuperAdminIn,
+    CampusListOut,
+    CampusOut,
     MemberInviteIn,
     MemberListOut,
     MemberOut,
@@ -44,6 +46,7 @@ from app.api.schemas import (
     SchoolCreateIn,
     SchoolListOut,
     SchoolOut,
+    SchoolUpdateIn,
     StandaloneSchoolCreateIn,
     StandaloneSchoolOut,
     SuperAdminInvitationListOut,
@@ -373,6 +376,7 @@ def revoke_super_admin(
 def list_members(
     organization_id: int,
     status_filter: str | None = Query(default=None, alias="status"),
+    school_id: int | None = Query(default=None, ge=1),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     auth_session: AuthSession = Depends(require_authenticated_session),
@@ -383,6 +387,7 @@ def list_members(
         auth_session.user_id,
         organization_id,
         status=status_filter,
+        school_id=school_id,
         limit=limit,
         offset=offset,
         correlation_id=str(uuid.uuid4()),
@@ -401,6 +406,7 @@ def list_members(
 )
 def list_member_invitations(
     organization_id: int,
+    school_id: int | None = Query(default=None, ge=1),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> SuperAdminInvitationListOut:
@@ -408,6 +414,7 @@ def list_member_invitations(
         session,
         auth_session.user_id,
         organization_id,
+        school_id=school_id,
         correlation_id=str(uuid.uuid4()),
     )
     return SuperAdminInvitationListOut(
@@ -465,6 +472,7 @@ def revoke_member_invitation(
 def get_member(
     organization_id: int,
     membership_id: int,
+    school_id: int | None = Query(default=None, ge=1),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> MemberOut:
@@ -473,6 +481,7 @@ def get_member(
         auth_session.user_id,
         organization_id,
         membership_id,
+        school_id=school_id,
         correlation_id=str(uuid.uuid4()),
     )
     return MemberOut(**item)
@@ -500,6 +509,7 @@ def revoke_member(
 @router.get("/{organization_id}/permissions", response_model=PermissionListOut)
 def list_permissions(
     organization_id: int,
+    school_id: int | None = Query(default=None, ge=1),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> PermissionListOut:
@@ -507,6 +517,7 @@ def list_permissions(
         session,
         auth_session.user_id,
         organization_id,
+        school_id=school_id,
         correlation_id=str(uuid.uuid4()),
     )
     return PermissionListOut(
@@ -518,6 +529,7 @@ def list_permissions(
 @router.get("/{organization_id}/roles", response_model=RoleListOut)
 def list_roles(
     organization_id: int,
+    school_id: int | None = Query(default=None, ge=1),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     auth_session: AuthSession = Depends(require_authenticated_session),
@@ -527,6 +539,7 @@ def list_roles(
         session,
         auth_session.user_id,
         organization_id,
+        school_id=school_id,
         limit=limit,
         offset=offset,
         correlation_id=str(uuid.uuid4()),
@@ -543,6 +556,7 @@ def list_roles(
 def get_role(
     organization_id: int,
     role_id: int,
+    school_id: int | None = Query(default=None, ge=1),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> RoleOut:
@@ -551,6 +565,7 @@ def get_role(
         auth_session.user_id,
         organization_id,
         role_id,
+        school_id=school_id,
         correlation_id=str(uuid.uuid4()),
     )
     return RoleOut(**item)
@@ -606,6 +621,7 @@ def list_role_assignments(
     organization_id: int,
     membership_id: int | None = Query(default=None, ge=1),
     role_id: int | None = Query(default=None, ge=1),
+    school_id: int | None = Query(default=None, ge=1),
     status_filter: str | None = Query(default=None, alias="status"),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -618,6 +634,7 @@ def list_role_assignments(
         organization_id,
         membership_id=membership_id,
         role_id=role_id,
+        school_id=school_id,
         status=status_filter,
         limit=limit,
         offset=offset,
@@ -741,6 +758,78 @@ def get_school_endpoint(
         correlation_id=str(uuid.uuid4()),
     )
     return SchoolOut.model_validate(found)
+
+
+@router.patch("/{organization_id}/schools/{school_id}", response_model=SchoolOut)
+def update_school_endpoint(
+    organization_id: int,
+    school_id: int,
+    payload: SchoolUpdateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> SchoolOut:
+    updated = school_service.update_school_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        school_id,
+        expected_row_version=payload.expected_row_version,
+        school_code=payload.school_code,
+        legal_name=payload.legal_name,
+        display_name=payload.display_name,
+        status=payload.status,
+        contact_email=payload.contact_email,
+        contact_phone=payload.contact_phone,
+        contact_address=payload.contact_address,
+        fields_set=set(payload.model_fields_set),
+        correlation_id=str(uuid.uuid4()),
+    )
+    return SchoolOut.model_validate(updated)
+
+
+@router.get("/{organization_id}/schools/{school_id}/campuses", response_model=CampusListOut)
+def list_school_campuses_endpoint(
+    organization_id: int,
+    school_id: int,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> CampusListOut:
+    items, total = school_service.list_school_campuses_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        school_id,
+        limit=limit,
+        offset=offset,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return CampusListOut(
+        items=[CampusOut.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/{organization_id}/schools/{school_id}/campuses/{campus_id}", response_model=CampusOut)
+def get_school_campus_endpoint(
+    organization_id: int,
+    school_id: int,
+    campus_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> CampusOut:
+    found = school_service.get_school_campus_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        school_id,
+        campus_id,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return CampusOut.model_validate(found)
 
 
 def _support_out(grant, actions: frozenset[str] | list[str]) -> SupportGrantOut:
@@ -967,6 +1056,7 @@ def create_approval_endpoint(
 def get_approval_endpoint(
     organization_id: int,
     request_id: int,
+    school_id: int | None = Query(default=None, ge=1),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> ApprovalRequestDetailOut:
@@ -976,7 +1066,9 @@ def get_approval_endpoint(
         scope=ScopeType.TENANT,
         correlation_id=str(uuid.uuid4()),
     )
-    req, history = approval_service.get_approval_request(session, ctx, request_id=request_id)
+    req, history = approval_service.get_approval_request(
+        session, ctx, request_id=request_id, school_id=school_id,
+    )
     return ApprovalRequestDetailOut(
         request=_approval_out(req),
         history=[ApprovalDecisionOut.model_validate(item) for item in history],

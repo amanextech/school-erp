@@ -22,6 +22,258 @@ import { SessionProvider, useSession } from "@/lib/session";
 
 import { Icon, type IconName, type IconTone } from "./icons";
 
+export interface WorkspaceTopItem {
+  href: string;
+  label: string;
+  current?: boolean;
+}
+
+export interface WorkspaceNavItem {
+  href?: string;
+  label: string;
+  icon: IconName;
+  tone: IconTone;
+  current?: boolean;
+  statusLabel?: string;
+}
+
+export interface WorkspaceNavSection {
+  heading: string;
+  items: WorkspaceNavItem[];
+}
+
+/**
+ * Shared application shell (navy header, collapsible icon-rail sidebar, navy footer)
+ * reused by Platform Administration, Trustee Administration, and School Administration.
+ */
+export function WorkspaceShell({
+  subtitle,
+  brandHref = "/dashboard",
+  topNav,
+  sideSections,
+  sidebarLabel,
+  testId,
+  children,
+}: {
+  subtitle: string;
+  brandHref?: string;
+  topNav: readonly WorkspaceTopItem[];
+  sideSections: readonly WorkspaceNavSection[];
+  sidebarLabel: string;
+  testId: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="pa-root" data-testid={testId}>
+      <Suspense fallback={<HeaderFrame subtitle={subtitle} href={brandHref} />}>
+        <WorkspaceHeader subtitle={subtitle} brandHref={brandHref} topNav={topNav} />
+      </Suspense>
+      <div className="pa-body">
+        <Suspense>
+          <WorkspaceSidebar
+            sections={sideSections}
+            sidebarLabel={sidebarLabel}
+            testId={`${testId}-sidebar`}
+          />
+        </Suspense>
+        <main className="pa-main" id={`${testId}-main`}>
+          {children}
+        </main>
+      </div>
+      <PlatformFooter subtitle={null} from={null} openInNewTab />
+    </div>
+  );
+}
+
+function WorkspaceHeader({
+  subtitle,
+  brandHref,
+  topNav,
+}: {
+  subtitle: string;
+  brandHref: string;
+  topNav: readonly WorkspaceTopItem[];
+}) {
+  const pathname = usePathname();
+  const { status } = useSession();
+  const me = status.state === "ready" ? status.me : null;
+  const { pending, failure, signOutHere } = useSignOut();
+  if (!me) return <HeaderFrame subtitle={subtitle} href={brandHref} />;
+  const name = displayName(me);
+
+  return (
+    <HeaderFrame subtitle={subtitle} href={brandHref}>
+      <nav className="pa-topnav" aria-label={`${subtitle} shortcuts`}>
+        {topNav.map((item) => (
+          <Link
+            key={item.label}
+            href={item.href}
+            aria-current={item.current ?? inSection(pathname, item.href) ? "page" : undefined}
+          >
+            {item.label}
+          </Link>
+        ))}
+      </nav>
+      <div className="pa-profile">
+        <span className="pa-profile-icon">
+          <Icon name="account" size={20} />
+        </span>
+        <strong data-testid="workspace-display-name" title={name ?? undefined}>
+          {name ?? "Signed-in User"}
+        </strong>
+        <button
+          type="button"
+          className="pa-signout"
+          disabled={pending}
+          onClick={() => void signOutHere()}
+        >
+          <Icon name="signOut" size={16} />
+          <span className="pa-signout-label">{pending ? "Signing out…" : "Sign Out"}</span>
+        </button>
+      </div>
+      {failure && (
+        <p role="alert" className="pa-signout-error">
+          Sign-out failed: you are still signed in. {failure.message}
+        </p>
+      )}
+    </HeaderFrame>
+  );
+}
+
+function WorkspaceSidebar({
+  sections,
+  sidebarLabel,
+  testId,
+}: {
+  sections: readonly WorkspaceNavSection[];
+  sidebarLabel: string;
+  testId: string;
+}) {
+  const pathname = usePathname();
+  const { pending, signOutHere } = useSignOut();
+  const collapsed = useSyncExternalStore(sidebarStore.subscribe, sidebarStore.read, () => false);
+  const [narrow, setNarrow] = useState(false);
+  const [drawerPath, setDrawerPath] = useState<string | null>(null);
+  const drawer = narrow && drawerPath === pathname;
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(max-width: 960px)");
+    const sync = () => {
+      setNarrow(query.matches);
+      if (!query.matches) setDrawerPath(null);
+    };
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    if (!drawer) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDrawerPath(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawer]);
+
+  function toggle() {
+    if (narrow) setDrawerPath((openPath) => (openPath === pathname ? null : pathname));
+    else sidebarStore.write(!collapsed);
+  }
+
+  const expandedLabel = narrow
+    ? drawer
+      ? "Close navigation"
+      : "Open navigation"
+    : collapsed
+      ? "Expand sidebar"
+      : "Collapse sidebar";
+
+  return (
+    <>
+      <button
+        type="button"
+        className="pa-backdrop"
+        data-open={drawer}
+        aria-hidden={!drawer}
+        tabIndex={-1}
+        onClick={() => setDrawerPath(null)}
+      />
+      <aside
+        className="pa-sidebar"
+        data-testid={testId}
+        data-collapsed={collapsed}
+        data-drawer={drawer ? "open" : "closed"}
+        aria-label={sidebarLabel}
+      >
+        <div className="pa-side-top">
+          <button
+            type="button"
+            className="pa-collapse"
+            aria-label={expandedLabel}
+            aria-expanded={narrow ? drawer : !collapsed}
+            title={expandedLabel}
+            onClick={toggle}
+          >
+            <Icon name={(narrow ? !drawer : collapsed) ? "expand" : "collapse"} size={20} tone="orange" />
+          </button>
+        </div>
+        {sections.map((section, idx) => (
+          <nav key={section.heading} className="pa-nav-section" aria-label={section.heading.toLowerCase()}>
+            <h2 className="pa-nav-heading">{section.heading}</h2>
+            <ul className="pa-nav-list">
+              {section.items.map((item) => (
+                <li key={item.label}>
+                  {item.href ? (
+                    <Link
+                      href={item.href}
+                      className="pa-nav-link"
+                      data-tip={item.label}
+                      aria-label={item.label}
+                      aria-current={item.current ?? (item.href !== "/dashboard" && inSection(pathname, item.href)) ? "page" : undefined}
+                    >
+                      <Icon name={item.icon} tone={item.tone} />
+                      <span className="pa-nav-label">{item.label}</span>
+                    </Link>
+                  ) : (
+                    <span
+                      className="pa-nav-link opacity-65 cursor-default"
+                      data-tip={`${item.label}${item.statusLabel ? ` (${item.statusLabel})` : ""}`}
+                      aria-disabled="true"
+                    >
+                      <Icon name={item.icon} tone={item.tone} />
+                      <span className="pa-nav-label">
+                        {item.label}
+                        {item.statusLabel ? ` · ${item.statusLabel}` : ""}
+                      </span>
+                    </span>
+                  )}
+                </li>
+              ))}
+              {idx === sections.length - 1 && (
+                <li>
+                  <button
+                    type="button"
+                    className="pa-nav-link"
+                    data-tip="Sign Out"
+                    aria-label="Sign Out"
+                    disabled={pending}
+                    onClick={() => void signOutHere()}
+                  >
+                    <Icon name="signOut" tone="red" />
+                    <span className="pa-nav-label">{pending ? "Signing out…" : "Sign Out"}</span>
+                  </button>
+                </li>
+              )}
+            </ul>
+          </nav>
+        ))}
+      </aside>
+    </>
+  );
+}
+
 /**
  * PLATFORM-ADMIN-UI-013: the one shared Platform Administration frame (header, sidebar,
  * footer) for every /platform route.
@@ -94,7 +346,7 @@ function Brand({
   href = "/platform",
 }: {
   footer?: boolean;
-  subtitle?: string;
+  subtitle?: string | null;
   href?: string;
 }) {
   const inner = (
@@ -114,13 +366,13 @@ function Brand({
         <span className="pa-hindi" lang="hi">
           वीणाक्षर
         </span>
-        <small>{subtitle}</small>
+        {subtitle && <small>{subtitle}</small>}
       </span>
     </>
   );
   if (footer) return <div className="pa-footer-brand">{inner}</div>;
   return (
-    <Link href={href} className="pa-brand" aria-label={`VEENAKSHARA ${subtitle} home`}>
+    <Link href={href} className="pa-brand" aria-label={`VEENAKSHARA${subtitle ? ` ${subtitle}` : ""} home`}>
       {inner}
     </Link>
   );
@@ -137,7 +389,7 @@ export function HeaderFrame({
   testId = "platform-header",
 }: {
   children?: ReactNode;
-  subtitle?: string;
+  subtitle?: string | null;
   href?: string;
   testId?: string;
 }) {
@@ -243,6 +495,9 @@ export const SIDE_NAV: { heading: string; items: SideItem[] }[] = [
     items: [
       { href: "/platform/settings", label: "Configuration", icon: "settings", tone: "purple" },
       { href: "/platform/account", label: "My Account", icon: "account", tone: "cyan" },
+      ...(process.env.NODE_ENV === "development"
+        ? [{ href: "/platform/links", label: "Links", icon: "arrow" as const, tone: "indigo" as const }]
+        : []),
     ],
   },
 ];
@@ -349,7 +604,6 @@ function Sidebar() {
         aria-label="Platform navigation"
       >
         <div className="pa-side-top">
-          <strong className="pa-side-label">NAVIGATION</strong>
           <button
             type="button"
             className="pa-collapse"
@@ -414,25 +668,41 @@ const noSubscription = () => () => {};
  */
 export function PlatformFooter({
   subtitle,
-  from = "platform",
+  from = null,
+  documents = PUBLIC_LEGAL_DOCUMENTS,
+  year: yearOverride,
+  openInNewTab = true,
+  variant = "platform",
+  navLabel = "Legal policies and notices",
 }: {
-  subtitle?: string;
+  subtitle?: string | null;
   from?: string | null;
+  documents?: readonly (typeof PUBLIC_LEGAL_DOCUMENTS)[number][];
+  year?: number;
+  openInNewTab?: boolean;
+  variant?: "platform" | "public" | "authenticated";
+  navLabel?: string;
 }) {
-  const year = useSyncExternalStore(
+  const clientYear = useSyncExternalStore(
     noSubscription,
     () => new Date().getFullYear(),
     () => FALLBACK_YEAR,
   );
+  const year = yearOverride ?? clientYear;
   return (
-    <footer className="pa-footer" data-testid="legal-footer" data-variant="platform">
+    <footer className="pa-footer" data-testid="legal-footer" data-variant={variant}>
       <Brand footer subtitle={subtitle} />
       <div className="pa-footer-content">
-        <nav aria-label="Legal policies and notices" className="pa-footer-nav">
+        <nav aria-label={navLabel} className="pa-footer-nav">
           <ul className="pa-legal-links" data-testid="platform-legal-links">
-            {PUBLIC_LEGAL_DOCUMENTS.map((doc) => (
+            {documents.map((doc) => (
               <li key={doc.code}>
-                <Link href={from ? `${doc.href}?from=${from}` : doc.href}>{doc.label}</Link>
+                <Link
+                  href={from ? `${doc.href}?from=${from}` : doc.href}
+                  {...(openInNewTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                >
+                  {doc.label}
+                </Link>
               </li>
             ))}
           </ul>

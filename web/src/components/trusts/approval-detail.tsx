@@ -23,7 +23,7 @@ import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 
 import { approvalLabel } from "./approvals";
-import { useTrust } from "./trust-shell";
+import { useSchoolScope, useTrust } from "./trust-shell";
 
 type Choice = "approve" | "reject" | "cancel";
 const COPY: Record<Choice, { title: string; button: string; danger?: boolean }> = {
@@ -37,12 +37,13 @@ export function ApprovalDetail() {
   const { requestId } = useParams<{ requestId: string }>();
   const id = Number(requestId);
   const { me, can } = useAccess(trust.id);
+  const { schoolId } = useSchoolScope(trust.id);
   const { resource, reload, retry } = useResource(
     async () =>
       Number.isSafeInteger(id) && id > 0
-        ? getApproval(trust.id, id)
+        ? getApproval(trust.id, id, schoolId)
         : { ok: false as const, kind: "not_found" as const, message: "This request address is not valid." },
-    `approval-${trust.id}-${requestId}`,
+    `approval-${trust.id}-${schoolId ?? "trust"}-${requestId}`,
   );
   const [choice, setChoice] = useState<Choice | null>(null);
   const [done, setDone] = useState<string | null>(null);

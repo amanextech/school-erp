@@ -17,7 +17,7 @@ from app.authz import service as authz_service
 from app.authz.access import resolve
 from app.authz.context import ScopeType
 from app.authz.models import Permission, Role, RoleAssignment, RolePermission
-from app.authz.permissions import CATALOGUE
+from app.authz.permissions import CATALOGUE, SCHOOL_APPLICABLE
 from app.db.transaction import authority_operation
 from app.errors import AccessDenied, InvalidInput, NotFound
 from app.organizations._guards import require_active_tenant_user
@@ -65,9 +65,10 @@ def list_permissions_for_user(
     user_id: int,
     organization_id: int,
     *,
+    school_id: int | None = None,
     correlation_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """List supported assignable product permissions for an authorized TENANT viewer."""
+    """List supported assignable product permissions for an authorized viewer."""
     ctx = _require_tenant_user(
         session,
         user_id,
@@ -77,7 +78,11 @@ def list_permissions_for_user(
     )
     with session.begin():
         access = resolve(session, ctx)
-        allowed = access.allows("role.view")
+        allowed = (
+            access.allows("role.view", school_id)
+            if school_id is not None
+            else access.allows("role.view")
+        )
         rows = (
             list(session.scalars(select(Permission).order_by(Permission.code)))
             if allowed
@@ -86,6 +91,8 @@ def list_permissions_for_user(
     if not allowed:
         record_refusal(session, ctx, "permission.list", "NOT_PERMITTED")
         raise AccessDenied("Not permitted.")
+    if school_id is not None:
+        rows = [p for p in rows if CATALOGUE.get(p.code, ("", False))[1]]
     return [
         {
             "id": p.id,
@@ -99,16 +106,21 @@ def list_permissions_for_user(
     ]
 
 
+def _school_role(role: Role, permissions: list[str]) -> bool:
+    return not role.is_system_role and role.status == ACTIVE and set(permissions) <= SCHOOL_APPLICABLE
+
+
 def list_roles_for_user(
     session: Session,
     user_id: int,
     organization_id: int,
     *,
+    school_id: int | None = None,
     limit: int = 20,
     offset: int = 0,
     correlation_id: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """List roles in the organization with their active permission codes."""
+    """List roles in the organization (filtered to school-applicable roles when school_id is set)."""
     ctx = _require_tenant_user(
         session,
         user_id,
@@ -118,7 +130,11 @@ def list_roles_for_user(
     )
     with session.begin():
         access = resolve(session, ctx)
-        allowed = access.allows("role.view")
+        allowed = (
+            access.allows("role.view", school_id)
+            if school_id is not None
+            else access.allows("role.view")
+        )
         if allowed:
             roles = list(
                 session.scalars(
@@ -141,6 +157,12 @@ def list_roles_for_user(
     by_role: dict[int, list[str]] = {}
     for role_id, code in perm_rows:
         by_role.setdefault(role_id, []).append(code)
+    if school_id is not None:
+        roles = [
+            r
+            for r in roles
+            if _school_role(r, by_role.get(r.id, []))
+        ]
     total = len(roles)
     page = roles[offset : offset + limit]
     return [_role_payload(r, by_role.get(r.id, [])) for r in page], total
@@ -152,9 +174,10 @@ def get_role_for_user(
     organization_id: int,
     role_id: int,
     *,
+    school_id: int | None = None,
     correlation_id: str | None = None,
 ) -> dict[str, Any]:
-    """Retrieve a single role and its active permissions."""
+    """Retrieve a role and its active permissions in the requested scope."""
     ctx = _require_tenant_user(
         session,
         user_id,
@@ -164,7 +187,7 @@ def get_role_for_user(
     )
     with session.begin():
         access = resolve(session, ctx)
-        allowed = access.allows("role.view")
+        allowed = access.allows("role.view", school_id)
         role = None
         codes: list[str] = []
         if allowed:
@@ -189,7 +212,7 @@ def get_role_for_user(
     if not allowed:
         record_refusal(session, ctx, "role.get", "NOT_PERMITTED")
         raise AccessDenied("Not permitted.")
-    if role is None:
+    if role is None or (school_id is not None and not _school_role(role, codes)):
         raise NotFound("Role not found.")
     return _role_payload(role, codes)
 
@@ -293,12 +316,13 @@ def list_role_assignments_for_user(
     *,
     membership_id: int | None = None,
     role_id: int | None = None,
+    school_id: int | None = None,
     status: str | None = None,
     limit: int = 20,
     offset: int = 0,
     correlation_id: str | None = None,
 ) -> tuple[list[RoleAssignment], int]:
-    """List role assignments in the organization for an authorized TENANT viewer."""
+    """List role assignments in the organization (school-filtered when school_id is set)."""
     if status is not None and status not in ("ACTIVE", "REVOKED"):
         raise InvalidInput("status must be ACTIVE or REVOKED.")
     ctx = _require_tenant_user(
@@ -310,11 +334,20 @@ def list_role_assignments_for_user(
     )
     with session.begin():
         access = resolve(session, ctx)
-        allowed = access.allows("role.view")
+        allowed = (
+            access.allows("role.view", school_id)
+            if school_id is not None
+            else access.allows("role.view")
+        )
         if allowed:
             query = select(RoleAssignment).where(
                 RoleAssignment.organization_id == organization_id
             )
+            if school_id is not None:
+                query = query.where(
+                    RoleAssignment.scope_type == ScopeType.SCHOOL.value,
+                    RoleAssignment.school_id == school_id,
+                )
             if membership_id is not None:
                 query = query.where(RoleAssignment.membership_id == membership_id)
             if role_id is not None:
@@ -364,6 +397,7 @@ def assign_role_for_user(
         starts_at=starts_at,
         ends_at=ends_at,
         refuse_system_role=True,
+        require_current_school_membership=True,
     )
 
 

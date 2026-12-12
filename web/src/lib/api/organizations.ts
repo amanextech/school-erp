@@ -183,13 +183,19 @@ export const revokeSuperAdmin = (id: number, assignmentId: number, expected_row_
   });
 
 // Staff memberships
-export const listMembers = (id: number) => fetchAll<Member>(`${org(id)}/members`);
+export const listMembers = (id: number, schoolId?: number) =>
+  fetchAll<Member>(`${org(id)}/members`, schoolId ? { school_id: String(schoolId) } : {});
 
-export const getMember = (id: number, membershipId: number) =>
-  request<Member>("GET", `${org(id)}/members/${membershipId}`);
+export const getMember = (id: number, membershipId: number, schoolId?: number) =>
+  request<Member>("GET", `${org(id)}/members/${membershipId}${schoolId ? `?school_id=${schoolId}` : ""}`);
 
-export const listMemberInvitations = (id: number) =>
-  items(request<List<Invitation>>("GET", `${org(id)}/members/invitations`));
+export const listMemberInvitations = (id: number, schoolId?: number) =>
+  items(
+    request<List<Invitation>>(
+      "GET",
+      `${org(id)}/members/invitations${schoolId ? `?school_id=${schoolId}` : ""}`,
+    ),
+  );
 
 export const inviteMember = (
   id: number,
@@ -211,13 +217,19 @@ export const revokeMember = (id: number, membershipId: number, expected_row_vers
   });
 
 // Roles, permissions and assignments
-export const listPermissions = (id: number) =>
-  items(request<List<Permission>>("GET", `${org(id)}/permissions`));
+export const listPermissions = (id: number, schoolId?: number) =>
+  items(
+    request<List<Permission>>(
+      "GET",
+      `${org(id)}/permissions${schoolId ? `?school_id=${schoolId}` : ""}`,
+    ),
+  );
 
-export const listRoles = (id: number) => fetchAll<Role>(`${org(id)}/roles`);
+export const listRoles = (id: number, schoolId?: number) =>
+  fetchAll<Role>(`${org(id)}/roles`, schoolId ? { school_id: String(schoolId) } : {});
 
-export const getRole = (id: number, roleId: number) =>
-  request<Role>("GET", `${org(id)}/roles/${roleId}`);
+export const getRole = (id: number, roleId: number, schoolId?: number) =>
+  request<Role>("GET", `${org(id)}/roles/${roleId}${schoolId ? `?school_id=${schoolId}` : ""}`);
 
 export const createRole = (
   id: number,
@@ -235,11 +247,14 @@ export const updateRole = (
   },
 ) => request<Role>("PATCH", `${org(id)}/roles/${roleId}`, { body });
 
-export const listRoleAssignments = (id: number, filter: { membershipId?: number } = {}) =>
-  fetchAll<RoleAssignment>(
-    `${org(id)}/role-assignments`,
-    filter.membershipId ? { membership_id: String(filter.membershipId) } : {},
-  );
+export const listRoleAssignments = (
+  id: number,
+  filter: { membershipId?: number; schoolId?: number } = {},
+) =>
+  fetchAll<RoleAssignment>(`${org(id)}/role-assignments`, {
+    ...(filter.membershipId ? { membership_id: String(filter.membershipId) } : {}),
+    ...(filter.schoolId ? { school_id: String(filter.schoolId) } : {}),
+  });
 
 export const assignRole = (
   id: number,
@@ -309,6 +324,41 @@ export const createSchool = (
   id: number,
   body: { school_code: string; legal_name: string; display_name: string },
 ) => request<School>("POST", `${org(id)}/schools`, { body });
+
+export type SchoolProfileChanges = Partial<
+  Pick<School, "legal_name" | "display_name" | "contact_email" | "contact_phone" | "contact_address">
+>;
+
+export const updateSchool = (
+  id: number,
+  schoolId: number,
+  expected_row_version: number,
+  changes: SchoolProfileChanges,
+) =>
+  request<School>("PATCH", `${org(id)}/schools/${schoolId}`, {
+    body: { expected_row_version, ...changes },
+  });
+
+export interface Campus {
+  id: number;
+  organization_id: number;
+  campus_code: string | null;
+  name: string;
+  address_json: Record<string, unknown> | null;
+  status: "ACTIVE" | "INACTIVE";
+  created_at: string;
+  updated_at: string;
+  row_version: number;
+}
+
+export const listSchoolCampuses = (id: number, schoolId: number, limit = 25, offset = 0) =>
+  request<Page<Campus>>(
+    "GET",
+    `${org(id)}/schools/${schoolId}/campuses?limit=${limit}&offset=${offset}`,
+  );
+
+export const getSchoolCampus = (id: number, schoolId: number, campusId: number) =>
+  request<Campus>("GET", `${org(id)}/schools/${schoolId}/campuses/${campusId}`);
 
 // --- Support access (TRUST-012) -------------------------------------------------------
 export interface SupportGrant {
@@ -408,17 +458,18 @@ export const listApprovalTypes = (id: number) =>
 
 export const pageApprovals = (
   id: number,
-  query: { status?: ApprovalStatus | ""; limit: number; offset: number },
+  query: { status?: ApprovalStatus | ""; schoolId?: number; limit: number; offset: number },
 ) => {
   const params = new URLSearchParams({ limit: String(query.limit), offset: String(query.offset) });
   if (query.status) params.set("status", query.status);
+  if (query.schoolId) params.set("school_id", String(query.schoolId));
   return request<Page<ApprovalRequest>>("GET", `${org(id)}/approvals?${params}`);
 };
 
-export const getApproval = (id: number, requestId: number) =>
+export const getApproval = (id: number, requestId: number, schoolId?: number) =>
   request<{ request: ApprovalRequest; history: ApprovalDecision[] }>(
     "GET",
-    `${org(id)}/approvals/${requestId}`,
+    `${org(id)}/approvals/${requestId}${schoolId ? `?school_id=${schoolId}` : ""}`,
   );
 
 export const decideApproval = (

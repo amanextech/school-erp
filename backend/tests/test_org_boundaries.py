@@ -1,6 +1,7 @@
 """Fail-closed behaviour that needs no database: refused before any query."""
 
 import inspect
+import re
 from dataclasses import fields
 from pathlib import Path
 
@@ -118,10 +119,13 @@ def test_platform_context_needs_a_real_user_id(value) -> None:
         PlatformContext(actor_user_id=value)
 
 
-def test_application_exposes_only_authenticated_read_routes() -> None:
-    """Only app/main.py and app/api/ define routes, and all tenant routes are read-only + authenticated."""
+def test_application_routes_and_administrative_authentication() -> None:
+    """Pin the route inventory and authentication on mounted administrative routes."""
     from fastapi.routing import APIRoute
+    from fastapi.testclient import TestClient
 
+    from app.api import legal, organizations, platform
+    from app.api.auth import auth_router
     from app.api.dependencies import require_authenticated_session
     from app.main import create_app
 
@@ -132,19 +136,29 @@ def test_application_exposes_only_authenticated_read_routes() -> None:
         for marker in ("APIRouter", "FastAPI(", "@app.", "@router."):
             assert marker not in source, f"{path.name} defines a route"
 
-    def _iter_routes(container):
-        for route in getattr(container, "routes", ()):
-            if isinstance(route, APIRoute):
-                yield route
-            else:
-                yield from _iter_routes(route)
-
     app = create_app()
     openapi_paths = {
         (path, frozenset(m.upper() for m in ops))
         for path, ops in app.openapi()["paths"].items()
     }
+    approved_additions = {
+        "/api/v1/auth/me/profile": {"PATCH"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}": {"GET", "PATCH"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/campuses": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/campuses/{campus_id}": {"GET"},
+        "/api/v1/platform/audit-events": {"GET"},
+        "/api/v1/platform/audit-events/summary": {"GET"},
+        "/api/v1/platform/audit-events/{event_id}": {"GET"},
+        "/api/v1/platform/metrics": {"GET"},
+        "/api/v1/platform/operators": {"GET"},
+        "/api/v1/platform/organizations": {"GET"},
+        "/api/v1/platform/organizations/{organization_id}": {"GET"},
+        "/api/v1/platform/schools": {"GET"},
+        "/api/v1/platform/schools/{school_id}": {"GET"},
+        "/api/v1/platform/support-grants": {"GET"},
+    }
     assert openapi_paths == {
+        *((path, frozenset(methods)) for path, methods in approved_additions.items()),
         ("/api/v1/health", frozenset({"GET"})),
         ("/api/v1/auth/login", frozenset({"GET"})),
         ("/api/v1/auth/login/csrf", frozenset({"GET"})),
@@ -194,7 +208,6 @@ def test_application_exposes_only_authenticated_read_routes() -> None:
         ("/api/v1/organizations/{organization_id}/approvals", frozenset({"GET", "POST"})),
         ("/api/v1/organizations/{organization_id}/approvals/types", frozenset({"GET"})),
         ("/api/v1/organizations/{organization_id}/schools", frozenset({"GET", "POST"})),
-        ("/api/v1/organizations/{organization_id}/schools/{school_id}", frozenset({"GET"})),
         ("/api/v1/organizations/{organization_id}/approvals/{request_id}", frozenset({"GET"})),
         (
             "/api/v1/organizations/{organization_id}/approvals/{request_id}/approve",
@@ -271,7 +284,30 @@ def test_application_exposes_only_authenticated_read_routes() -> None:
         ("/api/v1/platform/privacy-requests/{request_id}", frozenset({"GET"})),
         ("/api/v1/platform/privacy-requests/{request_id}/transition", frozenset({"POST"})),
     }
-    for route in _iter_routes(app):
-        if route.path.endswith("/organizations") or "{organization_id}" in route.path:
-            deps = {dep.call for dep in route.dependant.dependencies}
-            assert require_authenticated_session in deps
+    profile_path = "/api/v1/auth/me/profile"
+    protected = {
+        (path, method)
+        for path, methods in openapi_paths
+        if path == profile_path or path.startswith(("/api/v1/organizations", "/api/v1/platform/"))
+        for method in methods
+    }
+    authenticated = set()
+    for router in (organizations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router):
+        for route in router.routes:
+            if not isinstance(route, APIRoute):
+                continue
+            path = "/api/v1" + route.path
+            for method in route.methods:
+                operation = (path, method)
+                if operation in protected:
+                    deps = {dep.call for dep in route.dependant.dependencies}
+                    assert require_authenticated_session in deps, operation
+                    authenticated.add(operation)
+    assert authenticated == protected
+
+    client = TestClient(app)
+    for path, methods in approved_additions.items():
+        concrete_path = re.sub(r"\{[^}]+}", "1", path)
+        for method in methods:
+            response = client.request(method, concrete_path)
+            assert response.status_code == 401, (method, path, response.status_code)

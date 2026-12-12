@@ -4,8 +4,11 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 import { ActionError, useAction } from "@/components/api-states";
+import { findLegalDocumentByCode } from "@/components/legal/legal-catalog";
 import {
   Button,
+  Checkbox,
+  FieldGroup,
   FormField,
   Input,
   InputAction,
@@ -25,12 +28,17 @@ import {
   type RegistrationIntent,
 } from "@/lib/api/auth";
 import {
+  getRegistrationRequirements,
+  type LegalAcceptanceIn,
+} from "@/lib/api/legal";
+import {
   classifyIdentifier,
   identifierError,
   identifierHint,
   usernameError,
   type IdentifierKind,
 } from "@/lib/identifier";
+import { useResource } from "@/lib/use-resource";
 
 import { useBotCheck } from "./bot-check";
 import { AuthPage, OtpStep, PASSWORD_HINT, passwordProblems } from "./ui";
@@ -104,6 +112,9 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
   const { pending, failure, run, clear } = useAction();
   // SEC-BOT-001: account creation and every code delivery need a fresh check.
   const bot = useBotCheck("register");
+  const legalReq = useResource(() => getRegistrationRequirements(), "registration-legal-req");
+  const [legalChecked, setLegalChecked] = useState<Record<number, boolean>>({});
+  const [staleNotice, setStaleNotice] = useState(false);
 
   const detected = classifyIdentifier(identifier);
   const ambiguous = "ambiguous" in detected && detected.ambiguous;
@@ -112,6 +123,40 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
   const locked = username !== null || intent !== null;
   // The username availability check sends nothing and creates nothing, so it needs no token.
   const needsBotCheck = username !== null || intent !== null || kind === "email" || kind === "mobile";
+
+  const reqData = legalReq.resource.state === "ready" ? legalReq.resource.data : null;
+  const activeRequirements = (reqData?.requirements ?? []).filter((r) => r.version !== null);
+  const collectionNotice = activeRequirements.find(
+    (r) => r.document_code === "DATA_COLLECTION_NOTICE",
+  );
+  const legalBlocked = Boolean(reqData?.enforced && !reqData.publication_complete);
+
+  function selectedAcceptances(): LegalAcceptanceIn[] | undefined {
+    if (!reqData) return undefined;
+    const chosen = activeRequirements
+      .filter((r) => r.version && legalChecked[r.version.id])
+      .map((r) => ({ document_version_id: r.version!.id, action: r.action }));
+    return chosen.length > 0 ? chosen : undefined;
+  }
+
+  function legalProblems(): string | undefined {
+    if (!reqData?.enforced) return undefined;
+    if (!reqData.publication_complete) {
+      return "Registration is temporarily unavailable while required legal documents are pending publication.";
+    }
+    const missing = activeRequirements.some((r) => r.version && !legalChecked[r.version.id]);
+    return missing
+      ? "Please acknowledge the Privacy Policy and Personal Data Collection Notice and accept the Terms of Service."
+      : undefined;
+  }
+
+  async function handleLegalStaleIfNeeded(code?: string) {
+    if (code === "LEGAL_VERSION_OUTDATED" || code === "LEGAL_VERSION_INVALID") {
+      setLegalChecked({});
+      setStaleNotice(true);
+      await legalReq.reload();
+    }
+  }
 
   function change() {
     setUsername(null);
@@ -137,13 +182,27 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
 
     if (username !== null) {
       const found = passwordProblems(password, confirmation);
-      const problems = { ...named, password: found.password, confirmation: found.confirmation };
+      const legalErr = legalProblems();
+      const problems = {
+        ...named,
+        password: found.password,
+        confirmation: found.confirmation,
+        legal: legalErr,
+      };
       setErrors(problems);
-      if (Object.values(problems).some(Boolean) || !bot.ready) return;
+      if (Object.values(problems).some(Boolean) || !bot.ready || legalBlocked) return;
+      setStaleNotice(false);
       const botToken = bot.take();
+      const legal_acceptances = selectedAcceptances();
       const result = await run(() =>
         registerWithUsername(
-          { ...names, username, password, password_confirmation: confirmation },
+          {
+            ...names,
+            username,
+            password,
+            password_confirmation: confirmation,
+            ...(legal_acceptances ? { legal_acceptances } : {}),
+          },
           botToken,
         ),
       );
@@ -151,6 +210,8 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
         setPassword("");
         setConfirmation("");
         onDone();
+      } else if (result && !result.ok) {
+        await handleLegalStaleIfNeeded(result.code);
       }
       return;
     }
@@ -179,9 +240,25 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
     }
 
     const channel = CHANNEL[kind];
-    if (!bot.ready) return;
-    const started = await run(() => startContactRegistration(channel, { ...names, target: value }));
-    if (!started?.ok) return;
+    const legalErr = legalProblems();
+    if (legalErr) {
+      setErrors((e) => ({ ...e, legal: legalErr }));
+      return;
+    }
+    if (!bot.ready || legalBlocked) return;
+    setStaleNotice(false);
+    const legal_acceptances = selectedAcceptances();
+    const started = await run(() =>
+      startContactRegistration(channel, {
+        ...names,
+        target: value,
+        ...(legal_acceptances ? { legal_acceptances } : {}),
+      }),
+    );
+    if (!started?.ok) {
+      if (started && !started.ok) await handleLegalStaleIfNeeded(started.code);
+      return;
+    }
     setContact({ kind, target: value });
     setIntent(started.data);
     await sendCode(channel, started.data.intent_token);
@@ -227,6 +304,34 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
+      {collectionNotice?.version && (
+        <Notice tone="info">
+          <p className="text-sm">
+            Before entering your details, please review our{" "}
+            <Link
+              href={findLegalDocumentByCode("DATA_COLLECTION_NOTICE")?.href ?? "/legal/data-collection-notice"}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={linkClass}
+            >
+              {collectionNotice.version.title}
+            </Link>
+            . Optional processing preferences can be managed in your account after signing in.
+          </p>
+        </Notice>
+      )}
+      {legalBlocked && (
+        <Notice tone="error">
+          Registration is temporarily unavailable while required legal documents are pending
+          publication.
+        </Notice>
+      )}
+      {staleNotice && (
+        <Notice tone="warning">
+          A legal document was updated. Please review the refreshed documents below and confirm
+          again before submitting.
+        </Notice>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField label="First name" error={errors.first_name}>
           {(props) => (
@@ -319,13 +424,58 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
           />
         </>
       )}
+      {activeRequirements.length > 0 && (username !== null || kind === "email" || kind === "mobile") && (
+        <FieldGroup legend={reqData?.enforced ? "Required legal confirmations" : "Legal notices & terms"}>
+          <div className="space-y-1">
+            {activeRequirements.map((req) => {
+              const version = req.version!;
+              const meta = findLegalDocumentByCode(req.document_code);
+              const title = version.title || meta?.title || req.document_code;
+              const verb =
+                req.action === "ACCEPTED"
+                  ? "I accept the"
+                  : "I acknowledge that I have been shown the";
+              return (
+                <Checkbox
+                  key={version.id}
+                  checked={!!legalChecked[version.id]}
+                  onChange={(e) => {
+                    setLegalChecked((prev) => ({ ...prev, [version.id]: e.target.checked }));
+                    setErrors((prev) => ({ ...prev, legal: undefined }));
+                  }}
+                >
+                  {verb}{" "}
+                  {meta ? (
+                    <Link
+                      href={meta.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={linkClass}
+                    >
+                      {title}
+                    </Link>
+                  ) : (
+                    title
+                  )}{" "}
+                  ({version.version_label})
+                </Checkbox>
+              );
+            })}
+          </div>
+          {errors.legal && (
+            <p role="alert" className="mt-1 text-xs text-danger-text">
+              {errors.legal}
+            </p>
+          )}
+        </FieldGroup>
+      )}
       {needsBotCheck && bot.widget}
       <ActionError failure={failure} />
       <Button
         type="submit"
         variant="primary"
         className="w-full"
-        disabled={pending || (needsBotCheck && !bot.ready)}
+        disabled={pending || legalBlocked || (needsBotCheck && !bot.ready)}
       >
         {label}
       </Button>

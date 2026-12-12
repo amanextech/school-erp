@@ -13,10 +13,10 @@ from sqlalchemy.orm import Session
 
 from app.audit.denials import guarded
 from app.authz.context import AuthContext
-from app.errors import NotFound
+from app.errors import AccessDenied, NotFound
 from app.organizations import repository, service
 from app.organizations._guards import require_active_tenant_user
-from app.organizations.models import School
+from app.organizations.models import ACTIVE, Campus, School, SchoolCampusAssignment
 
 
 def _context(session: Session, user_id: int, organization_id: int, action: str, correlation_id):
@@ -92,3 +92,111 @@ def create_school_for_user(
         legal_name=legal_name,
         display_name=display_name,
     )
+
+
+def update_school_for_user(
+    session: Session,
+    user_id: int,
+    organization_id: int,
+    school_id: int,
+    *,
+    expected_row_version: int,
+    school_code: str | None = None,
+    legal_name: str | None = None,
+    display_name: str | None = None,
+    status: str | None = None,
+    contact_email: str | None = None,
+    contact_phone: str | None = None,
+    contact_address: str | None = None,
+    fields_set: set[str] | None = None,
+    correlation_id: str | None = None,
+) -> School:
+    ctx = _context(session, user_id, organization_id, "school.update", correlation_id)
+    if session.in_transaction():
+        session.rollback()
+    provided = fields_set or set()
+    kwargs: dict[str, object] = {"expected_row_version": expected_row_version}
+    if "school_code" in provided and school_code is not None:
+        kwargs["school_code"] = school_code
+    if "legal_name" in provided and legal_name is not None:
+        kwargs["legal_name"] = legal_name
+    if "display_name" in provided and display_name is not None:
+        kwargs["display_name"] = display_name
+    if "status" in provided and status is not None:
+        kwargs["status"] = status
+    if "contact_email" in provided:
+        kwargs["contact_email"] = contact_email
+    if "contact_phone" in provided:
+        kwargs["contact_phone"] = contact_phone
+    if "contact_address" in provided:
+        kwargs["contact_address"] = contact_address
+    return service.update_school(session, ctx, school_id, **kwargs)  # type: ignore[arg-type]
+
+
+def _current_campus_ids(organization_id: int, school_id: int):
+    today = func.utc_date()
+    assignment = SchoolCampusAssignment
+    return select(assignment.campus_id).where(
+        assignment.organization_id == organization_id,
+        assignment.school_id == school_id,
+        assignment.status == ACTIVE,
+        assignment.starts_on <= today,
+        (assignment.ends_on.is_(None) | (assignment.ends_on > today)),
+    )
+
+
+def list_school_campuses_for_user(
+    session: Session,
+    user_id: int,
+    organization_id: int,
+    school_id: int,
+    *,
+    limit: int = 20,
+    offset: int = 0,
+    correlation_id: str | None = None,
+) -> tuple[list[Campus], int]:
+    ctx = _context(session, user_id, organization_id, "campus.list", correlation_id)
+    with session.begin():
+        access = repository._access(session, ctx, "campus.view")
+        if not access.allows("campus.view", school_id):
+            raise AccessDenied("Not permitted.")
+        school_exists = session.scalar(
+            select(School.id).where(School.organization_id == organization_id, School.id == school_id)
+        )
+        if school_exists is None:
+            raise NotFound("School not found.")
+        query = select(Campus).where(
+            Campus.organization_id == organization_id,
+            Campus.id.in_(_current_campus_ids(organization_id, school_id)),
+        )
+        total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
+        rows = session.scalars(
+            query.order_by(Campus.name, Campus.id).limit(limit).offset(offset)
+        ).all()
+        return list(rows), total
+
+
+def get_school_campus_for_user(
+    session: Session,
+    user_id: int,
+    organization_id: int,
+    school_id: int,
+    campus_id: int,
+    *,
+    correlation_id: str | None = None,
+) -> Campus:
+    ctx = _context(session, user_id, organization_id, "campus.get", correlation_id)
+    with session.begin():
+        access = repository._access(session, ctx, "campus.view")
+        if not access.allows("campus.view", school_id):
+            raise AccessDenied("Not permitted.")
+        found = session.scalar(
+            select(Campus).where(
+                Campus.organization_id == organization_id,
+                Campus.id == campus_id,
+                Campus.id.in_(_current_campus_ids(organization_id, school_id)),
+            )
+        )
+        if found is None:
+            raise NotFound("Campus not found.")
+        return found

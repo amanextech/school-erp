@@ -471,18 +471,20 @@ def get_approval_request(
     context: AuthContext,
     *,
     request_id: int,
+    school_id: int | None = None,
 ) -> tuple[ApprovalRequest, list[ApprovalDecision]]:
     """Return one approval request and its decision history if authorized."""
     context = _tenant_user(context)
     access = resolve(session, context)
     if not (access.tenant or access.schools):
         raise AccessDenied("Not permitted.")
-    req = session.scalar(
-        select(ApprovalRequest).where(
-            ApprovalRequest.organization_id == context.organization_id,
-            ApprovalRequest.id == request_id,
-        )
+    query = select(ApprovalRequest).where(
+        ApprovalRequest.organization_id == context.organization_id,
+        ApprovalRequest.id == request_id,
     )
+    if school_id is not None:
+        query = query.where(ApprovalRequest.school_id == school_id)
+    req = session.scalar(query)
     if req is None:
         raise NotFound("Approval request not found.")
     if req.requested_by_user_id != context.actor_user_id and not access.allows(

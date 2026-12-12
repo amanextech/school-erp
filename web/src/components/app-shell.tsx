@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, type ReactNode } from "react";
 
 import { LegalFooter } from "@/components/legal/legal-footer";
+import { LegalStatusBanner } from "@/components/legal/legal-status-banner";
 import { SignInPanel } from "@/components/sign-in";
 import { FailureState, useAction } from "@/components/api-states";
 import {
@@ -17,26 +18,33 @@ import type { Me } from "@/lib/api/auth";
 import { signInHref, signedOutHref } from "@/lib/entry";
 import { SessionProvider, useAccess, useSession } from "@/lib/session";
 
+/** The frame every signed-in module sits in (without creating a new SessionProvider). */
+export function AppShellFrame({ children }: { children: ReactNode }) {
+  return (
+    <Frame
+      brand={
+        <Suspense fallback={<BrandIdentity />}>
+          <ContextBrand />
+        </Suspense>
+      }
+      nav={
+        <Suspense>
+          <MainNav />
+        </Suspense>
+      }
+      account={<Account />}
+      footer={<LegalFooter variant="authenticated" />}
+    >
+      {children}
+    </Frame>
+  );
+}
+
 /** The frame every signed-in module sits in. */
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <SessionProvider>
-      <Frame
-        brand={
-          <Suspense fallback={<BrandIdentity />}>
-            <ContextBrand />
-          </Suspense>
-        }
-        nav={
-          <Suspense>
-            <MainNav />
-          </Suspense>
-        }
-        account={<Account />}
-        footer={<LegalFooter variant="authenticated" />}
-      >
-        {children}
-      </Frame>
+      <AppShellFrame>{children}</AppShellFrame>
     </SessionProvider>
   );
 }
@@ -179,5 +187,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
     );
   }
   // Keyed by user: nothing one account typed or loaded carries over to another.
-  return <div key={status.me.user.id}>{children}</div>;
+  return (
+    <div key={status.me.user.id}>
+      <LegalStatusBanner />
+      {children}
+    </div>
+  );
 }

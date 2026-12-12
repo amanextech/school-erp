@@ -33,11 +33,15 @@ export function canBeSchoolRole(role: Role, permissions: Permission[]) {
  * Where the signed-in user may give this role: they need role.assign there and every
  * permission the role carries. The server checks this again.
  */
-export function useGrantScopes(organizationId: number, permissions: Permission[]) {
+export function useGrantScopes(organizationId: number, permissions: Permission[], schoolId?: number) {
   const { can, holds, schoolsWith } = useAccess(organizationId);
   return (role: Role) => {
     const tenant = can("role.assign") && holds(role.permissions);
     const schoolRole = canBeSchoolRole(role, permissions);
+    if (schoolId !== undefined) {
+      const allowed = schoolRole && can("role.assign", schoolId) && holds(role.permissions, schoolId);
+      return { tenant: false, school: allowed, schools: allowed ? [schoolId] : [] };
+    }
     // With Trust-wide authority any school may be named; otherwise only these.
     const schools =
       schoolRole && !tenant
@@ -151,21 +155,25 @@ function RoleSelect({
 
 function resolveScope(scope: Scope, allowed: Allowed) {
   if (scopeType(scope, allowed) === "TENANT") {
-    return { scope_type: "TENANT" as const, school_id: null };
+    return allowed.tenant ? { scope_type: "TENANT" as const, school_id: null } : null;
   }
-  return /^[1-9]\d*$/.test(scope.schoolId.trim())
-    ? { scope_type: "SCHOOL" as const, school_id: Number(scope.schoolId) }
+  const id = Number(scope.schoolId);
+  return allowed.school && Number.isSafeInteger(id) && id > 0 &&
+    (allowed.schools.length === 0 || allowed.schools.includes(id))
+    ? { scope_type: "SCHOOL" as const, school_id: id }
     : null;
 }
 
 /** Invite a staff member, or (with no `staff` option) another Super Administrator. */
 export function InviteDialog({
   organizationId,
+  schoolId,
   staff,
   onDone,
   onClose,
 }: {
   organizationId: number;
+  schoolId?: number;
   staff?: { roles: Role[]; permissions: Permission[] };
   onDone: (invitation: Invitation) => void;
   onClose: () => void;
@@ -173,16 +181,22 @@ export function InviteDialog({
   const [email, setEmail] = useState("");
   const [days, setDays] = useState("7");
   const [roleId, setRoleId] = useState("");
-  const [scope, setScope] = useState<Scope>({ type: "TENANT", schoolId: "" });
+  const [scope, setScope] = useState<Scope>({
+    type: schoolId === undefined ? "TENANT" : "SCHOOL",
+    schoolId: schoolId === undefined ? "" : String(schoolId),
+  });
   const [errors, setErrors] = useState<{ email?: string; role?: string; school?: string }>({});
   const { pending, failure, run } = useAction();
 
-  const grantScopes = useGrantScopes(organizationId, staff?.permissions ?? []);
+  const grantScopes = useGrantScopes(organizationId, staff?.permissions ?? [], schoolId);
   const role = staff?.roles.find((item) => item.id === Number(roleId));
   const allowed = role ? grantScopes(role) : NOWHERE;
 
   async function submit() {
-    const target = resolveScope(scope, allowed);
+    const target = resolveScope(
+      schoolId === undefined ? scope : { type: "SCHOOL", schoolId: String(schoolId) },
+      allowed,
+    );
     const problems = {
       email: emailError(email),
       role: staff && !role ? "Choose a role." : undefined,
@@ -234,12 +248,14 @@ export function InviteDialog({
       {staff && (
         <>
           <RoleSelect roles={staff.roles} value={roleId} onChange={setRoleId} error={errors.role} />
+          {schoolId === undefined && (
           <ScopeFields
             scope={scope}
             onChange={setScope}
             allowed={allowed}
             error={errors.school}
           />
+          )}
         </>
       )}
       <FormField label="Invitation valid for">
@@ -266,6 +282,7 @@ export function InviteDialog({
 
 export function AssignRoleDialog({
   organizationId,
+  schoolId,
   members,
   fixed,
   roles,
@@ -274,6 +291,7 @@ export function AssignRoleDialog({
   onClose,
 }: {
   organizationId: number;
+  schoolId?: number;
   /** One member when opened from their page; otherwise the member is chosen. */
   members: Member[];
   /** The one member in `members` is not a choice. */
@@ -290,7 +308,10 @@ export function AssignRoleDialog({
     fixed ? String(members[0].membership_id) : "",
   );
   const [roleId, setRoleId] = useState("");
-  const [scope, setScope] = useState<Scope>({ type: "TENANT", schoolId: "" });
+  const [scope, setScope] = useState<Scope>({
+    type: schoolId === undefined ? "TENANT" : "SCHOOL",
+    schoolId: schoolId === undefined ? "" : String(schoolId),
+  });
   const [endDate, setEndDate] = useState("");
   const [errors, setErrors] = useState<{
     member?: string;
@@ -300,7 +321,7 @@ export function AssignRoleDialog({
   }>({});
   const { pending, failure, run } = useAction();
 
-  const grantScopes = useGrantScopes(organizationId, permissions);
+  const grantScopes = useGrantScopes(organizationId, permissions, schoolId);
   const choices = assignableRoles(roles).filter((item) => {
     const where = grantScopes(item);
     return where.tenant || where.school;
@@ -309,7 +330,10 @@ export function AssignRoleDialog({
   const allowed = role ? grantScopes(role) : NOWHERE;
 
   async function submit() {
-    const target = resolveScope(scope, allowed);
+    const target = resolveScope(
+      schoolId === undefined ? scope : { type: "SCHOOL", schoolId: String(schoolId) },
+      allowed,
+    );
     const end = endDate ? new Date(`${endDate}T23:59:59`) : null;
     const problems = {
       member: memberId ? undefined : "Choose a staff member.",
@@ -358,12 +382,14 @@ export function AssignRoleDialog({
         </FormField>
       )}
       <RoleSelect roles={choices} value={roleId} onChange={setRoleId} error={errors.role} />
+      {schoolId === undefined && (
       <ScopeFields
         scope={scope}
         onChange={setScope}
         allowed={allowed}
         error={errors.school}
       />
+      )}
       <FormField label="Last day" optional error={errors.end} hint="Leave empty for no end date.">
         {(props) => (
           <Input {...props} type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
