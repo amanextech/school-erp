@@ -39,6 +39,7 @@ PLATFORM_SUBJECTS = frozenset(
         "organization",
         "organization_membership",
         "platform_operator",
+        "platform_operator_invitation",
         "support_access_grant",
         "emergency_suspension",
         "recovery_case",

@@ -67,11 +67,14 @@ def _is_platform_operator(session: Session, user_id: int) -> bool:
 
 def _require_eligible_user(session: Session, user_id: int) -> UserAccount:
     user = session.scalar(
-        select(UserAccount).where(
+        select(UserAccount)
+        .where(
             UserAccount.id == user_id,
             UserAccount.account_status == ACTIVE,
             not_suspended(UserAccount.id),
         )
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if user is None:
         raise AccessDenied("User account is inactive, suspended, or missing.")

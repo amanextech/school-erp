@@ -332,6 +332,18 @@ def reinstate_member(session: Session, context: AuthContext, *, membership_id: i
         old = _owned(session, OrganizationMembership, organization.id, membership_id)
         if old.membership_status != REVOKED:
             raise Conflict("Only a removed member can be reinstated.")
+        from app.platform.models import PlatformOperator
+
+        session.scalar(
+            select(UserAccount.id)
+            .where(UserAccount.id == old.user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if session.scalar(
+            select(PlatformOperator.id).where(PlatformOperator.user_id == old.user_id).limit(1)
+        ):
+            raise AccessDenied("Platform operator accounts cannot join tenant organizations.")
         membership = OrganizationMembership(
             organization_id=organization.id,
             user_id=old.user_id,

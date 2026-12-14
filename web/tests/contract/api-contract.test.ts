@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import * as auth from "@/lib/api/auth";
 import * as legal from "@/lib/api/legal";
 import * as api from "@/lib/api/organizations";
+import * as platform from "@/lib/api/platform";
 import { updateOwnName } from "@/lib/api/platform";
 import { forgetLoginCsrf } from "@/lib/api/client";
 import { formatDate, parseInstant } from "@/lib/format";
@@ -188,6 +189,33 @@ const CALLS: [string, () => Promise<unknown>][] = [
         expected_row_version: 1,
       }),
   ],
+  ["listOrganizationAdminInvitations", () => platform.listOrganizationAdminInvitations(9001, { status: "PENDING", offset: 0 })],
+  ["listPlatformOperators", () => platform.listPlatformOperators({ limit: 20, offset: 0 })],
+  ["listOperatorInvitations", () => platform.listOperatorInvitations({ status: "PENDING", offset: 0 })],
+  ["getOperatorInvitation", () => platform.getOperatorInvitation(1)],
+  ["issueOperatorInvitation", () => platform.issueOperatorInvitation({ email, roles: ["PLATFORM_SUPPORT"] })],
+  ["resendOperatorInvitation", () => platform.resendOperatorInvitation(1)],
+  ["revokeOperatorInvitation", () => platform.revokeOperatorInvitation(1, { reason: "r" })],
+  ["acceptOperatorInvitation", () => platform.acceptOperatorInvitation({ token: "tok" })],
+  ["activatePlatformOperator", () => platform.activatePlatformOperator(1, { reason: "r" })],
+  ["suspendPlatformOperator", () => platform.suspendPlatformOperator(1, { reason: "r" })],
+  ["listPlatformRoles", () => platform.listPlatformRoles()],
+  ["getOperatorRoles", () => platform.getOperatorRoles(1)],
+  ["grantOperatorRole", () => platform.grantOperatorRole(1, { role_code: "PLATFORM_SUPPORT", reason: "r" })],
+  ["revokeOperatorRole", () => platform.revokeOperatorRole(1, { role_code: "PLATFORM_SUPPORT", reason: "r" })],
+  ["getOperatorRecoveryStatus", () => platform.getOperatorRecoveryStatus(1)],
+  ["resetOperatorRecoverySessions", () => platform.resetOperatorRecoverySessions(1, { reason: "r" })],
+  ["listRecoveryCases", () => platform.listRecoveryCases({ organization_id: 9001, status: "REQUESTED", offset: 0 })],
+  ["createRecoveryCase", () => platform.createRecoveryCase({ organization_id: 9001, suspension_id: 1, case_reference: "RC-1", justification: "j" })],
+  ["decideRecoveryCase", () => platform.decideRecoveryCase(1, { decision: "APPROVED", reason: "r" })],
+  ["listPlatformSecurityEvents", () => platform.listPlatformSecurityEvents({ category: "AUTHENTICATION", outcome: "DENIED", offset: 0 })],
+  ["listPlatformSupportGrants", () => platform.listPlatformSupportGrants({ limit: 20, offset: 0 })],
+  ["listEmergencySuspensions", () => platform.listEmergencySuspensions({ status: "ACTIVE", offset: 0 })],
+  ["listOverdueEmergencySuspensions", () => platform.listOverdueEmergencySuspensions()],
+  ["getEmergencySuspension", () => platform.getEmergencySuspension(1)],
+  ["createEmergencySuspension", () => platform.createEmergencySuspension({ organization_id: 9001, user_id: 1, incident_reference: "INC-1", reason: "r", confidential: false })],
+  ["reviewEmergencySuspension", () => platform.reviewEmergencySuspension(1, { outcome: "CONTINUE", reason: "r" })],
+  ["listPlatformApprovals", () => platform.listPlatformApprovals({ status: "PENDING", offset: 0 })],
 ];
 
 /** The published operation a request resolves to; literal segments beat parameters. */

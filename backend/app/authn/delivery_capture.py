@@ -167,6 +167,24 @@ class CaptureEmailDeliveryAdapter:
         )
         return EmailDeliveryResult(status="SENT", provider_message_id=message_id)
 
+    def send_operator_invitation(
+        self, *, email: str, invitation_token: str, expires_in_seconds: int
+    ) -> EmailDeliveryResult:
+        message_id = _new_id()
+        self._outbox.record(
+            CapturedMessage(
+                message_id=message_id,
+                channel="EMAIL",
+                kind="OPERATOR_INVITATION",
+                recipient=email,
+                purpose="PLATFORM_OPERATOR_INVITATION",
+                secret=invitation_token,
+                expires_in_seconds=expires_in_seconds,
+                captured_at=_now(),
+            )
+        )
+        return EmailDeliveryResult(status="SENT", provider_message_id=message_id)
+
 
 class CaptureSmsDeliveryAdapter:
     """``SmsDeliveryAdapter`` that records instead of sending."""

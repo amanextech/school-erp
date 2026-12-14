@@ -12,8 +12,10 @@ import {
   PAGE_SIZE,
   getRegistryOrganization,
   getRegistrySchool,
+  listOrganizationAdminInvitations,
   listRegistryOrganizations,
   listRegistrySchools,
+  personName,
   type RegistryOrganizationDetail,
 } from "@/lib/api/platform";
 import { formatDate } from "@/lib/format";
@@ -376,6 +378,7 @@ export function OrganizationDetails() {
                     : "Only a Platform Owner can appoint a first Super Administrator."}
                 </NotAvailable>
               )}
+              {owner && <AdminInvitationHistory organizationId={org.id} />}
             </Panel>
           ) : (
             <OrganizationLifecycle org={org} owner={owner} onChanged={reload} />
@@ -383,6 +386,80 @@ export function OrganizationDetails() {
         }
       </Tabs>
     </>
+  );
+}
+
+function AdminInvitationHistory({ organizationId }: { organizationId: number }) {
+  const [statusFilter, setStatusFilter] = useState("");
+  const [offset, setOffset] = useState(0);
+  const { resource, retry } = useResource(
+    () =>
+      listOrganizationAdminInvitations(organizationId, {
+        status: statusFilter || undefined,
+        offset,
+      }),
+    `org-admin-invitations:${organizationId}:${statusFilter}:${offset}`,
+  );
+  const data = resource.state === "ready" ? resource.data : null;
+  const tone = (s: string) =>
+    s === "ACCEPTED" ? "green" : s === "PENDING" ? "orange" : "grey";
+
+  return (
+    <div style={{ marginTop: "1.25rem" }} data-testid="admin-invitation-history">
+      <div className="pa-toolbar" style={{ marginBottom: "0.75rem" }}>
+        <strong>First-Administrator Invitation History</strong>
+        <label>
+          <span className="sr-only">Filter invitation status</span>
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setOffset(0);
+            }}
+          >
+            <option value="">All statuses</option>
+            <option value="PENDING">Pending</option>
+            <option value="ACCEPTED">Accepted</option>
+            <option value="EXPIRED">Expired</option>
+            <option value="REVOKED">Revoked</option>
+          </select>
+        </label>
+      </div>
+      {resource.state === "loading" && <Loading label="Loading invitation history" />}
+      {resource.state === "failed" && (
+        <FailureCallout failure={resource.failure} onRetry={retry} />
+      )}
+      {data && (
+        <>
+          <DataTable
+            columns={["Recipient", "Issued", "Expires", "Issuer", "Status"]}
+            empty="No first-administrator invitations recorded."
+          >
+            {data.items.map((inv) => (
+              <tr key={inv.id} data-testid="admin-invitation-row">
+                <td>{inv.recipient_masked}</td>
+                <td>{formatDate(inv.created_at)}</td>
+                <td>{formatDate(inv.expires_at)}</td>
+                <td>
+                  {personName(inv.issuer_first_name, inv.issuer_last_name) ??
+                    inv.issuer_username ??
+                    (inv.issuer_user_id ? `User #${inv.issuer_user_id}` : "System")}
+                </td>
+                <td>
+                  <Badge tone={tone(inv.status)}>{inv.status}</Badge>
+                </td>
+              </tr>
+            ))}
+          </DataTable>
+          <Pager
+            total={data.total}
+            pageSize={PAGE_SIZE}
+            offset={offset}
+            onMove={setOffset}
+          />
+        </>
+      )}
+    </div>
   );
 }
 

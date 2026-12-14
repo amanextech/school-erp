@@ -9,6 +9,10 @@
 **Current status (agent reports, 10 December 2026):** Auth/Trust frontend and backend verified locally; current Alembic head `0020`; invitation acceptance uses the verified email account; no standalone TOTP/MFA; production approval-policy registry remains empty.
 
 > **PRIVACY-LEGAL-001-BE — 11 December 2026 (Claude).** Adds Part III (26 paths), optional `legal_acceptances` on the three registration requests, permissions `privacy_request.view` / `privacy_request.manage`, platform roles `PLATFORM_LEGAL_EDITOR`, `PLATFORM_LEGAL_PUBLISHER`, `PLATFORM_PRIVACY`, and migration `0021` (new head). Role-assignment routes now check permission before revealing the Super Administrator role (§15). Frontend integration pending Antigravity.
+>
+> **PLATFORM-BACKEND-001–003 — 13 December 2026.** Adds Platform Administration endpoints (`PLAT-024`, `PLAT-026`, `PLAT-027`, `PLAT-028`) under `/api/v1/platform` (`GET /organizations/{id}/administrator-invitations`, `/operator-invitations` CRUD/resend/revoke/accept, `/operators/{id}/{activate,suspend}`, `/roles`, `/operators/{id}/roles/{grant,revoke}`), plus `support_access_grant.starts_at_explicit` (`0023`) and `platform_operator_invitation*` (`0024`).
+>
+> **PLATFORM-BACKEND-004 & PLATFORM-COMPLETION-001 & PLATFORM-AUDIT-REMEDIATION-001 — 14 December 2026.** Completes Platform Administration APIs under `/api/v1/platform`: `GET /security-events` (`PLAT-032`), `/emergency-suspensions` & paginated `/emergency-suspensions/overdue` (`PLAT-034`, `A02-08`), `/operators/{id}/recovery-{status,reset}` & `/recovery-cases` (including `POST /recovery-cases/{id}/execute`, `PLAT-030`, `A02-11`), `POST /operator-invitations/{id}/retry-delivery` (`A02-01`), `GET /support-grants?state=` (`A02-06`), `GET /approvals` with derived `EXPIRED` status (`PLAT-035`, `A02-04`), and shared `_date_range` `date.max` validation (`A02-09`). Authoritative consolidated OpenAPI contract is synchronized at [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json) (`137/137` API contract tests passing).
 
 ## Navigation
 

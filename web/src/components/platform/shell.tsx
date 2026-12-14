@@ -486,8 +486,11 @@ export const SIDE_NAV: { heading: string; items: SideItem[] }[] = [
     heading: "GOVERNANCE",
     items: [
       { href: "/platform/legal", label: "Legal Documents", icon: "legal", tone: "brown" },
+      { href: "/platform/privacy", label: "Privacy Requests", icon: "legal", tone: "indigo" },
       { href: "/platform/support", label: "Support Access", icon: "support", tone: "green" },
       { href: "/platform/audit", label: "Audit Logs", icon: "audit", tone: "indigo" },
+      { href: "/platform/security", label: "Emergency & Recovery", icon: "warning", tone: "orange" },
+      { href: "/platform/approvals", label: "Approvals Overview", icon: "checklist", tone: "purple" },
     ],
   },
   {
@@ -619,7 +622,13 @@ function Sidebar() {
           <nav key={section.heading} className="pa-nav-section" aria-label={section.heading.toLowerCase()}>
             <h2 className="pa-nav-heading">{section.heading}</h2>
             <ul className="pa-nav-list">
-              {section.items.map((item) => (
+              {section.items
+                .filter(
+                  (item) =>
+                    item.href !== "/platform/privacy" ||
+                    me.platform_roles.includes("PLATFORM_PRIVACY"),
+                )
+                .map((item) => (
                 <li key={item.href}>
                   <Link
                     href={item.href}

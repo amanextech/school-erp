@@ -219,14 +219,17 @@ def test_the_last_platform_owner_cannot_be_deactivated(
     second = run(
         migrator_sessions, admin.add_operator, login_email="b@platform.test", role_code=OWNER
     )
+    # An unverified owner holds no effective authority and cannot satisfy the last-owner guard.
+    with pytest.raises(AccessDenied):
+        _create(sessions, PlatformContext(actor_user_id=second.user_id))
+    with pytest.raises(LastAdministrator):
+        run(migrator_sessions, admin.set_operator_status, user_id=owner, status="INACTIVE")
+
+    verify_operator_email(sessions, second.user_id)
+    assert _create(sessions, PlatformContext(actor_user_id=second.user_id))
     run(migrator_sessions, admin.set_operator_status, user_id=owner, status="INACTIVE")
     with pytest.raises(AccessDenied):
         _create(sessions, platform_of(sessions))
-    # The new owner holds no authority until the login email is verified.
-    with pytest.raises(AccessDenied):
-        _create(sessions, PlatformContext(actor_user_id=second.user_id))
-    verify_operator_email(sessions, second.user_id)
-    assert _create(sessions, PlatformContext(actor_user_id=second.user_id))
 
 
 def test_operator_input_is_validated(sessions: Sessions, migrator_sessions) -> None:

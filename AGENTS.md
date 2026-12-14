@@ -1,6 +1,8 @@
 # School ERP — Mandatory Agent Operating Instructions
 
-> **Governance update — 11 December 2026 (`EOD-CHECKPOINT-004`, GOV-002).** Antigravity is now the sole implementation agent for frontend **and** backend; Claude leaves the normal implementation workflow. The approved [`docs/ENGINEERING-STANDARDS.md`](docs/ENGINEERING-STANDARDS.md) and the mandatory development workflow below apply to all implementation work. Technical continuation: [`docs/ANTIGRAVITY-TECHNICAL-HANDOVER-2026-12-11.md`](docs/ANTIGRAVITY-TECHNICAL-HANDOVER-2026-12-11.md).
+> **Governance update — 13 December 2026 (`PLATFORM-BACKEND-003-R1`).** Neither Antigravity nor Claude is permanently assigned as an implementation agent; implementation agent selection may change depending on availability, and any assigned coding agent must follow this root `AGENTS.md` and [`docs/ENGINEERING-STANDARDS.md`](docs/ENGINEERING-STANDARDS.md). Under current Product Owner direction, Platform Administration database and backend work is being completed first (`PLATFORM-BACKEND-001`–`003` complete at revision `0024`; next: `PLATFORM-BACKEND-004`), with all remaining frontend work deferred to a consolidated frontend implementation pass.
+>
+> *(Prior governance record — 11 December 2026, `EOD-CHECKPOINT-004`, `GOV-002`: Antigravity was designated sole implementation agent for frontend and backend; technical continuation at [`docs/ANTIGRAVITY-TECHNICAL-HANDOVER-2026-12-11.md`](docs/ANTIGRAVITY-TECHNICAL-HANDOVER-2026-12-11.md), superseded as the live continuation entry point by [`docs/CURRENT-PROJECT-HANDOVER.md`](docs/CURRENT-PROJECT-HANDOVER.md).)*
 >
 > **Governance update — 10 December 2026.** The Product Owner has designated `main` as the integration branch for the current Authentication, Trust and implemented School Foundation checkpoint. This is a limited exception to the normal feature-branch workflow, **not** blanket authorization for agents to execute Git operations. GIT-RECON-001 and GIT-FINAL-FIX-001 have completed; commit/push, hosted CI qualification and production release remain separately gated. This document reflects the supplied agent reports; no live repository, database or Git state was changed when preparing this revision.
 
@@ -31,16 +33,17 @@ The product is **VEENAKSHARA** (वीणाक्षर), a School Management E
 - **MVP:** Admissions, Student Management and Student Fee Management only, plus essential shared administration, authorization and automation foundations. Do not broaden into full accounting or other school modules without approval.
 - **Pilot:** three differently structured schools and approximately 3,000 **entirely synthetic** student records with realistic related admissions, guardians, academic and fee data, isolated from real customer data.
 
-## Agent responsibilities — Product Owner decision GOV-002, 11 December 2026 (`EOD-CHECKPOINT-004`)
+## Agent responsibilities — Product Owner governance (`GOV-002` & `PLATFORM-BACKEND-003-R1`)
 
-GOV-002 **supersedes** the GOV-001 split (Claude backend / Antigravity frontend) with effect after the `EOD-CHECKPOINT-004` Git checkpoint. Work delivered under GOV-001 and earlier per-task assignments stays valid; historical records of who did it are kept unchanged.
+Neither Antigravity nor Claude is permanently assigned as an implementation agent; agent selection may change depending on availability. Work delivered under `GOV-001`, `GOV-002`, and earlier per-task assignments stays valid; historical records of who did it are kept unchanged.
 
-- **Antigravity — sole implementation agent (frontend and backend):** Next.js, React and TypeScript; Python and FastAPI; SQLAlchemy and MariaDB integration; Alembic migrations (authoring; applying to persistent databases stays Product Owner-gated); API development and integration; the shared design systems; authentication and authorization; focused testing (backend disposable database, Vitest, Playwright/browser); technical documentation; performance and reliability corrections. Frontend-specific rules: [`web/AGENTS.md`](web/AGENTS.md).
-- **ChatGPT — Solution Architect:** architecture guidance, implementation planning, prompts, reviews and Product Owner decision support.
-- **Claude:** no longer part of the normal implementation workflow. Claude works on this repository only under a specific Product Owner assignment, and then follows this file in full.
+- **Assigned Implementation Agent (frontend and backend, per task authorization):** Next.js, React and TypeScript; Python and FastAPI; SQLAlchemy and MariaDB integration; Alembic migrations (authoring; applying to persistent databases stays Product Owner-gated); API development and integration; the shared design systems; authentication and authorization; focused testing (backend disposable database, Vitest, Playwright/browser); technical documentation; performance and reliability corrections. Frontend-specific rules: [`web/AGENTS.md`](web/AGENTS.md). Under the current database/backend-first direction, frontend changes remain frozen until the consolidated frontend implementation pass.
+- **Solution Architect (ChatGPT):** architecture guidance, implementation planning, prompts, reviews and Product Owner decision support.
 - **Product Owner:** final authority over scope, consequential architecture and security decisions, visual and milestone acceptance, production changes, persistent database changes (including migrations), full regression suites and every Git write operation.
 
 **Autonomy versus control.** Routine implementation, inspection, focused testing and safe corrective work inside an assigned scope proceed without repeated approval requests. Git writes, persistent database migrations or data changes, production changes and consequential product or security decisions always need explicit Product Owner approval.
+
+**The MVP Activity Tracker is maintained exclusively by the Product Owner. Implementation agents must never modify the Excel workbook. Agents may inspect it read-only and report recommended status changes.**
 
 *Superseded record — GOV-001 (11 December 2026, morning):* ChatGPT Solution Architect; Claude backend and database; Antigravity frontend; Product Owner as above. It superseded the 9 December per-task arrangement (FRONTEND-FOUNDATION-001, FOUNDATION-CLOSURE-001, BRAND-001, SECURITY-FOUNDATION-001).
 

@@ -104,6 +104,30 @@ PLATFORM_AUDIT_CATEGORIES: dict[str, tuple[str, ...]] = {
 }
 
 _SECRET_MARKERS = ("password", "secret", "token", "hash", "otp", "credential", "cookie", "key")
+_FREE_TEXT_KEYS = frozenset(
+    {"reason", "justification", "decision_remarks", "notes", "note", "description", "summary", "message"}
+)
+_SAFE_SUMMARY_KEYS = frozenset(
+    {
+        "role_code",
+        "roles",
+        "status",
+        "outcome",
+        "operator_id",
+        "user_id",
+        "organization_id",
+        "count",
+        "replaced_invitation_id",
+        "recovery_case_id",
+        "case_reference",
+        "incident_reference",
+        "confidential",
+        "affected_organization_ids",
+        "revoked_sessions",
+        "expires_at",
+        "review_id",
+    }
+)
 _REDACTED = "[redacted]"
 
 
@@ -224,3 +248,222 @@ def platform_audit_summary(session: Session, context) -> dict[str, int]:
             .where(PlatformAuditEvent.action_code.like(prefix_pattern("platform.")))
         ),
     }
+
+
+# --- PLAT-032: Platform security-event feed --------------------------------------------
+
+SECURITY_FEED_MAX_PAGE = 100
+_SECURITY_AUDIT_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "AUTHENTICATION",
+        (
+            "auth_session.",
+            "password_credential.",
+            "password_recovery.",
+            "email_otp.",
+            "mobile_otp.",
+            "contact_link.",
+            "user_account.",
+            "email_registration.",
+            "mobile_registration.",
+        ),
+    ),
+    ("OPERATORS", ("platform.", "platform_operator_invitation.")),
+    ("SUPPORT", ("support_grant.",)),
+    ("EMERGENCY", ("account.emergency_", "emergency_suspension.")),
+    ("ACCOUNT_SAFETY", ("account.",)),
+)
+
+
+def _safe_summary_value(value) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, dict):
+        return "{...}"
+    if isinstance(value, list):
+        return f"[{len(value)} items]"
+    text = str(value)
+    return text[:60] + "..." if len(text) > 60 else text
+
+
+def _security_event_summary(
+    *,
+    source: str,
+    event_type: str,
+    outcome: str,
+    reason_code: str | None,
+    suppressed_before: int,
+    changes_json: dict | None,
+) -> str:
+    if source == "SECURITY_EVENT":
+        base = f"{event_type} ({outcome})"
+        if reason_code:
+            base = f"{base}: {reason_code}"
+        if suppressed_before:
+            base = f"{base} [+{suppressed_before} suppressed]"
+        return base
+    redacted = redact_changes(changes_json) if isinstance(changes_json, dict) else None
+    if not redacted:
+        return f"{event_type} ({outcome})"
+    safe_items = [
+        (k, _REDACTED if str(k).lower() in _FREE_TEXT_KEYS else v)
+        for k, v in sorted(redacted.items())
+        if str(k) in _SAFE_SUMMARY_KEYS
+    ]
+    if not safe_items:
+        return f"{event_type} ({outcome})"
+    parts = [f"{k}={_safe_summary_value(v)}" for k, v in safe_items[:4]]
+    return f"{event_type} ({outcome}): " + ", ".join(parts)
+
+
+@guarded("platform.security_event.feed")
+def search_platform_security_feed(
+    session: Session,
+    context,
+    *,
+    category: str | None = None,
+    event_type: str | None = None,
+    outcome: str | None = None,
+    organization_id: int | None = None,
+    occurred_from=None,
+    occurred_before=None,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[dict], int]:
+    """Owner-only unified feed over ``platform_security_event`` and security-relevant
+    ``platform_audit_event`` rows. Never queries tenant-only ``audit_event`` or
+    ``security_event`` tables."""
+    from sqlalchemy import String, case, cast, func, literal, or_, union_all
+
+    require_platform_role(session, context, OWNER)
+    if not 0 < limit <= SECURITY_FEED_MAX_PAGE or offset < 0:
+        raise InvalidInput(
+            f"limit must be 1 to {SECURITY_FEED_MAX_PAGE} and offset not negative."
+        )
+    if outcome is not None:
+        outcome = outcome.strip().upper()
+        if outcome not in ("SUCCESS", "DENIED"):
+            raise InvalidInput("outcome must be SUCCESS or DENIED.")
+    if category is not None:
+        category = category.strip().upper()
+        if not category or len(category) > 40:
+            raise InvalidInput("category must be 1 to 40 characters.")
+    if event_type is not None:
+        event_type = event_type.strip()
+        if not event_type or len(event_type) > 100:
+            raise InvalidInput("event_type must be 1 to 100 characters.")
+    if organization_id is not None and organization_id <= 0:
+        raise InvalidInput("organization_id must be positive.")
+    if occurred_from is not None and occurred_before is not None and occurred_from >= occurred_before:
+        raise InvalidInput("occurred_before must be after occurred_from.")
+
+    all_prefixes = [p for _, prefs in _SECURITY_AUDIT_PREFIXES for p in prefs]
+    audit_category_expr = case(
+        *(
+            (
+                or_(*(PlatformAuditEvent.action_code.like(prefix_pattern(p)) for p in prefs)),
+                literal(cat_name),
+            )
+            for cat_name, prefs in _SECURITY_AUDIT_PREFIXES
+        ),
+        else_=literal("OTHER"),
+    )
+
+    q_sec = select(
+        literal("SECURITY_EVENT").label("source"),
+        PlatformSecurityEvent.id.label("id"),
+        cast(PlatformSecurityEvent.category, String(40)).label("event_category"),
+        PlatformSecurityEvent.action_code.label("event_type"),
+        PlatformSecurityEvent.occurred_at.label("occurred_at"),
+        PlatformSecurityEvent.outcome.label("outcome"),
+        PlatformSecurityEvent.actor_type.label("actor_type"),
+        PlatformSecurityEvent.actor_id.label("actor_id"),
+        cast(literal(None), String(50)).label("subject_kind"),
+        literal(None).label("subject_id"),
+        PlatformSecurityEvent.requested_organization_id.label("organization_id"),
+        cast(PlatformSecurityEvent.reason_code, String(40)).label("reason_code"),
+        PlatformSecurityEvent.correlation_id.label("correlation_id"),
+        PlatformSecurityEvent.suppressed_before.label("suppressed_before"),
+    )
+    q_audit = select(
+        literal("AUDIT_EVENT").label("source"),
+        PlatformAuditEvent.id.label("id"),
+        cast(audit_category_expr, String(40)).label("event_category"),
+        PlatformAuditEvent.action_code.label("event_type"),
+        PlatformAuditEvent.occurred_at.label("occurred_at"),
+        PlatformAuditEvent.outcome.label("outcome"),
+        PlatformAuditEvent.actor_type.label("actor_type"),
+        PlatformAuditEvent.actor_id.label("actor_id"),
+        PlatformAuditEvent.subject_kind.label("subject_kind"),
+        PlatformAuditEvent.subject_id.label("subject_id"),
+        PlatformAuditEvent.organization_id.label("organization_id"),
+        cast(literal(None), String(40)).label("reason_code"),
+        PlatformAuditEvent.correlation_id.label("correlation_id"),
+        literal(0).label("suppressed_before"),
+    ).where(or_(*(PlatformAuditEvent.action_code.like(prefix_pattern(p)) for p in all_prefixes)))
+
+    feed = union_all(q_sec, q_audit).subquery("sec_feed")
+    conditions = []
+    if category is not None:
+        conditions.append(feed.c.event_category == category)
+    if event_type is not None:
+        conditions.append(feed.c.event_type == event_type)
+    if outcome is not None:
+        conditions.append(feed.c.outcome == outcome)
+    if organization_id is not None:
+        conditions.append(feed.c.organization_id == organization_id)
+    if occurred_from is not None:
+        conditions.append(feed.c.occurred_at >= occurred_from)
+    if occurred_before is not None:
+        conditions.append(feed.c.occurred_at < occurred_before)
+
+    base = select(feed)
+    if conditions:
+        base = base.where(*conditions)
+    total = int(session.scalar(select(func.count()).select_from(base.subquery())) or 0)
+    rows = session.execute(
+        base.order_by(feed.c.occurred_at.desc(), feed.c.source.desc(), feed.c.id.desc())
+        .limit(limit)
+        .offset(offset)
+    ).mappings().all()
+
+    audit_ids = [r["id"] for r in rows if r["source"] == "AUDIT_EVENT"]
+    changes_by_id: dict[int, dict | None] = {}
+    if audit_ids:
+        for aid, cjson in session.execute(
+            select(PlatformAuditEvent.id, PlatformAuditEvent.changes_json).where(
+                PlatformAuditEvent.id.in_(audit_ids)
+            )
+        ).all():
+            changes_by_id[aid] = cjson
+
+    items = []
+    for r in rows:
+        cjson = changes_by_id.get(r["id"]) if r["source"] == "AUDIT_EVENT" else None
+        items.append(
+            {
+                "event_id": f"{r['source']}:{r['id']}",
+                "source": r["source"],
+                "raw_id": r["id"],
+                "category": r["event_category"],
+                "event_type": r["event_type"],
+                "occurred_at": r["occurred_at"],
+                "outcome": r["outcome"],
+                "actor_type": r["actor_type"],
+                "actor_id": r["actor_id"],
+                "subject_kind": r["subject_kind"],
+                "subject_id": r["subject_id"],
+                "organization_id": r["organization_id"],
+                "reason_code": r["reason_code"],
+                "correlation_id": r["correlation_id"],
+                "summary": _security_event_summary(
+                    source=r["source"],
+                    event_type=r["event_type"],
+                    outcome=r["outcome"],
+                    reason_code=r["reason_code"],
+                    suppressed_before=int(r["suppressed_before"] or 0),
+                    changes_json=cjson,
+                ),
+            }
+        )
+    return items, total

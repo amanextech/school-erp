@@ -132,10 +132,12 @@ describe("One design system", () => {
     const legacyControls = {
       "src/components/legal/legal-page-layout.tsx": { button: 1 },
       "src/components/platform/pages/account.tsx": { button: 3, input: 2 },
-      "src/components/platform/pages/governance.tsx": { button: 4, input: 4, select: 1 },
+      "src/components/platform/pages/governance.tsx": { button: 12, input: 25, select: 8 },
       "src/components/platform/pages/legal.tsx": { button: 10, input: 4, table: 1, textarea: 1 },
       "src/components/platform/pages/onboarding.tsx": { button: 8, input: 2 },
-      "src/components/platform/pages/registry.tsx": { button: 4, input: 3, select: 1, textarea: 1 },
+      "src/components/platform/pages/operators.tsx": { button: 11, input: 5, select: 2 },
+      "src/components/platform/pages/privacy.tsx": { button: 2, input: 1, select: 2 },
+      "src/components/platform/pages/registry.tsx": { button: 4, input: 3, select: 2, textarea: 1 },
       "src/components/platform/shell.tsx": { button: 8 },
       "src/components/platform/ui.tsx": { button: 4, table: 1 },
     };

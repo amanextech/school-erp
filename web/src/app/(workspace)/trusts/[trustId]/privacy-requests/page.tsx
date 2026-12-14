@@ -4,6 +4,9 @@ import { OrganizationPrivacyRequests } from "@/components/trusts/privacy-request
 
 export const metadata: Metadata = { title: "Privacy requests" };
 
+// TrustShell renders this page only after the server authorizes the Trust.
+export const instant = false;
+
 export default function Page() {
   return <OrganizationPrivacyRequests />;
 }

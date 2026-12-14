@@ -484,3 +484,10 @@ Local only: not committed, not run on hosted CI, not reachable over HTTP.
 - Data-rights and grievance requests with per-request history, institution-only handling via new permissions `privacy_request.view` / `.manage`, `PLATFORM_PRIVACY` for platform-account requests only, and no automatic export or deletion.
 - §15 correction: role-assignment and revocation routes check `role.assign` before revealing whether a role is the Super Administrator role or an assignment exists.
 - Detail, legal caveats and launch dependencies: [PRIVACY-AND-DATA-PROTECTION.md](PRIVACY-AND-DATA-PROTECTION.md).
+
+## PLATFORM-AUDIT-REMEDIATION-001 — Operator Invitation Delivery & Sole-Administrator Recovery Execution (14 December 2026)
+
+**Status:** Product Owner approved on 14 December 2026 (`A02-01` & `A02-11`), implemented, disposable-verified, and activated on `school_erp_dev` (`0025_delivery_state_and_recovery_exec.py`).
+
+- **`A02-01` (`0025` durable delivery state):** `platform_operator_invitation` persists `delivery_status` (`DISPATCHING` | `DISPATCHED` | `FAILED`, `NULL` preserved for historical rows), `delivery_attempts`, `last_delivery_attempt_at`, and sanitized `last_delivery_error`. Retries rotate `token_hash` atomically under `FOR UPDATE` (`MAX_DELIVERY_ATTEMPTS = 5`, `DISPATCH_STALE_SECONDS = 60` interruption recovery), and `_record_delivery_outcome` fences updates with `expected_token_hash`.
+- **`A02-11` (`0025` sole-admin recovery execution):** `recovery_case` supports `RESTORE_ADMINISTRATOR` (creates `SuspensionReview(outcome='RELEASE')`, revokes active `AuthSession`s, releases `EmergencySuspension`) and `REPLACE_ADMINISTRATOR` (issues a `PENDING` recipient-bound `UserInvitation` via required `email_adapter` so replacement activation requires `accept_invitation` verification while leaving the original `EmergencySuspension` `ACTIVE`), with `PLATFORM_SECURITY` separation of duties, 24h `execution_expires_at`, single-use replay protection, and `RECOVERY_EXECUTED` `NotificationObligation`.

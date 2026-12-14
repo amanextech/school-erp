@@ -111,6 +111,14 @@ class EmailDeliveryAdapter(Protocol):
         expires_in_seconds: int,
     ) -> EmailDeliveryResult: ...
 
+    def send_operator_invitation(
+        self,
+        *,
+        email: str,
+        invitation_token: str,
+        expires_in_seconds: int,
+    ) -> EmailDeliveryResult: ...
+
 
 @runtime_checkable
 class MobileOtpVerifier(Protocol):

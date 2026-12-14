@@ -3,6 +3,7 @@
 import shutil
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from alembic import command
@@ -63,17 +64,47 @@ LEGAL = {
     "privacy_request_event",
 }
 EVERYTHING = (
-    HIERARCHY | ACCESS | EVENTS | REVIEW | AUTHN | APPROVALS | LEGAL | {"alembic_version"}
+    HIERARCHY
+    | ACCESS
+    | EVENTS
+    | REVIEW
+    | AUTHN
+    | APPROVALS
+    | LEGAL
+    | {"platform_operator_invitation", "platform_operator_invitation_role", "alembic_version"}
 )
-HEAD = "0021"
+HEAD = "0025"
 
 BACKEND = Path(__file__).resolve().parents[1]
+DISPOSABLE_0022_X = ["school_0022_unapplied=confirmed", "school_admin_targets=none"]
 
 
-def _config(settings: DatabaseSettings) -> Config:
-    config = Config(str(BACKEND / "alembic.ini"))
+def _config(settings: DatabaseSettings, *, x_args: list[str] | None = None) -> Config:
+    cmd_opts = SimpleNamespace(x=x_args) if x_args is not None else None
+    config = Config(str(BACKEND / "alembic.ini"), cmd_opts=cmd_opts)
     config.attributes["settings"] = settings
     return config
+
+
+def _head_config(settings: DatabaseSettings, *, targets: str = "none") -> Config:
+    return _config(
+        settings,
+        x_args=["school_0022_unapplied=confirmed", f"school_admin_targets={targets}"],
+    )
+
+
+def _reset_disposable_schema(engine: Engine) -> None:
+    """Drop all tables in the disposable test DB so reversible 0001..0021 tests can run."""
+    with engine.begin() as connection:
+        tables = list(inspect(connection).get_table_names())
+        if not tables:
+            return
+        connection.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+        try:
+            for table in tables:
+                connection.execute(text(f"DROP TABLE IF EXISTS `{table}`"))
+        finally:
+            connection.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
 
 
 def _revisions(engine: Engine) -> list[str]:
@@ -93,23 +124,31 @@ def _count(engine: Engine, statement: str) -> int:
 def test_fresh_schema_install_then_repeat(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine
 ) -> None:
-    config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
-    command.downgrade(config, "base")
-    with migrator_engine.begin() as connection:
-        connection.execute(text("DROP TABLE alembic_version"))
+    head_cfg = _head_config(migrator_test_settings)
+    _reset_disposable_schema(migrator_engine)
     assert _tables(migrator_engine) == set()
 
-    command.upgrade(config, "head")
+    command.upgrade(head_cfg, "head")
     assert _revisions(migrator_engine) == [HEAD]
-    command.upgrade(config, "head")
+    command.upgrade(head_cfg, "head")
     assert _revisions(migrator_engine) == [HEAD]
 
     assert _tables(migrator_engine) == EVERYTHING
     assert _count(migrator_engine, "SELECT COUNT(*) FROM permission") == len(ALL)
     assert _count(migrator_engine, "SELECT COUNT(*) FROM platform_operator") == 0
     assert _count(migrator_engine, "SELECT COUNT(*) FROM user_account") == 0
-    command.check(config)  # models and database agree
+    command.check(head_cfg)  # models and database agree
+
+    # 0024 -> 0023 -> 0022 reversible while empty; 0022 remains forward-only.
+    command.downgrade(head_cfg, "0022")
+    assert _revisions(migrator_engine) == ["0022"]
+    with pytest.raises(RuntimeError, match="forward-only"):
+        command.downgrade(head_cfg, "0021")
+    with pytest.raises(RuntimeError, match="forward-only"):
+        command.downgrade(head_cfg, "base")
+    assert _revisions(migrator_engine) == ["0022"]
+    command.upgrade(head_cfg, "head")
+    assert _revisions(migrator_engine) == [HEAD]
 
 
 def test_seeded_catalogue_matches_the_application(migrator_engine: Engine) -> None:
@@ -122,14 +161,15 @@ def test_upgrade_from_foundation_1(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     command.downgrade(config, "0001")
     assert _revisions(migrator_engine) == ["0001"]
     assert _tables(migrator_engine) == {"alembic_version"}
 
     command.upgrade(config, "0002")
     assert _tables(migrator_engine) == HIERARCHY | {"alembic_version"}
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
     assert _revisions(migrator_engine) == [HEAD]
     assert _tables(migrator_engine) == EVERYTHING
 
@@ -144,11 +184,12 @@ def test_existing_organizations_survive_0003_and_gain_the_administrator_role(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     command.downgrade(config, "0002")
     with migrator_engine.begin() as connection:
         connection.execute(ORGANIZATION)
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
     assert _count(migrator_engine, "SELECT COUNT(*) FROM organization") == 1
     assert _count(migrator_engine, "SELECT COUNT(*) FROM role WHERE is_system_role") == 1
     assert _count(migrator_engine, "SELECT COUNT(*) FROM role_permission") == len(ALL)
@@ -158,7 +199,8 @@ def test_downgrade_refuses_to_destroy_hierarchy_rows(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     command.downgrade(config, "0002")
     with migrator_engine.begin() as connection:
         connection.execute(ORGANIZATION)
@@ -166,14 +208,15 @@ def test_downgrade_refuses_to_destroy_hierarchy_rows(
         command.downgrade(config, "0001")
     assert _revisions(migrator_engine) == ["0002"]
     assert HIERARCHY <= _tables(migrator_engine)
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
 
 
 def test_downgrade_refuses_to_destroy_identities(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     with migrator_engine.begin() as connection:
         connection.execute(
             text("INSERT INTO user_account (account_status, row_version) VALUES ('ACTIVE', 1)")
@@ -183,14 +226,15 @@ def test_downgrade_refuses_to_destroy_identities(
     # 0005 and 0004 held nothing and came off; 0003 refused to drop the identity.
     assert _revisions(migrator_engine) == ["0003"]
     assert ACCESS <= _tables(migrator_engine)
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
 
 
 def test_upgrade_to_0004_keeps_existing_records(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     command.downgrade(config, "0003")
     with migrator_engine.begin() as connection:
         organization = connection.execute(ORGANIZATION).lastrowid
@@ -209,7 +253,7 @@ def test_upgrade_to_0004_keeps_existing_records(
             ),
             {"o": organization},
         )
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
     assert _revisions(migrator_engine) == [HEAD]
     assert _count(migrator_engine, "SELECT COUNT(*) FROM school WHERE contact_email IS NULL") == 1
     # The administrator role gains audit.view, and that change is itself recorded.
@@ -221,8 +265,8 @@ def test_upgrade_to_0004_keeps_existing_records(
     recorded = (
         "SELECT COUNT(*) FROM audit_event WHERE actor_type = 'SYSTEM'"
         " AND action_code = 'role.permissions_changed'"
-        # 0021 records its own grant of the privacy permissions (tested separately).
-        " AND COALESCE(JSON_VALUE(changes_json, '$.migration'), '') <> '0021'"
+        # 0021 and 0022 record their own grants separately.
+        " AND COALESCE(JSON_VALUE(changes_json, '$.migration'), '') NOT IN ('0021', '0022')"
     )
     assert _count(migrator_engine, recorded) == 1
 
@@ -252,7 +296,8 @@ def test_downgrade_refuses_to_destroy_history(
     lost: str,
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     with migrator_engine.begin() as connection:
         connection.execute(text(statement))
     with pytest.raises(RuntimeError, match=lost):
@@ -260,7 +305,7 @@ def test_downgrade_refuses_to_destroy_history(
     # 0005 held nothing and came off; 0004 refused to drop the history.
     assert _revisions(migrator_engine) == ["0004"]
     assert EVENTS <= _tables(migrator_engine)
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
 
 
 def test_upgrade_to_0005_keeps_suspensions_and_their_history(
@@ -268,7 +313,8 @@ def test_upgrade_to_0005_keeps_suspensions_and_their_history(
 ) -> None:
     """One suspension still active and one already released, both made under 0004."""
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     command.downgrade(config, "0004")
     with migrator_engine.begin() as connection:
         organization = connection.execute(ORGANIZATION).lastrowid
@@ -302,8 +348,8 @@ def test_upgrade_to_0005_keeps_suspensions_and_their_history(
             | {"u": users[2], "status": "RELEASED", "at": "2026-12-07 11:00:00",
                "by": operator, "note": "x"},
         )
-    command.upgrade(config, "head")
-    assert _revisions(migrator_engine) == [HEAD]
+    command.upgrade(config, "0021")
+    assert _revisions(migrator_engine) == ["0021"]
     with migrator_engine.connect() as connection:
         rows = connection.execute(
             text(
@@ -323,7 +369,7 @@ def test_upgrade_to_0005_keeps_suspensions_and_their_history(
     with pytest.raises(RuntimeError, match="review deadlines"):
         command.downgrade(config, "0004")
     assert _revisions(migrator_engine) == ["0005"]
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
     assert _revisions(migrator_engine) == [HEAD]
 
 
@@ -331,6 +377,9 @@ def test_history_has_a_single_head() -> None:
     script = ScriptDirectory(str(BACKEND / "migrations"))
     assert script.get_heads() == [HEAD]
     assert script.get_bases() == ["0001"]
+    assert script.get_revision("0024").down_revision == "0023"
+    assert script.get_revision("0023").down_revision == "0022"
+    assert script.get_revision("0022").down_revision == "0021"
     assert script.get_revision("0009").down_revision == "0008"
     assert script.get_revision("0008").down_revision == "0007"
     assert script.get_revision("0007").down_revision == "0006"
@@ -341,11 +390,12 @@ def test_upgrade_to_0007_preserves_organizations_with_null_contacts(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     command.downgrade(config, "0006")
     with migrator_engine.begin() as connection:
         org_id = connection.execute(ORGANIZATION).lastrowid
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
     assert _revisions(migrator_engine) == [HEAD]
     with migrator_engine.connect() as connection:
         row = connection.execute(
@@ -362,7 +412,8 @@ def test_upgrade_to_0008_preserves_existing_accounts_with_null_username(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     command.downgrade(config, "0007")
     with migrator_engine.begin() as connection:
         uid = connection.execute(
@@ -371,7 +422,7 @@ def test_upgrade_to_0008_preserves_existing_accounts_with_null_username(
                 " VALUES ('legacy@test.org', 'ACTIVE', 1)"
             )
         ).lastrowid
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
     assert _revisions(migrator_engine) == [HEAD]
     with migrator_engine.connect() as connection:
         row = connection.execute(
@@ -385,7 +436,8 @@ def test_upgrade_to_0009_preserves_existing_accounts_with_null_names(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     command.downgrade(config, "0008")
     with migrator_engine.begin() as connection:
         uid = connection.execute(
@@ -394,7 +446,7 @@ def test_upgrade_to_0009_preserves_existing_accounts_with_null_names(
                 " VALUES ('legacy9@test.org', 'legacy.nine', 'ACTIVE', 1)"
             )
         ).lastrowid
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
     assert _revisions(migrator_engine) == [HEAD]
     with migrator_engine.connect() as connection:
         row = connection.execute(
@@ -410,7 +462,7 @@ def test_upgrade_to_0009_preserves_existing_accounts_with_null_names(
 def test_failed_migration_is_visible_and_keeps_previous_revision(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine, tmp_path: Path
 ) -> None:
-    command.upgrade(_config(migrator_test_settings), "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
     scripts = tmp_path / "migrations"
     shutil.copytree(BACKEND / "migrations", scripts)
     (scripts / "versions" / "9999_fails.py").write_text(
@@ -422,7 +474,7 @@ def test_failed_migration_is_visible_and_keeps_previous_revision(
         "    op.execute('THIS IS NOT SQL')\n",
         encoding="utf-8",
     )
-    config = _config(migrator_test_settings)
+    config = _head_config(migrator_test_settings)
     config.set_main_option("script_location", str(scripts))
     try:
         with pytest.raises(Exception, match="THIS IS NOT SQL"):
@@ -455,7 +507,8 @@ def test_0017_removes_mfa_schema_but_refuses_to_destroy_enrolled_factors(
 ) -> None:
     """AUTH-SEC-004: migration 0017 drops TOTP/MFA structures behind a data-retirement guard."""
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     command.downgrade(config, "0016")  # recreates the (empty) MFA structures
     assert "mfa_factor" in _tables(migrator_engine)
     with migrator_engine.connect() as connection:
@@ -480,28 +533,28 @@ def test_0017_removes_mfa_schema_but_refuses_to_destroy_enrolled_factors(
     # Without recorded approval nothing is destroyed and the revision does not move.
     monkeypatch.delenv("SCHOOL_ERP_APPROVE_MFA_DATA_RETIREMENT", raising=False)
     with pytest.raises(Exception) as refused:
-        command.upgrade(config, "head")
+        command.upgrade(config, "0021")
     assert "data-retirement approval" in str(refused.value)
     assert _revisions(migrator_engine) == ["0016"]
     assert _count(migrator_engine, "SELECT COUNT(*) FROM mfa_factor") == 1
 
     # With explicit approval the schema is removed and unrelated data survives.
     monkeypatch.setenv("SCHOOL_ERP_APPROVE_MFA_DATA_RETIREMENT", "1")
-    command.upgrade(config, "head")
-    assert _revisions(migrator_engine) == [HEAD]
+    command.upgrade(config, "0021")
+    assert _revisions(migrator_engine) == ["0021"]
     assert "mfa_factor" not in _tables(migrator_engine)
     with migrator_engine.connect() as connection:
         columns = {c["name"] for c in inspect(connection).get_columns("auth_session")}
         assert not {"mfa_verified_at", "mfa_method"} & columns
         assert {"auth_method", "last_reauthenticated_at"} <= columns
     assert _count(migrator_engine, f"SELECT COUNT(*) FROM user_account WHERE id = {uid}") == 1
-    command.check(config)  # models and database agree
 
-    # Reversible: downgrade restores the empty structures, upgrade removes them again.
+    # Reversible through 0021: downgrade restores the empty structures, upgrade to head completes.
     command.downgrade(config, "0016")
     assert "mfa_factor" in _tables(migrator_engine)
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
     assert "mfa_factor" not in _tables(migrator_engine)
+    command.check(_head_config(migrator_test_settings))  # models and database agree
 
 
 @pytest.fixture(autouse=True)
@@ -547,7 +600,8 @@ def test_0019_refuses_a_crowded_standalone_organization_then_backfills_school_ty
 ) -> None:
     """FOUNDATION-FIX-001 F-10: no school is ever deleted to make the key fit."""
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     command.downgrade(config, "0018")
     with migrator_engine.begin() as connection:
         trust = _insert_org(connection, "TRUST", "A Trust")
@@ -558,13 +612,13 @@ def test_0019_refuses_a_crowded_standalone_organization_then_backfills_school_ty
         extra = _insert_school(connection, solo, "TWO")
 
     with pytest.raises(RuntimeError, match="more than one school"):
-        command.upgrade(config, "head")
+        command.upgrade(config, "0021")
     assert _revisions(migrator_engine) == ["0018"]
     assert _count(migrator_engine, "SELECT COUNT(*) FROM school") == 4  # nothing was touched
 
     with migrator_engine.begin() as connection:  # the Product Owner's decision, applied
         connection.execute(text("DELETE FROM school WHERE id = :i"), {"i": extra})
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
     assert _revisions(migrator_engine) == [HEAD]
     with migrator_engine.connect() as connection:
         types = dict(connection.execute(text("SELECT school_code, organization_type FROM school")).all())
@@ -582,7 +636,8 @@ def test_0019_downgrade_refuses_to_lose_onboarding_state_and_is_reversible(
     fresh_pools
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     with migrator_engine.begin() as connection:
         pending = _insert_org(
             connection, "STANDALONE_SCHOOL", "Unfinished", status="INACTIVE",
@@ -599,8 +654,8 @@ def test_0019_downgrade_refuses_to_lose_onboarding_state_and_is_reversible(
         school_columns = {c["name"] for c in inspect(connection).get_columns("school")}
     assert not {"onboarding_status", "onboarding_key"} & columns
     assert not {"organization_type", "standalone_slot"} & school_columns
-    command.upgrade(config, "head")
-    command.check(config)
+    command.upgrade(_head_config(migrator_test_settings), "head")
+    command.check(_head_config(migrator_test_settings))
 
 
 def test_0018_downgrade_refuses_to_destroy_approvals_and_standalone_classification(
@@ -608,7 +663,8 @@ def test_0018_downgrade_refuses_to_destroy_approvals_and_standalone_classificati
     fresh_pools
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     command.downgrade(config, "0018")
     with migrator_engine.begin() as connection:
         solo = _insert_org(connection, "STANDALONE_SCHOOL", "Keep Me")
@@ -619,7 +675,7 @@ def test_0018_downgrade_refuses_to_destroy_approvals_and_standalone_classificati
         connection.execute(text("DELETE FROM organization WHERE id = :i"), {"i": solo})
     command.downgrade(config, "0017")
     assert "approval_request" not in _tables(migrator_engine)
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
     assert _tables(migrator_engine) == EVERYTHING
 
 
@@ -635,7 +691,8 @@ def test_0020_downgrade_refuses_while_platform_invitations_exist(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine, fresh_pools
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     with migrator_engine.connect() as connection:
         columns = {c["name"]: c for c in inspect(connection).get_columns("user_invitation")}
     assert "invited_by_user_id" in columns and columns["invited_by_membership_id"]["nullable"]
@@ -643,8 +700,8 @@ def test_0020_downgrade_refuses_while_platform_invitations_exist(
     with migrator_engine.connect() as connection:
         columns = {c["name"] for c in inspect(connection).get_columns("user_invitation")}
     assert "invited_by_user_id" not in columns
-    command.upgrade(config, "head")
-    command.check(config)
+    command.upgrade(_head_config(migrator_test_settings), "head")
+    command.check(_head_config(migrator_test_settings))
 
 
 # --- 0021: legal and privacy foundation (PRIVACY-LEGAL-001-BE) ------------------------
@@ -660,7 +717,7 @@ def test_0021_is_self_contained_and_frozen() -> None:
 def test_0021_seeds_catalogues_but_publishes_nothing(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine
 ) -> None:
-    command.upgrade(_config(migrator_test_settings), "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
     assert _count(migrator_engine, "SELECT COUNT(*) FROM legal_document") == 11
     assert _count(
         migrator_engine, "SELECT COUNT(*) FROM legal_document WHERE audience = 'INTERNAL'"
@@ -681,11 +738,12 @@ def test_0021_gives_existing_administrators_the_privacy_permissions_with_audit(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     command.downgrade(config, "0002")
     with migrator_engine.begin() as connection:
         connection.execute(ORGANIZATION)
-    command.upgrade(config, "head")
+    command.upgrade(_head_config(migrator_test_settings), "head")
     held = _count(
         migrator_engine,
         "SELECT COUNT(*) FROM role_permission rp JOIN permission p ON p.id = rp.permission_id"
@@ -704,7 +762,8 @@ def test_0021_downgrade_refuses_to_destroy_legal_evidence(
     migrator_test_settings: DatabaseSettings, migrator_engine: Engine, fresh_pools
 ) -> None:
     config = _config(migrator_test_settings)
-    command.upgrade(config, "head")
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0021")
     with migrator_engine.begin() as connection:
         connection.execute(
             text("INSERT INTO user_account (account_status, row_version) VALUES ('ACTIVE', 1)")
@@ -722,10 +781,319 @@ def test_0021_downgrade_refuses_to_destroy_legal_evidence(
         )
     with pytest.raises(RuntimeError, match="legal_document_version"):
         command.downgrade(config, "0020")
-    assert _revisions(migrator_engine) == [HEAD]
+    assert _revisions(migrator_engine) == ["0021"]
     with migrator_engine.begin() as connection:
         connection.execute(text("DELETE FROM legal_document_version"))
     command.downgrade(config, "0020")  # nothing to lose: reversible
     assert not (LEGAL & _tables(migrator_engine))
-    command.upgrade(config, "head")
-    command.check(config)
+    command.upgrade(_head_config(migrator_test_settings), "head")
+    command.check(_head_config(migrator_test_settings))
+
+
+# --- 0022: school invitation permission (hardened forward-only) -----------------------
+
+
+def test_0022_is_self_contained_and_frozen() -> None:
+    source = (BACKEND / "migrations" / "versions" / "0022_school_invitation_permission.py").read_text(
+        encoding="utf-8"
+    )
+    assert "from app" not in source and "import app" not in source
+
+
+def test_0022_refuses_unconfirmed_upgrade_from_0021_and_refuses_downgrade(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine, fresh_pools
+) -> None:
+    bare_cfg = _config(migrator_test_settings)
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(bare_cfg, "0021")
+    assert _revisions(migrator_engine) == ["0021"]
+
+    with pytest.raises(RuntimeError, match="Confirm all relevant environments are unapplied"):
+        command.upgrade(bare_cfg, "head")
+    assert _revisions(migrator_engine) == ["0021"]
+
+    missing_targets_cfg = _config(migrator_test_settings, x_args=["school_0022_unapplied=confirmed"])
+    with pytest.raises(RuntimeError, match="school_admin_targets"):
+        command.upgrade(missing_targets_cfg, "head")
+    assert _revisions(migrator_engine) == ["0021"]
+
+    head_cfg = _head_config(migrator_test_settings)
+    command.upgrade(head_cfg, "0022")
+    assert _revisions(migrator_engine) == ["0022"]
+    command.upgrade(head_cfg, "0022")  # repeat is a clean no-op
+    assert _revisions(migrator_engine) == ["0022"]
+
+    with pytest.raises(RuntimeError, match="forward-only"):
+        command.downgrade(head_cfg, "0021")
+    assert _revisions(migrator_engine) == ["0022"]
+    command.upgrade(head_cfg, "head")
+    assert _revisions(migrator_engine) == [HEAD]
+    command.check(head_cfg)
+
+
+def test_0022_grants_protected_and_approved_school_admin_roles_on_mariadb(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine, fresh_pools
+) -> None:
+    bare_cfg = _config(migrator_test_settings)
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(bare_cfg, "0021")
+
+    with migrator_engine.begin() as connection:
+        org_id = _insert_org(connection, "TRUST", "0022 Trust")
+        school_id = _insert_school(connection, org_id, "S22")
+        user_id = connection.execute(
+            text("INSERT INTO user_account (account_status, row_version) VALUES ('ACTIVE', 1)")
+        ).lastrowid
+        membership_id = connection.execute(
+            text(
+                "INSERT INTO organization_membership (organization_id, user_id,"
+                " membership_status, row_version) VALUES (:o, :u, 'ACTIVE', 1)"
+            ),
+            {"o": org_id, "u": user_id},
+        ).lastrowid
+        super_role_id = connection.execute(
+            text(
+                "INSERT INTO role (organization_id, role_code, display_name, is_system_role,"
+                " status, row_version) VALUES (:o, 'TENANT_SUPER_ADMIN', 'Super Admin', 1,"
+                " 'ACTIVE', 1)"
+            ),
+            {"o": org_id},
+        ).lastrowid
+        school_role_id = connection.execute(
+            text(
+                "INSERT INTO role (organization_id, role_code, display_name, is_system_role,"
+                " status, row_version) VALUES (:o, 'SCHOOL_ADMINISTRATOR', 'School Admin', 0,"
+                " 'ACTIVE', 1)"
+            ),
+            {"o": org_id},
+        ).lastrowid
+        connection.execute(
+            text(
+                "INSERT INTO role_assignment (organization_id, membership_id, role_id,"
+                " scope_type, school_id, status, starts_at, row_version) VALUES"
+                " (:o, :m, :r, 'SCHOOL', :s, 'ACTIVE', UTC_TIMESTAMP(6), 1)"
+            ),
+            {"o": org_id, "m": membership_id, "r": school_role_id, "s": school_id},
+        )
+
+    command.upgrade(_head_config(migrator_test_settings, targets=f"{org_id}:{school_role_id}"), "head")
+    assert _revisions(migrator_engine) == [HEAD]
+
+    with migrator_engine.connect() as connection:
+        super_codes = set(
+            connection.scalars(
+                text(
+                    "SELECT p.code FROM role_permission rp JOIN permission p ON p.id = rp.permission_id"
+                    " WHERE rp.organization_id = :o AND rp.role_id = :r AND rp.grant_status = 'ACTIVE'"
+                ),
+                {"o": org_id, "r": super_role_id},
+            )
+        )
+        school_codes = set(
+            connection.scalars(
+                text(
+                    "SELECT p.code FROM role_permission rp JOIN permission p ON p.id = rp.permission_id"
+                    " WHERE rp.organization_id = :o AND rp.role_id = :r AND rp.grant_status = 'ACTIVE'"
+                ),
+                {"o": org_id, "r": school_role_id},
+            )
+        )
+    assert "membership.invite_school" in super_codes
+    assert {"membership.invite_school", "role.assign"} <= school_codes
+
+
+# --- 0023: support grant starts_at_explicit (PLATFORM-BACKEND-002-R2) -------------------
+
+
+def test_0023_is_self_contained_and_frozen() -> None:
+    source = (BACKEND / "migrations" / "versions" / "0023_support_grant_start_intent.py").read_text(
+        encoding="utf-8"
+    )
+    assert "from app" not in source and "import app" not in source
+
+
+def test_0023_preserves_historical_grants_with_null_intent_and_guards_downgrade(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine, fresh_pools
+) -> None:
+    head_cfg = _head_config(migrator_test_settings)
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(head_cfg, "0022")
+    assert _revisions(migrator_engine) == ["0022"]
+
+    with migrator_engine.begin() as connection:
+        org_id = _insert_org(connection, "TRUST", "0023 Historical Trust")
+        user_id = connection.execute(
+            text("INSERT INTO user_account (account_status, row_version) VALUES ('ACTIVE', 1)")
+        ).lastrowid
+        op_user_id = connection.execute(
+            text("INSERT INTO user_account (account_status, row_version) VALUES ('ACTIVE', 1)")
+        ).lastrowid
+        op_id = connection.execute(
+            text("INSERT INTO platform_operator (user_id, status, row_version) VALUES (:u, 'ACTIVE', 1)"),
+            {"u": op_user_id},
+        ).lastrowid
+        membership_id = connection.execute(
+            text(
+                "INSERT INTO organization_membership (organization_id, user_id,"
+                " membership_status, row_version) VALUES (:o, :u, 'ACTIVE', 1)"
+            ),
+            {"o": org_id, "u": user_id},
+        ).lastrowid
+        hist_id = connection.execute(
+            text(
+                "INSERT INTO support_access_grant (organization_id, scope_type, school_id,"
+                " operator_id, authorized_by_membership_id, reason, starts_at, expires_at,"
+                " status, correlation_id, row_version) VALUES (:o, 'TENANT', NULL, :op, :m,"
+                " 'Historical grant', UTC_TIMESTAMP(6), DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 2 HOUR),"
+                " 'ACTIVE', UUID(), 1)"
+            ),
+            {"o": org_id, "op": op_id, "m": membership_id},
+        ).lastrowid
+
+    command.upgrade(head_cfg, "head")
+    assert _revisions(migrator_engine) == [HEAD]
+    command.upgrade(head_cfg, "head")  # repeat is a clean no-op
+    command.check(head_cfg)
+
+    with migrator_engine.connect() as connection:
+        hist_intent = connection.execute(
+            text("SELECT starts_at_explicit FROM support_access_grant WHERE id = :id"),
+            {"id": hist_id},
+        ).scalar_one()
+    assert hist_intent is None
+
+    # Downgrade refuses if any row has recorded starts_at_explicit intent.
+    with migrator_engine.begin() as connection:
+        recorded_id = connection.execute(
+            text(
+                "INSERT INTO support_access_grant (organization_id, scope_type, school_id,"
+                " operator_id, authorized_by_membership_id, reason, starts_at,"
+                " starts_at_explicit, expires_at, status, correlation_id, row_version)"
+                " VALUES (:o, 'TENANT', NULL, :op, :m, 'Recorded intent', UTC_TIMESTAMP(6),"
+                " 1, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 2 HOUR), 'ACTIVE', UUID(), 1)"
+            ),
+            {"o": org_id, "op": op_id, "m": membership_id},
+        ).lastrowid
+
+    with pytest.raises(RuntimeError, match="starts_at_explicit"):
+        command.downgrade(head_cfg, "0022")
+    assert _revisions(migrator_engine) == ["0023"]
+
+    with migrator_engine.begin() as connection:
+        connection.execute(text("DELETE FROM support_access_grant WHERE id = :id"), {"id": recorded_id})
+    command.downgrade(head_cfg, "0022")
+    assert _revisions(migrator_engine) == ["0022"]
+    command.upgrade(head_cfg, "head")
+    assert _revisions(migrator_engine) == [HEAD]
+    command.check(head_cfg)
+
+
+# --- 0024: platform operator invitations (PLAT-026) -------------------------------------
+
+
+def test_0024_is_self_contained_and_frozen() -> None:
+    source = (BACKEND / "migrations" / "versions" / "0024_platform_operator_invitations.py").read_text(
+        encoding="utf-8"
+    )
+    assert "from app" not in source and "import app" not in source
+
+
+def test_0024_upgrades_from_0023_and_guards_downgrade(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine, fresh_pools
+) -> None:
+    head_cfg = _head_config(migrator_test_settings)
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(head_cfg, "0023")
+    assert _revisions(migrator_engine) == ["0023"]
+
+    command.upgrade(head_cfg, "0024")
+    assert _revisions(migrator_engine) == ["0024"]
+    command.upgrade(head_cfg, "0024")
+    assert {"platform_operator_invitation", "platform_operator_invitation_role"} <= _tables(
+        migrator_engine
+    )
+
+    with migrator_engine.begin() as connection:
+        uid = connection.execute(
+            text("INSERT INTO user_account (account_status, row_version) VALUES ('ACTIVE', 1)")
+        ).lastrowid
+        inv_id = connection.execute(
+            text(
+                "INSERT INTO platform_operator_invitation (invited_email, status, token_hash,"
+                " invited_by_user_id, expires_at, row_version) VALUES ('inv24@platform.test',"
+                " 'PENDING', UNHEX(REPEAT('ab', 32)), :u, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 48 HOUR), 1)"
+            ),
+            {"u": uid},
+        ).lastrowid
+
+    with pytest.raises(RuntimeError, match="platform_operator_invitation"):
+        command.downgrade(head_cfg, "0023")
+    assert _revisions(migrator_engine) == ["0024"]
+
+    with migrator_engine.begin() as connection:
+        connection.execute(
+            text("DELETE FROM platform_operator_invitation WHERE id = :id"), {"id": inv_id}
+        )
+    command.downgrade(head_cfg, "0023")
+    assert _revisions(migrator_engine) == ["0023"]
+    command.upgrade(head_cfg, "head")
+    assert _revisions(migrator_engine) == [HEAD]
+    command.check(head_cfg)
+
+
+def test_0025_upgrades_from_0024_and_guards_downgrade(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine, fresh_pools
+) -> None:
+    _reset_disposable_schema(migrator_engine)
+    cfg = _head_config(migrator_test_settings)
+    command.upgrade(cfg, "0024")
+    assert _revisions(migrator_engine) == ["0024"]
+
+    with migrator_engine.begin() as connection:
+        uid = connection.execute(
+            text("INSERT INTO user_account (account_status, row_version) VALUES ('ACTIVE', 1)")
+        ).lastrowid
+        hist_id = connection.execute(
+            text(
+                "INSERT INTO platform_operator_invitation (invited_email, status, token_hash,"
+                " invited_by_user_id, expires_at, row_version) VALUES ('hist24@platform.test',"
+                " 'PENDING', UNHEX(REPEAT('cd', 32)), :u, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 48 HOUR), 1)"
+            ),
+            {"u": uid},
+        ).lastrowid
+
+    command.upgrade(cfg, "head")
+    assert _revisions(migrator_engine) == [HEAD]
+    command.check(cfg)
+
+    with migrator_engine.connect() as connection:
+        row = connection.execute(
+            text(
+                "SELECT delivery_status, delivery_attempts FROM platform_operator_invitation WHERE id = :id"
+            ),
+            {"id": hist_id},
+        ).one()
+        assert row[0] is None  # Historical unknown delivery_status must stay NULL
+        assert row[1] == 0
+
+    with migrator_engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE platform_operator_invitation SET delivery_status = 'DISPATCHED',"
+                " delivery_attempts = 1 WHERE id = :id"
+            ),
+            {"id": hist_id},
+        )
+    with pytest.raises(RuntimeError, match="delivery_status"):
+        command.downgrade(cfg, "0024")
+    assert _revisions(migrator_engine) == [HEAD]
+
+    with migrator_engine.begin() as connection:
+        connection.execute(
+            text("DELETE FROM platform_operator_invitation WHERE id = :id"), {"id": hist_id}
+        )
+    command.downgrade(cfg, "0024")
+    assert _revisions(migrator_engine) == ["0024"]
+    command.upgrade(cfg, "head")
+    assert _revisions(migrator_engine) == [HEAD]
+    command.check(cfg)

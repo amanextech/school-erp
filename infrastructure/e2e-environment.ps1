@@ -177,8 +177,8 @@ volumes:
 
     Step 'Provision, migrate to head, grant'
     & (Join-Path $infrastructure 'provision-database.ps1') -DevDatabase $devDb -TestDatabase $testDb
+    & (Join-Path $infrastructure 'invoke-disposable-migration.ps1') -Database $devDb
     $env:SCHOOL_ERP_DB_NAME = $devDb
-    Invoke-Backend alembic upgrade head
     & (Join-Path $infrastructure 'provision-database.ps1') -DevDatabase $devDb -TestDatabase $testDb
     Invoke-Backend alembic current
     Invoke-Backend alembic check

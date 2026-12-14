@@ -16,7 +16,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.mysql import CHAR, TINYINT
+from sqlalchemy.dialects.mysql import BINARY, CHAR, TINYINT
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -138,6 +138,7 @@ class SupportAccessGrant(Tracked, Base):
     authorized_by_membership_id: Mapped[int] = mapped_column(ID)
     reason: Mapped[str] = mapped_column(String(500))
     starts_at: Mapped[datetime] = mapped_column(INSTANT)
+    starts_at_explicit: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     expires_at: Mapped[datetime] = mapped_column(INSTANT)
     status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
     revoked_at: Mapped[datetime | None] = mapped_column(INSTANT)
@@ -312,8 +313,8 @@ class RecoveryCase(Tracked, Base):
             ["organization_membership.organization_id", "organization_membership.id"],
             name="fk_recovery_case_membership",
         ),
-        CheckConstraint("outcome IN ('RESTORE_ADMINISTRATOR')", name="outcome"),
-        CheckConstraint("status IN ('REQUESTED', 'APPROVED', 'REJECTED')", name="status"),
+        CheckConstraint("outcome IN ('RESTORE_ADMINISTRATOR', 'REPLACE_ADMINISTRATOR')", name="outcome"),
+        CheckConstraint("status IN ('REQUESTED', 'APPROVED', 'REJECTED', 'EXECUTED')", name="status"),
         CheckConstraint(
             "(status = 'REQUESTED') = (decided_by_operator_id IS NULL)"
             " AND (status = 'REQUESTED') = (decided_at IS NULL)"
@@ -327,8 +328,19 @@ class RecoveryCase(Tracked, Base):
             name="independent",
         ),
         CheckConstraint(
-            "identity_status = 'NOT_VERIFIED' AND identity_evidence_reference IS NULL",
+            "identity_status IN ('NOT_VERIFIED', 'VERIFIED')"
+            " AND (identity_status = 'VERIFIED') = (identity_evidence_reference IS NOT NULL)",
             name="identity_unverified",
+        ),
+        CheckConstraint(
+            "(status = 'EXECUTED') = (executed_by_operator_id IS NOT NULL AND executed_at IS NOT NULL)",
+            name="executed",
+        ),
+        CheckConstraint(
+            "executed_by_operator_id IS NULL OR ("
+            "executed_by_operator_id <> suspended_by_operator_id"
+            " AND executed_by_operator_id <> requested_by_operator_id)",
+            name="executor_independent",
         ),
         CheckConstraint(
             "CHAR_LENGTH(TRIM(case_reference)) > 0 AND CHAR_LENGTH(TRIM(justification)) > 0",
@@ -369,6 +381,12 @@ class RecoveryCase(Tracked, Base):
     decision_reason: Mapped[str | None] = mapped_column(String(500))
     identity_status: Mapped[str] = mapped_column(STATUS, default="NOT_VERIFIED")
     identity_evidence_reference: Mapped[str | None] = mapped_column(String(120))
+    executed_by_operator_id: Mapped[int | None] = mapped_column(
+        ID, ForeignKey("platform_operator.id")
+    )
+    executed_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    execution_expires_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    replacement_invitation_id: Mapped[int | None] = mapped_column(ID)
     live_marker: Mapped[int | None] = mapped_column(
         TINYINT, Computed("IF(status <> 'REJECTED', 1, NULL)", persisted=True)
     )
@@ -393,7 +411,7 @@ class NotificationObligation(Created, Base):
         ),
         CheckConstraint(
             "event_type IN ('EMERGENCY_SUSPENSION', 'EMERGENCY_RELEASE',"
-            " 'RECOVERY_REQUESTED', 'RECOVERY_APPROVED', 'RECOVERY_REJECTED')",
+            " 'RECOVERY_REQUESTED', 'RECOVERY_APPROVED', 'RECOVERY_REJECTED', 'RECOVERY_EXECUTED')",
             name="event_type",
         ),
         Index("ix_notification_obligation_recovery_case", "organization_id", "recovery_case_id"),
@@ -416,3 +434,73 @@ class NotificationObligation(Created, Base):
     recipient_scope: Mapped[str] = mapped_column(String(40), default="TENANT_ADMINISTRATORS")
     status: Mapped[str] = mapped_column(STATUS, default="PENDING")
     delivered_at: Mapped[datetime | None] = mapped_column(INSTANT)
+
+
+class PlatformOperatorInvitation(Tracked, Base):
+    """Single-use, 48-hour invitation to onboard a Platform Operator (PLAT-026)."""
+
+    __tablename__ = "platform_operator_invitation"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_platform_op_inv_token_hash"),
+        UniqueConstraint(
+            "invited_email", "live_email_marker", name="uq_platform_op_inv_live_email"
+        ),
+        CheckConstraint("status IN ('PENDING', 'ACCEPTED', 'REVOKED')", name="status"),
+        CheckConstraint("(status = 'REVOKED') = (revoked_at IS NOT NULL)", name="revoked"),
+        CheckConstraint(
+            "(status = 'ACCEPTED') = (accepted_at IS NOT NULL)"
+            " AND (status = 'ACCEPTED') = (accepted_by_user_id IS NOT NULL)",
+            name="accepted",
+        ),
+        CheckConstraint("expires_at > created_at", name="period"),
+        CheckConstraint("CHAR_LENGTH(TRIM(invited_email)) > 0", name="not_blank"),
+        CheckConstraint(
+            "delivery_status IS NULL OR delivery_status IN ('DISPATCHING', 'DISPATCHED', 'FAILED')",
+            name="delivery_status",
+        ),
+        CheckConstraint("delivery_attempts >= 0", name="delivery_attempts"),
+        Index("ix_platform_op_inv_status", "status", "expires_at"),
+        Index("ix_platform_op_inv_email", "invited_email"),
+        TABLE_OPTIONS,
+    )
+
+    invited_email: Mapped[str] = mapped_column(String(254))
+    status: Mapped[str] = mapped_column(STATUS, default="PENDING")
+    token_hash: Mapped[bytes] = mapped_column(BINARY(32))
+    invited_by_user_id: Mapped[int] = mapped_column(ID, ForeignKey("user_account.id"))
+    expires_at: Mapped[datetime] = mapped_column(INSTANT)
+    accepted_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    accepted_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    revoked_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    revoked_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    revocation_reason: Mapped[str | None] = mapped_column(String(240))
+    replaced_by_invitation_id: Mapped[int | None] = mapped_column(
+        ID, ForeignKey("platform_operator_invitation.id")
+    )
+    delivery_status: Mapped[str | None] = mapped_column(String(20))
+    delivery_attempts: Mapped[int] = mapped_column(default=0)
+    last_delivery_attempt_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    last_delivery_error: Mapped[str | None] = mapped_column(String(240))
+    live_email_marker: Mapped[int | None] = mapped_column(
+        TINYINT, Computed("IF(status = 'PENDING', 1, NULL)", persisted=True)
+    )
+
+
+class PlatformOperatorInvitationRole(Created, Base):
+    """Intended Platform roles for a Platform Operator invitation (PLAT-026)."""
+
+    __tablename__ = "platform_operator_invitation_role"
+    __table_args__ = (
+        UniqueConstraint("invitation_id", "role_code", name="uq_platform_op_inv_role"),
+        CheckConstraint(
+            "role_code IN ('PLATFORM_OWNER', 'PLATFORM_SUPPORT', 'PLATFORM_SECURITY',"
+            " 'PLATFORM_LEGAL_EDITOR', 'PLATFORM_LEGAL_PUBLISHER', 'PLATFORM_PRIVACY')",
+            name="role",
+        ),
+        TABLE_OPTIONS,
+    )
+
+    invitation_id: Mapped[int] = mapped_column(
+        ID, ForeignKey("platform_operator_invitation.id")
+    )
+    role_code: Mapped[str] = mapped_column(STATUS)

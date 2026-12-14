@@ -161,8 +161,9 @@ export function Callout({
   role?: "status" | "alert";
   children: ReactNode;
 }) {
+  const effectiveRole = role ?? (tone === "error" ? "alert" : tone === "success" ? "status" : undefined);
   return (
-    <div className="pa-callout" data-tone={tone} role={role}>
+    <div className="pa-callout" data-tone={tone} role={effectiveRole}>
       {children}
     </div>
   );

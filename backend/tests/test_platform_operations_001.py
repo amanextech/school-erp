@@ -145,7 +145,13 @@ def test_owner_reads_registry_metadata_only_and_others_are_refused(sessions: Ses
 
 def test_metrics_match_the_underlying_records(sessions: Sessions) -> None:
     sup.make_tenant(sessions, "Metrics Alpha")
-    pending = _operator(sessions, LEGAL_EDITOR)  # verified email, no credentials yet
+    otp_ready = _operator(sessions, LEGAL_EDITOR)  # verified email -> OTP sign-in ready (ACTIVE)
+    pending_op = sup.run(
+        sessions.kw["info"]["migrator"],
+        platform_admin.add_operator,
+        login_email=f"pending-{uuid4().hex[:8]}@platform.test",
+        role_code=LEGAL_EDITOR,
+    )
     owner = _owner(sessions)
     response = owner.get("/api/v1/platform/metrics")
     assert response.status_code == 200, response.text
@@ -160,11 +166,11 @@ def test_metrics_match_the_underlying_records(sessions: Sessions) -> None:
     assert m["pending_onboarding"] == count(
         "SELECT COUNT(*) FROM organization WHERE onboarding_status='PENDING'"
     )
-    assert m["pending_operator_activation"] >= 1  # the editor without credentials
+    assert m["pending_operator_activation"] >= 1  # pending_op (unverified, no credentials)
     assert m["pending_actions"] == m["pending_onboarding"] + m["pending_operator_activation"]
-    assert m["active_operators"] >= 1  # the owner (bound identity, verified email)
+    assert m["active_operators"] >= 2  # owner + otp_ready
     assert "PENDING" in m["pending_actions_definition"]
-    assert pending
+    assert otp_ready and pending_op
 
 
 # --------------------------------------------------------------------------- C5
@@ -236,8 +242,10 @@ def test_operator_directory_and_last_owner_safeguard(sessions: Sessions) -> None
     assert rows[owner_id]["activation_state"] == "ACTIVE"
     assert rows[editor]["is_owner"] is False
     assert (rows[editor]["first_name"], rows[editor]["last_name"]) == ("Asha", "Rao")
-    assert rows[editor]["activation_state"] == "PENDING_CREDENTIALS"
-    assert body["total"] == len(rows) and body["active"] + body["pending"] + body["inactive"] == body["total"]
+    assert rows[editor]["activation_state"] == "ACTIVE"
+    assert (
+        body["active"] + body["pending"] + body["inactive"] + body["no_roles"] == body["total"]
+    )
 
     # The last active owner can be neither demoted nor deactivated.
     migrator = sessions.kw["info"]["migrator"]

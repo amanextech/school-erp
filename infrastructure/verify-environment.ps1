@@ -97,8 +97,7 @@ function Invoke-Backend {
 }
 
 function Update-Schema([string]$Database) {
-    $env:SCHOOL_ERP_DB_NAME = $Database
-    try { Invoke-Backend alembic upgrade head } finally { $env:SCHOOL_ERP_DB_NAME = $null }
+    & (Join-Path $infrastructure 'invoke-disposable-migration.ps1') -Database $Database
 }
 
 # Revision, constraints, row counts and content checksums of one database.

@@ -61,6 +61,10 @@ jobs:
         id: fe-lint
         run: pnpm lint
 
+      - name: Run Vitest contract and component suite
+        id: fe-vitest
+        run: pnpm exec vitest run
+
       - name: Run Next.js production build
         id: fe-build
         run: pnpm build
@@ -90,7 +94,8 @@ jobs:
             echo "| TypeScript validation (\`pnpm exec tsc --noEmit\`) | $(format_outcome "${{ steps.fe-tsc.outcome }}") |"
             echo "| ESLint validation (\`pnpm lint\`) | $(format_outcome "${{ steps.fe-lint.outcome }}") |"
             echo "| Next.js production build (\`pnpm build\`) | $(format_outcome "${{ steps.fe-build.outcome }}") |"
-            echo "| Frontend unit / E2E tests | Not implemented (no test suite exists yet) |"
+            echo "| Frontend Vitest suite (\`pnpm exec vitest run\`) | $(format_outcome "${{ steps.fe-vitest.outcome }}") |"
+            echo "| Browser E2E acceptance | Run locally via \`infrastructure/e2e-environment.ps1 -Turnstile\` (requires Edge + MariaDB) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   backend:

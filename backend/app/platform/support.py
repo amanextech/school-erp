@@ -111,6 +111,10 @@ def authorize_support(
             )
         )
         if repeat is not None:
+            if repeat.starts_at_explicit is None:
+                raise Conflict(
+                    "Idempotency-Key was already used for a historical support grant whose start-time intent cannot be verified."
+                )
             held = _actions_of(session, organization.id, repeat.id)
             if (
                 repeat.authorized_by_membership_id != _membership_id(session, context)
@@ -121,6 +125,8 @@ def authorize_support(
                 or repeat.scope_type != scope.value
                 or repeat.school_id != school_id
                 or held != codes
+                or repeat.starts_at_explicit != (starts_at is not None)
+                or (starts_at is not None and repeat.starts_at != starts_at)
                 or repeat.expires_at != expires_at
                 or repeat.reason != reason
                 or repeat.renews_grant_id != renews_grant_id
@@ -182,6 +188,7 @@ def authorize_support(
             authorized_by_membership_id=_membership_id(session, context),
             reason=reason,
             starts_at=start,
+            starts_at_explicit=starts_at is not None,
             expires_at=expires_at,
             correlation_id=correlation_id,
             renews_grant_id=renews_grant_id,

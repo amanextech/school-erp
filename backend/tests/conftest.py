@@ -168,6 +168,8 @@ ORGANIZATION_TABLES = (
     "role",
     "organization_membership",
     "platform_bootstrap",
+    "platform_operator_invitation_role",
+    "platform_operator_invitation",
     "platform_role_assignment",
     "platform_operator",
     "school_campus_assignment",

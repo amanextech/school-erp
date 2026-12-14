@@ -154,7 +154,19 @@ AUTHORITY_WRITES = {
     ),
     "recovery_case": (
         "*",
-        {"status", "decided_by_operator_id", "decided_at", "decision_reason"} | COMMON,
+        {
+            "status",
+            "decided_by_operator_id",
+            "decided_at",
+            "decision_reason",
+            "identity_status",
+            "identity_evidence_reference",
+            "executed_by_operator_id",
+            "executed_at",
+            "execution_expires_at",
+            "replacement_invitation_id",
+        }
+        | COMMON,
     ),
     "notification_obligation": ("*", set()),
     "external_identity": ("*", {"status", "revoked_at", "revocation_reason"} | COMMON),
@@ -204,12 +216,31 @@ AUTHORITY_WRITES = {
          "published_by_user_id"} | COMMON,
     ),
     "privacy_request": ("*", {"status", "closed_at"} | COMMON),
+    "platform_operator": ("*", {"status"} | COMMON),
+    "platform_role_assignment": ("*", {"status"} | COMMON),
+    "platform_operator_invitation": (
+        "*",
+        {
+            "status",
+            "token_hash",
+            "revoked_at",
+            "revoked_by_user_id",
+            "revocation_reason",
+            "accepted_at",
+            "accepted_by_user_id",
+            "replaced_by_invitation_id",
+            "delivery_status",
+            "delivery_attempts",
+            "last_delivery_attempt_at",
+            "last_delivery_error",
+        }
+        | COMMON,
+    ),
+    "platform_operator_invitation_role": ("*", set()),
     **{table: (columns, set()) for table, columns in EVIDENCE_INSERT.items()},
 }
 READ_ONLY = {
     "permission",
-    "platform_operator",
-    "platform_role_assignment",
     "platform_bootstrap",
     "legal_document",
     "processing_purpose",
@@ -304,8 +335,6 @@ def test_no_writer_can_delete_rows(
         ("authority_engine", "emergency_suspension", "review_due_at"),
         ("authority_engine", "recovery_case", "requested_by_operator_id"),
         ("authority_engine", "recovery_case", "membership_id"),
-        ("authority_engine", "recovery_case", "identity_status"),
-        ("authority_engine", "recovery_case", "identity_evidence_reference"),
     ],
 )
 @pytest.mark.parametrize("database", DATABASES)

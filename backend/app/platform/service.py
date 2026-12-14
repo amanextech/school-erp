@@ -50,7 +50,7 @@ def operator_identity_pending(session: Session, user_id: int) -> bool:
     audited path; it must not be inferred from the provider, issuer or email domain.
     A missing account is treated as pending.
     """
-    account = session.get(UserAccount, user_id)
+    account = session.get(UserAccount, user_id, populate_existing=True)
     return account is None or account.verified_email is None
 
 

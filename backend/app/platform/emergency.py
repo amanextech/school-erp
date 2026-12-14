@@ -26,7 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from app.audit.denials import REFUSALS, guarded
@@ -326,22 +326,32 @@ class Overdue:
 
 
 @guarded("emergency_suspension.list_overdue")
-def list_overdue(session: Session, context: PlatformContext) -> list[Overdue]:
-    """Active suspensions nobody has reviewed in time: the escalation queue until an
-    Operations Inbox exists. A Platform Owner may see it, but not act without
-    ``PLATFORM_SECURITY``."""
+def list_overdue(
+    session: Session,
+    context: PlatformContext,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[Overdue], int]:
+    """Active suspensions nobody has reviewed in time: bounded, deterministic escalation queue.
+    A Platform Owner may see it, but not act without ``PLATFORM_SECURITY``."""
     require_platform_role(session, context, SECURITY, OWNER)
+    if not isinstance(limit, int) or not isinstance(offset, int) or not 0 < limit <= 100 or offset < 0:
+        raise InvalidInput("limit must be 1 to 100 and offset not negative.")
     item = EmergencySuspension
+    unreviewed = ~exists(
+        select(SuspensionReview.id).where(SuspensionReview.emergency_suspension_id == item.id)
+    )
+    where = (item.status == "ACTIVE", item.review_due_at < UTC_NOW, unreviewed)
+    total = int(session.scalar(select(func.count()).select_from(item).where(*where)) or 0)
     rows = session.execute(
         select(item.id, item.organization_id, item.incident_reference, item.review_due_at)
-        .where(
-            item.status == "ACTIVE",
-            item.review_due_at < UTC_NOW,
-            _first_review_at().is_(None),
-        )
+        .where(*where)
         .order_by(item.review_due_at, item.id)
+        .limit(limit)
+        .offset(offset)
     )
-    return [Overdue(*row) for row in rows]
+    return [Overdue(*row) for row in rows], total
 
 
 @dataclass(frozen=True)
@@ -401,3 +411,96 @@ def list_for_organization(session: Session, context: AuthContext) -> list[Custom
         )
         for item, delivery, reviewed_at, now in rows
     ]
+
+
+EMERGENCY_MAX_PAGE = 100
+
+
+def _suspension_dict(
+    item: EmergencySuspension, reviewed_at: datetime | None, now: datetime
+) -> dict:
+    return {
+        "id": item.id,
+        "organization_id": item.organization_id,
+        "user_id": item.user_id,
+        "incident_reference": item.incident_reference,
+        "reason": item.reason,
+        "confidential": bool(item.confidential),
+        "status": item.status,
+        "suspended_by_operator_id": item.suspended_by_operator_id,
+        "created_at": item.created_at,
+        "review_due_at": item.review_due_at,
+        "review_state": review_state(item.review_due_at, reviewed_at, now),
+        "released_at": item.released_at,
+        "released_by_operator_id": item.released_by_operator_id,
+        "review_note": item.review_note,
+        "release_review_id": item.release_review_id,
+    }
+
+
+@guarded("emergency_suspension.platform_list")
+def list_suspensions(
+    session: Session,
+    context: PlatformContext,
+    *,
+    organization_id: int | None = None,
+    status: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[dict], int]:
+    """Paginated emergency suspension status list for authorized Platform Security/Owner."""
+    require_platform_role(session, context, SECURITY, OWNER)
+    if not 0 < limit <= EMERGENCY_MAX_PAGE or offset < 0:
+        raise InvalidInput(f"limit must be 1 to {EMERGENCY_MAX_PAGE} and offset not negative.")
+    if organization_id is not None and organization_id <= 0:
+        raise InvalidInput("organization_id must be positive.")
+    if status is not None:
+        status = status.strip().upper()
+        if status not in ("ACTIVE", "RELEASED"):
+            raise InvalidInput("status must be ACTIVE or RELEASED.")
+
+    conditions = []
+    if organization_id is not None:
+        conditions.append(EmergencySuspension.organization_id == organization_id)
+    if status is not None:
+        conditions.append(EmergencySuspension.status == status)
+
+    count_q = select(func.count()).select_from(EmergencySuspension)
+    if conditions:
+        count_q = count_q.where(*conditions)
+    total = int(session.scalar(count_q) or 0)
+
+    q = (
+        select(EmergencySuspension, _first_review_at(), UTC_NOW)
+        .order_by(EmergencySuspension.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    if conditions:
+        q = q.where(*conditions)
+    rows = session.execute(q).all()
+    return [_suspension_dict(item, reviewed_at, now) for item, reviewed_at, now in rows], total
+
+
+@guarded("emergency_suspension.platform_get")
+def get_suspension_detail(
+    session: Session, context: PlatformContext, *, suspension_id: int
+) -> tuple[dict, list[SuspensionReview]]:
+    """Retrieve current status and full review history for an emergency suspension."""
+    require_platform_role(session, context, SECURITY, OWNER)
+    row = session.execute(
+        select(EmergencySuspension, _first_review_at(), UTC_NOW).where(
+            EmergencySuspension.id == suspension_id
+        )
+    ).first()
+    if row is None:
+        raise NotFound("Suspension not found.")
+    item, reviewed_at, now = row
+    reviews = list(
+        session.scalars(
+            select(SuspensionReview)
+            .where(SuspensionReview.emergency_suspension_id == suspension_id)
+            .order_by(SuspensionReview.id.asc())
+        )
+    )
+    return _suspension_dict(item, reviewed_at, now), reviews

@@ -76,12 +76,14 @@ describe("Platform shell", () => {
       "Legal Documents",
       "Support Access",
       "Audit Logs",
+      "Emergency & Recovery",
+      "Approvals Overview",
       "Configuration",
       "My Account",
     ]);
     expect(within(sidebar).getByRole("button", { name: "Sign Out" })).toBeTruthy();
     // Every sidebar entry is an SVG icon, not a letter or emoji.
-    expect(sidebar.querySelectorAll("a svg").length).toBe(9);
+    expect(sidebar.querySelectorAll("a svg").length).toBe(11);
 
     const footer = screen.getByTestId("legal-footer");
     expect(footer.getAttribute("data-variant")).toBe("platform");
