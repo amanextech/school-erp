@@ -7,17 +7,21 @@ import { FormDialog, FormField, Input, Select } from "@/design-system";
 import type { ApiResult } from "@/lib/api/client";
 import {
   assignRole,
+  getSchool,
   inviteMember,
   inviteSuperAdmin,
+  pageSchools,
   type Invitation,
   type Member,
   type Permission,
   type Role,
   type RoleAssignment,
+  type School,
   type ScopeType,
 } from "@/lib/api/organizations";
 import { daysFromNow, emailError } from "@/lib/format";
 import { useAccess } from "@/lib/session";
+import { useResource } from "@/lib/use-resource";
 
 /** Protected and inactive roles cannot be given through ordinary workflows. */
 export const assignableRoles = (roles: Role[]) =>
@@ -60,11 +64,13 @@ const scopeType = (scope: Scope, allowed: Allowed): ScopeType =>
   !allowed.school ? "TENANT" : !allowed.tenant ? "SCHOOL" : scope.type;
 
 function ScopeFields({
+  organizationId,
   scope,
   onChange,
   allowed,
   error,
 }: {
+  organizationId: number;
   scope: Scope;
   onChange: (scope: Scope) => void;
   allowed: Allowed;
@@ -72,6 +78,27 @@ function ScopeFields({
 }) {
   const type = scopeType(scope, allowed);
   const setSchool = (schoolId: string) => onChange({ ...scope, schoolId });
+  const { canSomewhere } = useAccess(organizationId);
+  const canListSchools = canSomewhere("school.view");
+  const schoolsResource = useResource<School[]>(async () => {
+    if (!allowed.school) return { ok: true, data: [] };
+    if (canListSchools) {
+      const res = await pageSchools(organizationId, 100, 0);
+      if (!res.ok) return res;
+      return { ok: true, data: res.data.items };
+    }
+    if (allowed.schools.length > 0) {
+      const results = await Promise.all(allowed.schools.map((id) => getSchool(organizationId, id)));
+      const loaded = results.filter((r): r is { ok: true; data: School } => r.ok).map((r) => r.data);
+      if (loaded.length > 0) return { ok: true, data: loaded };
+    }
+    return { ok: true, data: [] };
+  }, `scope-schools-${organizationId}-${allowed.school}-${canListSchools}-${allowed.schools.join(",")}`);
+
+  const availableSchools = (
+    schoolsResource.resource.state === "ready" ? schoolsResource.resource.data : []
+  ).filter((s) => allowed.schools.length === 0 || allowed.schools.includes(s.id));
+
   return (
     <>
       <FormField
@@ -100,26 +127,34 @@ function ScopeFields({
         )}
       </FormField>
       {type === "SCHOOL" && (
-        <FormField label="School ID" error={error} hint="School names will appear with School Management.">
-          {(props) =>
-            allowed.tenant ? (
-              <Input
-                {...props}
-                inputMode="numeric"
-                value={scope.schoolId}
-                onChange={(event) => setSchool(event.target.value)}
-              />
-            ) : (
-              <Select {...props} value={scope.schoolId} onChange={(e) => setSchool(e.target.value)}>
-                <option value="">Choose a school</option>
-                {allowed.schools.map((id) => (
-                  <option key={id} value={id}>
-                    School {id}
-                  </option>
-                ))}
-              </Select>
-            )
-          }
+        <FormField label="School" error={error}>
+          {(props) => (
+            <Select
+              {...props}
+              value={scope.schoolId}
+              disabled={schoolsResource.resource.state === "loading"}
+              onChange={(e) => setSchool(e.target.value)}
+            >
+              <option value="">
+                {schoolsResource.resource.state === "loading"
+                  ? "Loading schools…"
+                  : availableSchools.length === 0 && allowed.schools.length === 0
+                    ? "No schools available"
+                    : "Choose a school"}
+              </option>
+              {availableSchools.length > 0
+                ? availableSchools.map((school) => (
+                    <option key={school.id} value={school.id}>
+                      {school.display_name}
+                    </option>
+                  ))
+                : allowed.schools.map((id) => (
+                    <option key={id} value={id}>
+                      School {id}
+                    </option>
+                  ))}
+            </Select>
+          )}
         </FormField>
       )}
     </>
@@ -200,7 +235,7 @@ export function InviteDialog({
     const problems = {
       email: emailError(email),
       role: staff && !role ? "Choose a role." : undefined,
-      school: target ? undefined : "Enter the school ID as a number.",
+      school: target ? undefined : "Choose a school.",
     };
     setErrors(problems);
     if (problems.email || problems.role || !target) return;
@@ -250,6 +285,7 @@ export function InviteDialog({
           <RoleSelect roles={staff.roles} value={roleId} onChange={setRoleId} error={errors.role} />
           {schoolId === undefined && (
           <ScopeFields
+            organizationId={organizationId}
             scope={scope}
             onChange={setScope}
             allowed={allowed}
@@ -338,7 +374,7 @@ export function AssignRoleDialog({
     const problems = {
       member: memberId ? undefined : "Choose a staff member.",
       role: role ? undefined : "Choose a role.",
-      school: target ? undefined : "Enter the school ID as a number.",
+      school: target ? undefined : "Choose a school.",
       end: end && !(end.getTime() > Date.now()) ? "Choose today or a later date." : undefined,
     };
     setErrors(problems);
@@ -384,6 +420,7 @@ export function AssignRoleDialog({
       <RoleSelect roles={choices} value={roleId} onChange={setRoleId} error={errors.role} />
       {schoolId === undefined && (
       <ScopeFields
+        organizationId={organizationId}
         scope={scope}
         onChange={setScope}
         allowed={allowed}

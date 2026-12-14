@@ -48,6 +48,8 @@ export function LegalPageLayout({
   effectiveDate,
   language,
   status = "PUBLISHED",
+  backHref,
+  backLabel,
   state = "ready",
   unavailableTitle = "Document not yet published",
   unavailableMessage = "This legal document is not currently available.",
@@ -58,7 +60,16 @@ export function LegalPageLayout({
   children,
 }: LegalPageLayoutProps) {
   const hasMetadata = Boolean(version || effectiveDate || language);
-  const heading = <PageHeading title={title} />;
+  const heading = (
+    <PageHeading
+      title={title}
+      back={
+        backHref && backLabel
+          ? { href: backHref, label: backLabel, variant: "primary" }
+          : undefined
+      }
+    />
+  );
 
   return (
     <article data-testid="legal-page-layout" className="pa-legal-article">

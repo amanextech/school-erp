@@ -309,7 +309,7 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
           <p className="text-sm">
             Before entering your details, please review our{" "}
             <Link
-              href={findLegalDocumentByCode("DATA_COLLECTION_NOTICE")?.href ?? "/legal/data-collection-notice"}
+              href={`${findLegalDocumentByCode("DATA_COLLECTION_NOTICE")?.href ?? "/legal/data-collection-notice"}?context=register`}
               target="_blank"
               rel="noopener noreferrer"
               className={linkClass}

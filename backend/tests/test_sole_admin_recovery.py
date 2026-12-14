@@ -254,16 +254,23 @@ def test_identity_cannot_be_declared_verified_by_anyone(
     sessions: Sessions, world, authority_engine: Engine
 ) -> None:
     _request(sessions, world[2], world[0], world[1])
-    statement = (
-        "UPDATE recovery_case SET identity_status = 'VERIFIED',"
-        " identity_evidence_reference = 'self'"
-    )
-    with pytest.raises(OperationalError) as denied:
+    # Migration 0025 (A02-11) allows verified identity with an evidence reference on `authority_engine`,
+    # while unreferenced verification and unattributed execution remain blocked by check constraints.
+    with pytest.raises(DBAPIError):
         with authority_engine.begin() as connection:
-            connection.execute(text(statement))
-    assert denied.value.orig.args[0] == 1143
-    with pytest.raises(DBAPIError):  # not even the migration account, until M1B
-        sql(sessions, statement)
+            connection.execute(
+                text(
+                    "UPDATE recovery_case SET identity_status = 'VERIFIED',"
+                    " identity_evidence_reference = NULL"
+                )
+            )
+    with authority_engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE recovery_case SET identity_status = 'VERIFIED',"
+                " identity_evidence_reference = 'self'"
+            )
+        )
     with pytest.raises(DBAPIError):
         sql(sessions, "UPDATE recovery_case SET status = 'EXECUTED'")
 
@@ -274,7 +281,13 @@ def test_there_is_no_way_to_verify_execute_or_replace() -> None:
         for name, function in inspect.getmembers(recovery, inspect.isfunction)
         if function.__module__ == recovery.__name__ and not name.startswith("_")
     }
-    assert public == {"request_recovery", "decide_recovery"}
+    assert public == {
+        "request_recovery",
+        "decide_recovery",
+        "execute_recovery",
+        "get_recovery_case",
+        "list_recovery_cases",
+    }
     assert not hasattr(emergency, "release")
     assert not hasattr(platform_service, "set_user_status")
 

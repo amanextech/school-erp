@@ -32,7 +32,9 @@ async function registerUsername(page: Page, username: string) {
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Confirm password", { exact: true }).fill(PASSWORD);
-  await page.getByRole("button", { name: "Create account" }).click();
+  const createBtn = page.getByRole("button", { name: "Create account" });
+  await expect(createBtn).toBeEnabled({ timeout: 30_000 });
+  await createBtn.click();
   await expect(page.getByRole("heading", { name: "Account created" })).toBeVisible();
 }
 
@@ -59,8 +61,8 @@ test("registration: username, duplicate and invalid input, no privileged access"
 
   // A new account holds no Trust and no platform authority.
   await signIn(page, person.username, PASSWORD);
-  await expect(page).toHaveURL(/\/trusts$/);
-  await expect(page.getByText("No Trusts to show")).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByText("No active institution")).toBeVisible();
   const me = await apiFromPage(page, "GET", "/api/v1/auth/me");
   expect(me.json?.is_platform_operator).toBe(false);
   expect(me.json?.platform_roles).toEqual([]);
@@ -90,7 +92,7 @@ test("sign in: OTP by email and by mobile; contact verification links a password
   let before = capturedCount(emailPerson.email);
   await page.getByRole("button", { name: "Email me a sign-in code instead" }).click();
   await enterCode(page, await captured(emailPerson.email, before), "Sign in");
-  await expect(page).toHaveURL(/\/trusts$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await signOut(page);
 
   // Mobile OTP for the mobile-registered account.
@@ -99,12 +101,12 @@ test("sign in: OTP by email and by mobile; contact verification links a password
   before = capturedCount(mobilePerson.mobile);
   await page.getByRole("button", { name: "Text me a sign-in code instead" }).click();
   await enterCode(page, await captured(mobilePerson.mobile, before), "Sign in");
-  await expect(page).toHaveURL(/\/trusts$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await signOut(page);
 
   // The username account links and verifies an email and a mobile.
   await signIn(page, person.username, PASSWORD);
-  await expect(page).toHaveURL(/\/trusts$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await linkContact(page, "email", person.email);
   await linkContact(page, "mobile", person.mobile);
   await expect(page.getByText("None verified")).toHaveCount(0);
@@ -115,7 +117,7 @@ test("sign in: OTP by email and by mobile; contact verification links a password
 test("sign in: username, verified email and verified mobile with password; failures", async ({ page }) => {
   for (const identifier of [person.username, person.email.toUpperCase(), person.mobile]) {
     await signIn(page, identifier, PASSWORD);
-    await expect(page).toHaveURL(/\/trusts$/);
+    await expect(page).toHaveURL(/\/dashboard$/);
     const me = await apiFromPage(page, "GET", "/api/v1/auth/me");
     expect(me.json?.session).toMatchObject({ auth_method: "PASSWORD" });
     await signOut(page);
@@ -144,7 +146,9 @@ test("sign in: an all-digit username is used only when chosen", async ({ page })
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Confirm password", { exact: true }).fill(PASSWORD);
-  await page.getByRole("button", { name: "Create account" }).click();
+  const createBtn = page.getByRole("button", { name: "Create account" });
+  await expect(createBtn).toBeEnabled({ timeout: 30_000 });
+  await createBtn.click();
   await expect(page.getByRole("heading", { name: "Account created" })).toBeVisible();
 
   await page.goto("/");
@@ -159,7 +163,7 @@ test("sign in: an all-digit username is used only when chosen", async ({ page })
   await page.getByRole("button", { name: "Use it as a username" }).click();
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/trusts$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await signOut(page);
 });
 
@@ -170,7 +174,7 @@ test("account: profile, password change with reauthentication, sessions, revocat
   const b = await second.newPage();
   await signIn(a, person.username, PASSWORD);
   await signIn(b, person.email, PASSWORD);
-  await expect(b).toHaveURL(/\/trusts$/);
+  await expect(b).toHaveURL(/\/dashboard$/);
 
   await a.goto("/account");
   await expect(a.getByRole("heading", { name: "My account" })).toBeVisible();
@@ -208,7 +212,7 @@ test("account: profile, password change with reauthentication, sessions, revocat
   await signIn(a, person.username, PASSWORD);
   await expect(a.getByText(/did not match|invalid|incorrect|not correct/i).first()).toBeVisible();
   await signIn(a, person.username, NEW_PASSWORD);
-  await expect(a).toHaveURL(/\/trusts$/);
+  await expect(a).toHaveURL(/\/dashboard$/);
   await signOut(a);
   await first.close();
   await second.close();
@@ -218,7 +222,7 @@ test("recovery: captured link resets once, ends sessions, old password refused",
   const signedIn = await browser.newContext();
   const s = await signedIn.newPage();
   await signIn(s, person.username, NEW_PASSWORD);
-  await expect(s).toHaveURL(/\/trusts$/);
+  await expect(s).toHaveURL(/\/dashboard$/);
 
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -259,7 +263,7 @@ test("recovery: captured link resets once, ends sessions, old password refused",
   await signIn(page, person.username, NEW_PASSWORD);
   await expect(page.getByText(/did not match|invalid|incorrect|not correct/i).first()).toBeVisible();
   await signIn(page, person.username, PASSWORD);
-  await expect(page).toHaveURL(/\/trusts$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await signedIn.close();
   await context.close();
 });

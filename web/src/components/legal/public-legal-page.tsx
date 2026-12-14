@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { Select } from "@/design-system";
@@ -11,6 +12,8 @@ import {
   type LegalVersionSummary,
 } from "@/lib/api/legal";
 import { formatDate } from "@/lib/format";
+import { LEGAL_ORIGIN_PARAM, legalOrigin, legalReturn } from "@/lib/legal-return";
+import { useSession } from "@/lib/session";
 
 import type { LegalFooterDocument } from "./legal-catalog";
 import { LegalPageLayout } from "./legal-page-layout";
@@ -35,6 +38,12 @@ type LoadState =
  */
 export function PublicLegalPage({ document }: { document: LegalFooterDocument }) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
+  const searchParams = useSearchParams();
+  const { status: sessionStatus } = useSession();
+  const me = sessionStatus.state === "ready" ? sessionStatus.me : null;
+  const hideBack = searchParams.get("context") === "register";
+  const claimed = legalOrigin(searchParams.get(LEGAL_ORIGIN_PARAM));
+  const ret = hideBack ? null : legalReturn(me, claimed);
 
   const load = useCallback(async () => {
     setState({ status: "loading" });
@@ -104,7 +113,14 @@ export function PublicLegalPage({ document }: { document: LegalFooterDocument })
   }
 
   if (state.status === "loading") {
-    return <LegalPageLayout title={document.title} state="loading" />;
+    return (
+      <LegalPageLayout
+        title={document.title}
+        state="loading"
+        backHref={ret?.href}
+        backLabel={ret?.label}
+      />
+    );
   }
 
   if (state.status === "unavailable") {
@@ -112,6 +128,8 @@ export function PublicLegalPage({ document }: { document: LegalFooterDocument })
       <LegalPageLayout
         title={document.title}
         state="unavailable"
+        backHref={ret?.href}
+        backLabel={ret?.label}
         unavailableTitle="Document not currently available"
         unavailableMessage="This document is not currently available."
       />
@@ -123,6 +141,8 @@ export function PublicLegalPage({ document }: { document: LegalFooterDocument })
       <LegalPageLayout
         title={document.title}
         state="error"
+        backHref={ret?.href}
+        backLabel={ret?.label}
         errorMessage={state.message}
         onRetry={() => void load()}
       />
@@ -158,6 +178,8 @@ export function PublicLegalPage({ document }: { document: LegalFooterDocument })
       effectiveDate={formatDate(version.effective_from)}
       language={version.language}
       status="PUBLISHED"
+      backHref={ret?.href}
+      backLabel={ret?.label}
       aside={versionSelector}
     >
       <SafeMarkdown content={version.content} skipTitleHeading={version.title} />

@@ -41,7 +41,7 @@ test("the Platform Owner drafts, reviews and publishes a legal document", async 
   await drafts.getByRole("button", { name: "Publish", exact: true }).click();
   await page.getByRole("button", { name: "Publish now" }).click();
   await expect(page.getByTestId("legal-selected")).toContainText(LABEL);
-  await expect(page.getByTestId("legal-drafts")).toContainText("No draft to review");
+  await expect(page.getByText("No draft to review.")).toBeVisible();
   await shot(page, "group-b-owner-published");
 });
 
@@ -50,23 +50,27 @@ test("a policy opened from Platform Administration returns straight to it", asyn
   await expect(page).toHaveURL(/\/platform$/);
   await expect(page.getByRole("heading", { level: 1, name: "Platform Overview" })).toBeVisible();
 
-  await page.getByTestId("platform-legal-links").getByRole("link", { name: "Privacy Policy" }).click();
-  await expect(page).toHaveURL(/\/legal\/privacy-policy\?from=platform$/);
-  await expect(page.getByTestId("legal-shell")).toBeVisible();
-  await expect(page.getByTestId("legal-page-layout")).toContainText(BODY);
-  await expect(page.getByTestId("legal-page-layout")).toContainText(LABEL);
+  const [legalPage] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.getByTestId("platform-legal-links").getByRole("link", { name: "Privacy Policy" }).click(),
+  ]);
+  await expect(legalPage).toHaveURL(/\/legal\/privacy-policy\?from=platform$/);
+  await expect(legalPage.getByTestId("legal-shell")).toBeVisible();
+  await expect(legalPage.getByTestId("legal-page-layout")).toContainText(BODY);
+  await expect(legalPage.getByTestId("legal-page-layout")).toContainText(LABEL);
   // The shared identity, but no Platform navigation on the public page.
-  await expect(page.getByTestId("legal-header")).toContainText("वीणाक्षर");
-  await expect(page.getByRole("navigation", { name: "Platform shortcuts" })).toHaveCount(0);
-  await expect(page.getByTestId("platform-legal-links").getByRole("link")).toHaveCount(7);
-  await shot(page, "group-b-legal-from-platform");
+  await expect(legalPage.getByTestId("legal-header")).toContainText("वीणाक्षर");
+  await expect(legalPage.getByRole("navigation", { name: "Platform shortcuts" })).toHaveCount(0);
+  await expect(legalPage.getByTestId("platform-legal-links").getByRole("link")).toHaveCount(7);
+  await shot(legalPage, "group-b-legal-from-platform");
 
-  const back = page.getByTestId("page-back");
+  const back = legalPage.getByTestId("page-back");
   await expect(back).toHaveText(/Back to Platform Administration/);
   await back.click();
-  await expect(page).toHaveURL(/\/platform$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Platform Overview" })).toBeVisible();
-  await expect(page.getByText("Institutional Sign In")).toHaveCount(0);
+  await expect(legalPage).toHaveURL(/\/platform$/);
+  await expect(legalPage.getByRole("heading", { level: 1, name: "Platform Overview" })).toBeVisible();
+  await expect(legalPage.getByText("Institutional Sign In")).toHaveCount(0);
+  await legalPage.close();
 });
 
 test("the sign-out confirmation appears once and never on a refresh or a fresh visit", async ({ page }) => {

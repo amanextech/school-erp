@@ -89,13 +89,13 @@ describe("Platform shell", () => {
     expect(footer.getAttribute("data-variant")).toBe("platform");
     const legal = within(footer).getAllByRole("link");
     expect(legal.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
-      ["Privacy Policy", "/legal/privacy-policy"],
-      ["Terms of Service", "/legal/terms-of-service"],
-      ["Cookie Policy", "/legal/cookie-policy"],
-      ["Data Collection Notice", "/legal/data-collection-notice"],
-      ["Data Rights & Grievance", "/legal/data-rights-and-grievance"],
-      ["Security & Privacy", "/legal/security-and-privacy"],
-      ["Acceptable Use Policy", "/legal/acceptable-use-policy"],
+      ["Privacy Policy", "/legal/privacy-policy?from=platform"],
+      ["Terms of Service", "/legal/terms-of-service?from=platform"],
+      ["Cookie Policy", "/legal/cookie-policy?from=platform"],
+      ["Data Collection Notice", "/legal/data-collection-notice?from=platform"],
+      ["Data Rights & Grievance", "/legal/data-rights-and-grievance?from=platform"],
+      ["Security & Privacy", "/legal/security-and-privacy?from=platform"],
+      ["Acceptable Use Policy", "/legal/acceptable-use-policy?from=platform"],
     ]);
     for (const link of legal) {
       expect(link.getAttribute("target")).toBe("_blank");

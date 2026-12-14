@@ -79,9 +79,12 @@ test.describe("bot check (Turnstile, test keys)", () => {
 
   test("is not shown while browsing, only where an operation needs it", async ({ page }) => {
     const violations = cspViolations(page);
+    await page.goto("/legal/privacy-policy");
+    await expect(page.getByTestId("legal-page-layout")).toBeVisible();
+    await expect(page.getByTestId("bot-check")).toHaveCount(0);
     await page.goto("/");
     await expect(page.getByLabel(ID_LABEL)).toBeVisible();
-    await expect(page.getByTestId("bot-check")).toHaveCount(0);
+    await expect(page.getByTestId("bot-check")).toBeVisible();
     await page.goto("/forgot-password");
     await expect(page.getByTestId("bot-check")).toBeVisible();
     await expect(page.getByText("Automated-access check complete.")).toBeVisible({ timeout: 30_000 });

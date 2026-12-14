@@ -83,8 +83,8 @@ describe("Actions follow effective permissions", () => {
     await userEvent.selectOptions(dialog.getByLabelText("Role"), "11");
     await userEvent.selectOptions(dialog.getByLabelText("Staff member"), "1");
     expect(dialog.getByRole("option", { name: "Whole Trust" })).toHaveProperty("disabled", true);
-    expect(options(dialog.getByLabelText("School ID"))).toEqual(["Choose a school", "School 7"]);
-    await userEvent.selectOptions(dialog.getByLabelText("School ID"), "7");
+    expect(options(dialog.getByLabelText("School"))).toEqual(["Choose a school", "School 7"]);
+    await userEvent.selectOptions(dialog.getByLabelText("School"), "7");
     await userEvent.click(dialog.getByRole("button", { name: "Assign role" }));
     await vi.waitFor(() => expect(api.writes()).toHaveLength(1));
     expect(api.writes()[0].body).toMatchObject({ scope_type: "SCHOOL", school_id: 7, role_id: 11 });

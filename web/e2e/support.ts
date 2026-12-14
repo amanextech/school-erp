@@ -85,17 +85,19 @@ export async function signIn(page: Page, identifier: string, password: string, n
   // GROUP-A-UI-FIX-001: single-step sign-in — identifier and password on one form.
   await page.getByLabel(ID_LABEL).fill(identifier);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  const submit = page.getByRole("button", { name: "Sign in" });
+  await expect(submit).toBeEnabled({ timeout: 30_000 });
+  await submit.click();
 }
 
 /** Signed in: the header offers sign-out (the address is no longer a sign-in signal). */
 export async function expectSignedIn(page: Page) {
-  await expect(page.getByRole("button", { name: "Sign out", exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Sign out$/i }).first()).toBeVisible();
 }
 
 export async function signOut(page: Page) {
   // The header's sign-out control; it returns to the account's own sign-in entry point.
-  await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
+  await page.getByRole("button", { name: /^Sign out$/i }).first().click();
   // Next.js keeps recently visited pages mounted but hidden (display: none) for back/forward
   // navigation; a hidden copy can hold the same text. Only the visible confirmation counts.
   const confirmation = page.getByText("You have signed out.").filter({ visible: true });
@@ -165,7 +167,9 @@ export async function registerContact(page: Page, target: string, first = "Kiran
   await page.getByLabel("Last name").fill(last);
   await page.getByLabel(ID_LABEL).fill(target);
   const before = capturedCount(target);
-  await page.getByRole("button", { name: "Send verification code" }).click();
+  const sendBtn = page.getByRole("button", { name: "Send verification code" });
+  await expect(sendBtn).toBeEnabled({ timeout: 30_000 });
+  await sendBtn.click();
   await enterCode(page, await captured(target, before), "Verify and create account");
   await expect(page.getByRole("heading", { name: "Account created" })).toBeVisible();
 }

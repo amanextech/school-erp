@@ -2,7 +2,7 @@
 
 > **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
 
-**Original planning baseline:** 2026-12-07. **Status refreshed:** 2026-12-13 (`PLATFORM-BACKEND-003-R1` — DB/Backend-first Platform Administration Batches 1–3 complete at `0024`; next: `PLATFORM-BACKEND-004`, then consolidated frontend pass). Statuses are evidence-based; mark complete only after verified execution and Product Owner acceptance. Version updates are part of approved change requests.
+**Original planning baseline:** 2026-12-07. **Status refreshed:** 2026-12-14 (`PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001` — `PLATFORM-AUDIT-REMEDIATION-001` & `FOUNDATION-REGRESSION-REMEDIATION-001` accepted for continued development at `0025`; awaiting Product Owner manual consolidated Git checkpoint, then remaining School Foundation implementation). Statuses are evidence-based; mark complete only after verified execution and Product Owner acceptance. Version updates are part of approved change requests.
 
 
 ## Implementation status
@@ -78,6 +78,16 @@ Technical design must not silently introduce new business policies.
 6. Migration/recovery strategy and synthetic three-school acceptance tests before separately authorizing code changes.
 
 **Still open:** Physical schema and migration library/ORM, detailed API schemas, GR/readmission legal interpretation, fee penalty legality, session implementation (MFA withdrawn by AUTH-SEC-004), job claim and retry mechanics, production hosting, private file storage provider and payment/messaging providers. These items are not silently approved.
+
+## Current Development Sequence (Refreshed 14 December 2026)
+
+1. **Existing foundation remediation — ACCEPTED FOR CONTINUED DEVELOPMENT:** Authentication, Trust, Legal/Privacy, Platform Administration (`PLAT-001`–`040`), `0025` database baseline, and all `FOUNDATION-REGRESSION-REMEDIATION-001` fixes are implemented and verified.
+2. **Consolidated Git checkpoint — AWAITING PRODUCT OWNER MANUAL EXECUTION:** Product Owner reviews reconciled permanent documentation and manually creates the consolidated Git checkpoint on `main`.
+3. **Remaining School Foundation implementation:** Campus creation HTTP APIs and UI, School–Campus assignment HTTP APIs and UI, Principal operational Campus updates, remaining School settings, academic years, academic levels and departments, classes, sections and streams, editable CBSE/CISCE/GSEB board templates, academic progression, and historical academic configuration preservation ([SCHOOL-FOUNDATION.md](completed-work/SCHOOL-FOUNDATION.md)).
+4. **Subsequent authorized Release 1 business modules:** `feature/admissions` (`MOD-01`), `feature/students` (`MOD-02`), and `feature/fees` (`MOD-03`), each branched from the accepted foundation baseline after authorization.
+5. **Production qualification before customer release:** Real production owner provisioning, production email/SMS providers, production Turnstile keys, hosted GitHub Actions CI qualification, formal accessibility certification, and full release-milestone regression.
+
+*(Historical sequencing below is preserved for traceability.)*
 
 ## Planned Implementation Sequence
 

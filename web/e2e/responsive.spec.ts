@@ -15,9 +15,8 @@ async function noHorizontalOverflow(page: Page) {
 test("mobile: register, sign in, account pages and sign out without horizontal overflow", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByLabel(ID_LABEL)).toBeVisible();
-  // BRAND-001: full logo above the form, compact identity in the bar, on a phone.
+  // BRAND-001: full logo above the form on public sign-in.
   await expect(page.getByRole("img", { name: "VEENAKSHARA — वीणाक्षर" })).toBeVisible();
-  await expect(page.getByTestId("brand-identity")).toHaveText("VEENAKSHARA");
   await noHorizontalOverflow(page);
   await shot(page, "30-mobile-login");
 
@@ -29,12 +28,14 @@ test("mobile: register, sign in, account pages and sign out without horizontal o
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Confirm password", { exact: true }).fill(PASSWORD);
-  await page.getByRole("button", { name: "Create account" }).click();
+  const createBtn = page.getByRole("button", { name: "Create account" });
+  await expect(createBtn).toBeEnabled({ timeout: 30_000 });
+  await createBtn.click();
   await expect(page.getByRole("heading", { name: "Account created" })).toBeVisible();
   await noHorizontalOverflow(page);
 
   await signIn(page, person.username, PASSWORD);
-  await expect(page).toHaveURL(/\/trusts$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await noHorizontalOverflow(page);
   await shot(page, "31-mobile-trusts");
   for (const route of ["/account", "/account/contacts", "/account/security", "/account/sessions"]) {

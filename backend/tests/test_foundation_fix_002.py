@@ -264,7 +264,7 @@ def test_a_suspended_membership_cannot_be_reactivated_by_an_invitation(sessions:
         "UPDATE organization_membership SET membership_status = 'SUSPENDED' WHERE user_id = :u",
         u=tenant.admin.user_id,
     )
-    with pytest.raises(Conflict, match="suspended"):
+    with pytest.raises(AccessDenied, match="invalid or unavailable"):
         _accept(sessions, inv.id, tenant.admin.user_id)
 
 

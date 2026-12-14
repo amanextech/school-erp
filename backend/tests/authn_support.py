@@ -46,6 +46,7 @@ class FakeSmsDeliveryAdapter:
         self._provider_name = provider_name
         self.sent: list[dict[str, object]] = []
         self.recovery_sent: list[dict[str, object]] = []
+        self.invitations_sent: list[dict[str, object]] = []
         self.next_status: str = "SENT"
         self.raise_on_send: Exception | None = None
 
@@ -109,6 +110,7 @@ class FakeEmailDeliveryAdapter:
         self._provider_name = provider_name
         self.sent: list[dict[str, object]] = []
         self.recovery_sent: list[dict[str, object]] = []
+        self.invitations_sent: list[dict[str, object]] = []
         self.next_status: str = "SENT"
         self.raise_on_send: Exception | None = None
 
@@ -162,4 +164,27 @@ class FakeEmailDeliveryAdapter:
         return EmailDeliveryResult(
             status="SENT",
             provider_message_id=f"rec-email-{len(self.recovery_sent)}",
+        )
+
+    def send_operator_invitation(
+        self,
+        *,
+        email: str,
+        invitation_token: str,
+        expires_in_seconds: int,
+    ) -> EmailDeliveryResult:
+        if self.raise_on_send is not None:
+            raise self.raise_on_send
+        if self.next_status != "SENT":
+            return EmailDeliveryResult(status=self.next_status, error_code=self.next_status)
+        self.invitations_sent.append(
+            {
+                "email": email,
+                "invitation_token": invitation_token,
+                "expires_in_seconds": expires_in_seconds,
+            }
+        )
+        return EmailDeliveryResult(
+            status="SENT",
+            provider_message_id=f"inv-email-{len(self.invitations_sent)}",
         )

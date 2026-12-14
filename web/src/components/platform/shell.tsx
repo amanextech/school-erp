@@ -9,6 +9,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -168,10 +169,15 @@ function WorkspaceSidebar({
     return () => query.removeEventListener("change", sync);
   }, []);
 
+  const toggleRef = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     if (!drawer) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDrawerPath(null);
+      if (event.key === "Escape") {
+        setDrawerPath(null);
+        toggleRef.current?.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -197,8 +203,12 @@ function WorkspaceSidebar({
         className="pa-backdrop"
         data-open={drawer}
         aria-hidden={!drawer}
-        tabIndex={-1}
-        onClick={() => setDrawerPath(null)}
+        aria-label={drawer ? "Close navigation" : undefined}
+        tabIndex={drawer ? 0 : -1}
+        onClick={() => {
+          setDrawerPath(null);
+          toggleRef.current?.focus();
+        }}
       />
       <aside
         className="pa-sidebar"
@@ -209,6 +219,7 @@ function WorkspaceSidebar({
       >
         <div className="pa-side-top">
           <button
+            ref={toggleRef}
             type="button"
             className="pa-collapse"
             aria-label={expandedLabel}
@@ -298,7 +309,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
             {children}
           </main>
         </div>
-        <PlatformFooter />
+        <PlatformFooter from="platform" />
       </div>
     </SessionProvider>
   );
@@ -559,6 +570,8 @@ function Sidebar() {
   const narrow = useNarrow();
   const { pending, signOutHere } = useSignOut();
 
+  const toggleRef = useRef<HTMLButtonElement>(null);
+
   // The drawer closes on navigation and with Escape.
   const [shownFor, setShownFor] = useState(pathname);
   if (shownFor !== pathname) {
@@ -568,7 +581,10 @@ function Sidebar() {
   useEffect(() => {
     if (!drawer) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDrawer(false);
+      if (event.key === "Escape") {
+        setDrawer(false);
+        toggleRef.current?.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -596,8 +612,12 @@ function Sidebar() {
         className="pa-backdrop"
         data-open={drawer}
         aria-hidden={!drawer}
-        tabIndex={-1}
-        onClick={() => setDrawer(false)}
+        aria-label={drawer ? "Close navigation" : undefined}
+        tabIndex={drawer ? 0 : -1}
+        onClick={() => {
+          setDrawer(false);
+          toggleRef.current?.focus();
+        }}
       />
       <aside
         className="pa-sidebar"
@@ -608,6 +628,7 @@ function Sidebar() {
       >
         <div className="pa-side-top">
           <button
+            ref={toggleRef}
             type="button"
             className="pa-collapse"
             aria-label={expandedLabel}

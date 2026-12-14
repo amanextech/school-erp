@@ -135,10 +135,12 @@ def test_reviewing_is_not_releasing(sessions: Sessions, world) -> None:
 
 def test_a_missed_deadline_is_visible_and_releases_nothing(sessions: Sessions, world) -> None:
     tenant, principal, initiator, reviewer, suspension = world
-    assert run(sessions, emergency.list_overdue, reviewer) == []
+    assert run(sessions, emergency.list_overdue, reviewer) == ([], 0)
     _miss_the_deadline(sessions, suspension)
     for who in (initiator, reviewer, platform_of(sessions)):
-        (overdue,) = run(sessions, emergency.list_overdue, who)
+        items, total = run(sessions, emergency.list_overdue, who)
+        assert total == 1
+        (overdue,) = items
         assert (overdue.suspension_id, overdue.incident_reference) == (suspension.id, "INC-0001")
     assert _view(sessions, tenant).review_state == "OVERDUE"
     assert _view(sessions, tenant).status == "ACTIVE"
@@ -147,7 +149,7 @@ def test_a_missed_deadline_is_visible_and_releases_nothing(sessions: Sessions, w
     with pytest.raises(AccessDenied):
         review(sessions, initiator, suspension)
     review(sessions, reviewer, suspension, "CONTINUE", "Late review")
-    assert run(sessions, emergency.list_overdue, reviewer) == []
+    assert run(sessions, emergency.list_overdue, reviewer) == ([], 0)
     assert _view(sessions, tenant).review_state == "REVIEWED_LATE"
     assert events(sessions, action_code="account.emergency_reviewed")[0]["changes_json"]["overdue"]
     _stopped(sessions, principal)

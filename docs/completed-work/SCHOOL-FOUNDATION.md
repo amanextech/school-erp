@@ -5,16 +5,18 @@
 - **Scope Boundary:** Covers shared school/campus identity and onboarding only. Configurable academic hierarchies (academic levels, departments, classes, sections, streams, CBSE/CISCE/GSEB templates, progression rules) are **approved future scope** not yet implemented.
 
 ## B. Current Implementation Summary
-- **Implemented:** `School`, `Campus`, `SchoolCampusAssignment`, `Organization.organization_type` (`TRUST` vs. `STANDALONE_SCHOOL`), `onboarding_status` (`0018`, `0019`), `POST /api/v1/organizations/standalone-school` (idempotent via `Idempotency-Key` / `onboarding_key`), `GET/POST /api/v1/organizations/{id}/schools`, school-scoped `Access` filtering, and Next.js `/trusts/onboard-school` + `/trusts/[trustId]/schools` UI.
-- **Not Implemented:** Academic structure configuration (levels, departments, classes, sections, streams, academic years, board templates).
+- **Implemented & Verified:** `School`, `Campus`, `SchoolCampusAssignment`, `Organization.organization_type` (`TRUST` vs. `STANDALONE_SCHOOL`), `onboarding_status` (`0018`, `0019`), `POST /api/v1/organizations/standalone-school` (idempotent via `Idempotency-Key` / `onboarding_key`), `GET/POST /api/v1/organizations/{id}/schools`, `GET/PATCH /api/v1/organizations/{id}/schools/{school_id}`, read-only `GET /api/v1/organizations/{id}/schools/{school_id}/campuses` and `.../campuses/{campus_id}`, school-scoped `Access` filtering, least-privilege `TrustShell` (`DEF-P3-001`: School-scoped roles lacking `organization.view` can open authorized School views), permission-aware School `<Select>` (`OBS-P3-001`: replaces manual `School ID` entry during staff invitations and role assignments), Principal-to-staff invitation & role management (`QA-P3-001`/`QA-P3-003`), and Next.js `/trusts/onboard-school` + `/trusts/[trustId]/schools` UI.
+- **Internal Service-Only (No HTTP API or UI Exposed Yet):** `create_campus` and `assign_campus` exist as internal repository/service functions (`backend/app/organizations/service.py`) and database tables, **not** as HTTP endpoints or UI workflows.
+- **Remaining Development:** Campus creation HTTP APIs and UI; School–Campus assignment HTTP APIs and UI; Principal operational Campus updates; remaining School settings; academic years; academic levels and departments; classes, sections and streams; editable CBSE/CISCE/GSEB board templates; academic progression; historical academic configuration preservation; and School-level context in the application bar for schools inside a Trust.
 
 ## C. Capability-Level Status Matrix
 
 | Capability | Database | Backend | Frontend | Unit Tests | Integration Tests | Browser Acceptance | Runtime Readiness | Owner Acceptance | Overall Status |
 |---|---|---|---|---|---|---|---|---|---|
 | Standalone-School Onboarding | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE (`FOUNDATION-CLOSURE-002`) | VERIFIED (disposable) | ACCEPTED (dev scope, 2026-12-10) | **IMPLEMENTED** |
-| Trust-Linked Schools & Campuses | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED (schools; campuses API only) | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE (schools only) | VERIFIED (disposable) | ACCEPTED (schools, dev scope; campus API not browser-tested) | **IMPLEMENTED** |
-| School-Scoped Permissions | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED (fixed: school-level `school.view` opens Schools) | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE (one-school staff member) | VERIFIED (disposable) | ACCEPTED (dev scope, 2026-12-10) | **IMPLEMENTED** |
+| Trust-Linked Schools & Campuses (Read) | IMPLEMENTED | IMPLEMENTED (schools CRUD + campuses `GET`) | IMPLEMENTED (schools + authorized selector; campuses read-only) | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE | VERIFIED (`QA-P3-001` Alpha/Beta Campus isolation) | VERIFIED (disposable) | Accepted for implemented read/school scope (`FOUNDATION-REGRESSION-REMEDIATION-001`) | **IMPLEMENTED (Read / School)** |
+| Campus Write APIs/UI (`create_campus` / `assign_campus` / Principal updates) | IMPLEMENTED (schema) | SERVICE-ONLY (no HTTP API) | NOT STARTED | VERIFIED (service/DB) | VERIFIED (service/DB) | N/A (not exposed) | NOT EXPOSED | Pending remaining School Foundation | **PARTIALLY IMPLEMENTED** |
+| School-Scoped Permissions & Least-Privilege Shell | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED (`DEF-P3-001` `TrustShell` + `OBS-P3-001` selector) | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE | VERIFIED (`phase3-regression`, `phase4-security`, `closure-verification`) | VERIFIED (disposable) | Accepted for dev (`FOUNDATION-REGRESSION-REMEDIATION-001`) | **IMPLEMENTED** |
 | Academic Structure & Board Templates | NOT STARTED | NOT STARTED | NOT STARTED | NOT TESTED | NOT TESTED | NOT TESTED | NOT IMPLEMENTED | N/A (not built) | **NOT STARTED** |
 
 ## D. Database Implementation
@@ -39,26 +41,29 @@
 - **`BRAND-001` (2026-12-10, Claude, run `b580895d`):** standalone-school onboarding and school-scope specs re-ran on the rebranded UI (`18/18`); the standalone school's name appears in the application bar for its administrator.
 - **`FOUNDATION-CLOSURE-002` (2026-12-10, Claude, run `d3ae30e9`):** in the browser the activated owner onboarded a standalone school; a Super Administrator added two schools to a Trust; a staff member with a school-scoped role saw only the assigned school (API-layer: the other school is refused with `404`, not disclosed). Campus screens were not part of this run.
 
+- **`FOUNDATION-REGRESSION-REMEDIATION-001` (2026-12-14, Antigravity, accepted by Technical Architect for continued development):** Verified least-privilege `TrustShell` (`DEF-P3-001`: School-scoped user without `organization.view` accesses School views while `GET /organizations/{id}` returns `403`), authorized School `<Select>` (`OBS-P3-001`), Principal-to-staff invitation & role assignment (`QA-P3-003` in `phase3-regression.spec.ts` `3/3`), and Alpha/Beta School Campus isolation (`Seed North Campus` vs `Seed South Campus` in `closure-verification.spec.ts` `QA-P3-001`).
+
 ## I. Outstanding Gaps and Limitations
-- **Not Implemented:** Academic hierarchy, class/section/stream configuration, academic years, and editable CBSE/CISCE/GSEB templates (`PRODUCT-SCOPE.md`).
-- **DEFERRED to School Foundation implementation (Product Owner, 10 December 2026):** replace manual School ID entry (staff invitation scope) with an authorized school selector that lists only schools the inviting user may assign.
+- **Remaining School Foundation Development (do not mark complete prematurely):**
+  - Campus creation HTTP APIs and UI (`create_campus` is currently internal service-only).
+  - School–Campus assignment HTTP APIs and UI (`assign_campus` is currently internal service-only).
+  - Principal operational Campus updates.
+  - Remaining School settings.
+  - Academic years.
+  - Academic levels and departments.
+  - Classes, sections and streams.
+  - Editable CBSE, CISCE and GSEB board templates (starting configurations, never rigid hierarchies).
+  - Academic progression rules.
+  - Historical academic configuration preservation (enrollment, admission, fee, and academic records).
+  - School-level context in the application bar for schools inside a Trust ([BRAND-GUIDELINES.md](../BRAND-GUIDELINES.md) §5).
 - **Open Risk:** `RISK-002-B` includes a historical intermittent `AccessDenied campus.manage` fixture failure (`FOUNDATION-RISKS-AND-INCIDENTS.md`).
 
-### Approved School Foundation requirements still to build (do not mark complete prematurely)
-- Academic years.
-- Academic levels and departments.
-- Classes, sections and streams.
-- Editable CBSE, CISCE and GSEB board templates (starting configurations, never rigid hierarchies).
-- Academic progression rules.
-- School-specific configuration that preserves historical enrollment, admission, fee and academic records.
-- Authorized school selection (also replaces manual School ID entry).
-- School-level context in the application bar for schools inside a Trust ([BRAND-GUIDELINES.md](../BRAND-GUIDELINES.md) §5).
-
 ## J. Dependencies and Next Work
-- **Next approved priority (revised sequencing, `FOUNDATION-CLOSURE-002`):** School Foundation — academic structure configuration (levels, classes, sections, streams, academic years, board templates) — before the full Platform Administration Control Center. Not started; requires its own task authorization.
+- **Completed Prerequisite:** Platform Administration (`PLAT-001`–`040`) and `FOUNDATION-REGRESSION-REMEDIATION-001` are completed and accepted for continued development.
+- **Next Approved Milestone:** Remaining School Foundation implementation (above), following Product Owner manual Git checkpoint on `main`.
 
 ## K. Relevant Milestone History
-See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md) (`FOUNDATION-FIX-001`, `DB-MIGRATION-001`).
+See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md) (`FOUNDATION-FIX-001`, `DB-MIGRATION-001`, `FOUNDATION-REGRESSION-REMEDIATION-001`).
 
 ## L. Maintenance Metadata
-- **Last Updated:** 2026-12-10 | **Last Activity:** `GIT-CHECKPOINT-002` reconciliation (School Foundation remains next; not started) | **Baseline:** `GIT-CHECKPOINT-002` commit on `main` (parent `1cb8fcc`) | **Workstream:** School Foundation
+- **Last Updated:** 2026-12-14 | **Last Activity:** `PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001` (`FOUNDATION-REGRESSION-REMEDIATION-001`: `DEF-P3-001`, `OBS-P3-001`, `QA-P3-001`/`003`; Campus write APIs/UI explicitly recorded as remaining) | **Baseline:** `db02d1fd` + uncommitted | **Workstream:** School Foundation

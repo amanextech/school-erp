@@ -98,8 +98,10 @@ describe("LegalPageLayout & SafeMarkdown", () => {
     expect(layout.querySelector(".pa-legal-body p")?.textContent).toBe("Sample structured policy content.");
     expect(layout.querySelector(".pa-legal-body ul li")?.textContent).toBe("First bullet");
 
-    expect(within(layout).queryByTestId("page-back")).toBeNull();
-    expect(within(layout).queryByRole("link", { name: /Back/ })).toBeNull();
+    const back = within(layout).getByTestId("page-back");
+    expect(back.getAttribute("href")).toBe("/");
+    expect(back.getAttribute("data-variant")).toBe("primary");
+    expect(back.textContent).toContain("Back to sign in");
   });
 
   it("renders Markdown safely without raw HTML, duplicate H1, stray blockquote >, or unsafe link schemes", () => {

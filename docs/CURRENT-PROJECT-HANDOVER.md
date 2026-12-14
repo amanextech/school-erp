@@ -1,7 +1,7 @@
 # VEENAKSHARA — Current Project Handover & Continuation Guide
 
-**Prepared:** 2026-12-14 (`PLATFORM-AUDIT-REMEDIATION-001` Independent Audit Remediation)  
-**Repository:** `D:\School-ERP` (branch `main`, Git `HEAD` `b22f07446f77bd731c866ccdc93dd76901dbaff2` + uncommitted foundation/platform work)  
+**Prepared:** 2026-12-14 (`PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001` following `FOUNDATION-REGRESSION-REMEDIATION-001`)
+**Repository:** `D:\School-ERP` (branch `main`, Git `HEAD` `db02d1fddaac0dfa56e529de0f28e5f98f4669f6` + uncommitted remediation, test-fix, and documentation changes awaiting Product Owner manual checkpoint)
 **Authority:** Self-contained continuation document for a new Solution Architect (ChatGPT) conversation or implementation agent. **Do not reopen accepted milestones or repeat completed codebase audits without new evidence of a regression.**
 
 ---
@@ -38,10 +38,11 @@
     - Read-only redacted approvals overview (`GET /platform/approvals`).
     - Consolidated Next.js `/platform/*` frontend (including `/platform/invitations/accept`, `/platform/security`, `/platform/approvals`, `AdminInvitationHistory`, `OperatorDetailPanel`, `OperatorInvitationsTab`, `SecurityEventsPanel`, paginated `SupportAccess`) + `web/tests/contract/openapi.json` synchronized.
   - **Audit Remediation (`PLATFORM-AUDIT-REMEDIATION-001`, 2026-12-14):** Resolved **12/12** independent audit findings (`A02-01`–`A02-12`) and `16.1`–`16.4`, and activated migration `0025` (`0024 -> 0025`) on persistent `school_erp_dev` with verified pre/post backups and disposable restore drills.
+  - **Consolidated 5-Phase Frontend Remediation (`FOUNDATION-REGRESSION-REMEDIATION-001`, 2026-12-14 — ACCEPTED BY TECHNICAL ARCHITECT FOR CONTINUED DEVELOPMENT):** Remediated all confirmed Phase 1–5 findings (`DEF-P1-001` authenticated empty-dashboard shell, `DEF-P1-002` context-specific legal navigation/Back CTA, `DEF-P1-003` test publish-await drift, `DEF-P3-001` least-privilege `TrustShell` without `organization.view`, `ACC-P5-001` mobile `.pa-backdrop` accessible name/`aria-hidden`/focus restore), 2 newly discovered defects (`REM-NEW-001` `ProfileNameCard` save banner, `DEF-P2-NEW-001` `PlatformPrivacyRequests` `COMPLETED` → `RESOLVED` + `AWAITING_REQUESTER`), 2 usability improvements (`OBS-P1-001` `/account` personal name editor, `OBS-P3-001` permission-aware School selector for invitations/role assignments), and 8 test-maintenance items (`DEF-P1-004A..F`, `TM-P2-001`, `TM-P3-001`). Database remained at revision `0025` (no new migration); persistent databases were untouched; disposable Docker resources were cleaned up (`0` remaining).
   - **Latest Verification Evidence:**
-    - Backend disposable MariaDB (`0025`, `alembic check` clean, `90` table grants, backup/restore/restart drills verified): **`18/18`** post-final-edit hardened delivery/recovery (`school-erp-verify-a3ba7f4d`), **`35/35`** migrations (`school-erp-verify-5733ccc7`), `test_db_privileges.py` passed (`school-erp-verify-bef1992e`), and **`665/665`** across the remaining 9 unaffected expanded suites (`school-erp-verify-c9b9e38c`).
-    - Frontend: `tsc --noEmit` `0` errors; ESLint `0` errors / `0` warnings; Vitest **`465/465`** (`27/27` files); `next build` passed (`63` routes).
-    - Browser E2E (`school-erp-verify-e2e-b046de10`, `-Turnstile` + Edge): **`3/3` passed** (`40.4s`) covering `PLAT-037`, `PLAT-038`, and `PLAT-039`.
+    - **Backend & DB (`infrastructure/verify-environment.ps1`, disposable MariaDB `0025`, `alembic check` clean, backup/restore/restart drills verified):** Historical full Backend regression prior to targeted test fixes: **`1,647 passed, 13 failed, 0 skipped`** (`662.66s`). Subsequent focused Backend verification after targeted fixes across all `6` affected test files: **`337 passed, 0 failed`** (`311/311` across `test_authn_accounts`, `test_privacy_legal_001`, `test_org_boundaries`, `test_suspension_review`, `test_foundation_fix_002`; `26/26` in `test_sole_admin_recovery`). Prior security/audit subset: **`745/745`**. (A fresh `1,660/1,660` full Backend run was not executed on the final source.)
+    - **Frontend Static, Unit & Build (post-final-edit):** Vitest **`465/465`** (`27/27` files), TypeScript `tsc --noEmit` **`0` errors**, ESLint **`0` errors and `0` warnings**, Next.js production `next build` **passed (`63` routes)**.
+    - **Headless Browser Playwright (`channel: "msedge"`, `-Turnstile`):** **`73` passing tests** across multiple runs (`64` before the final `privacy.tsx` fix across legacy, Phase 1–5, and `remediation-001.spec.ts`; `9` after the final `privacy.tsx` fix: `closure-verification.spec.ts` `6/6` and `expanded-p5.spec.ts` `3/3`), including `190` viewport-route checks across `19` routes (`0` horizontal overflow) and selected accessibility checks across `11` routes (`0` reported issues within tested scope; no formal accessibility certification). (A fresh consolidated `73/73` browser run was not executed on the final source.)
 
 ---
 
@@ -58,9 +59,9 @@
 
 ## 5. Recommended Next Milestone & Pending Qualification
 
-- **Product Owner Acceptance & Git Checkpoint:** Review `PLATFORM-COMPLETION-001` (+ `R1`) deliverables, update `VEENAKSHARA_MVP_Activity_Tracker.xlsx`, and authorize a Git commit checkpoint on `main` when ready.
-- **Next Development Milestone:** **School Foundation** (`docs/completed-work/SCHOOL-FOUNDATION.md` — academic years, levels/departments, classes, sections, streams, board templates, progression, authorized school selection), followed by `feature/admissions`, `feature/students`, and `feature/fees`.
-- **Pending Production Qualification:** Real production owner provisioning, production email/SMS providers, production Turnstile keys, hosted GitHub CI qualification, legacy `school_erp_test` retirement, and full regression at release milestone.
+- **Product Owner Review & Consolidated Git Checkpoint:** Review reconciled permanent documentation and manually create the consolidated Git checkpoint on `main` (current `HEAD` `db02d1fddaac0dfa56e529de0f28e5f98f4669f6` + uncommitted work). `FOUNDATION-REGRESSION-REMEDIATION-001` is **accepted by the Technical Architect for continued development**.
+- **Next Development Milestone:** **Remaining School Foundation Implementation** ([`docs/completed-work/SCHOOL-FOUNDATION.md`](completed-work/SCHOOL-FOUNDATION.md) — Campus creation HTTP APIs and UI, School–Campus assignment HTTP APIs and UI, Principal operational Campus updates, remaining School settings, academic years, academic levels and departments, classes, sections and streams, editable board templates, academic progression, and historical academic configuration preservation), followed by `feature/admissions`, `feature/students`, and `feature/fees`.
+- **Pending Production Qualification:** Real production owner provisioning, production email/SMS providers, production Turnstile keys, hosted GitHub CI qualification, legacy `school_erp_test` retirement, formal accessibility certification, and full regression at release milestone. (Production qualification is **not** completed.)
 
 ---
 
@@ -68,6 +69,6 @@
 
 - [`docs/completed-work/PROJECT-STATUS.md`](completed-work/PROJECT-STATUS.md) — Single authoritative current-status entry point.
 - [`docs/completed-work/PLATFORM-ADMINISTRATION.md`](completed-work/PLATFORM-ADMINISTRATION.md) — Platform Administration implementation record (`PLAT-001`–`040`).
-- [`docs/completed-work/INFRASTRUCTURE-AND-DATABASE.md`](completed-work/INFRASTRUCTURE-AND-DATABASE.md) — MariaDB `0024` schema, backup checksums, and verification harness record.
+- [`docs/completed-work/INFRASTRUCTURE-AND-DATABASE.md`](completed-work/INFRASTRUCTURE-AND-DATABASE.md) — MariaDB `0025` schema, backup checksums, and verification harness record.
 - [`docs/completed-work/MILESTONE-REGISTER.md`](completed-work/MILESTONE-REGISTER.md) — Historical & recent milestone evidence register.
 - [`docs/FOUNDATION-API-REFERENCE.md`](FOUNDATION-API-REFERENCE.md) & [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json) — Authoritative API & OpenAPI contract.

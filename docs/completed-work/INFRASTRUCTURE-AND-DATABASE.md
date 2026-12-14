@@ -5,7 +5,7 @@
 - **Approved Scope & Decisions:** `ADR-009` (FastAPI + Next.js + Docker MariaDB + `uv`/`pnpm`), `ADR-010`, `ADR-011`, `004-A-01`, `004-E-03` ([ARCHITECTURE-DECISIONS.md](../ARCHITECTURE-DECISIONS.md)).
 
 ## B. Current Implementation Summary
-- **Implemented:** Docker `mariadb:11.8.10` (`school-erp-mariadb` on `127.0.0.1:3306`, external volume `school-erp-mariadb-data`), 3 least-privilege DB accounts (`school_erp_app`, `school_erp_authority`, `school_erp_migrator`), fail-closed `EnvironmentClass` & disposable target guards (`FOUNDATION-RCA-002`), `infrastructure/invoke-disposable-migration.ps1` (`F-05` centralized disposable migration contract), `verify-environment.ps1` with `-RestoreCheck`, and `school_erp_dev` upgraded through Alembic `0024` (`PLATFORM-BACKEND-003-R1`, 13 December 2026).
+- **Implemented:** Docker `mariadb:11.8.10` (`school-erp-mariadb` on `127.0.0.1:3306`, external volume `school-erp-mariadb-data`), 3 least-privilege DB accounts (`school_erp_app`, `school_erp_authority`, `school_erp_migrator`), fail-closed `EnvironmentClass` & disposable target guards (`FOUNDATION-RCA-002`), `infrastructure/invoke-disposable-migration.ps1` (`F-05` centralized disposable migration contract), `verify-environment.ps1` with `-RestoreCheck`, `e2e-environment.ps1` with optional `-SeedScript` (for disposable closure fixtures via `web/e2e/seed-closure.py`), and `school_erp_dev` upgraded through Alembic `0025` (`PLATFORM-AUDIT-REMEDIATION-001`, 14 December 2026; no new migration in `FOUNDATION-REGRESSION-REMEDIATION-001`).
 - **Incomplete / Pending:** Retirement of legacy `school_erp_test` (`0019`, 38 tables); startup `alembic_version` compatibility check in FastAPI; file-backed `SCHOOL_ERP_PERSISTENT_BACKUP_VERIFIED` check; hosted CI execution of latest commits.
 
 ## C. Capability-Level Status Matrix
@@ -16,7 +16,7 @@
 | 3-Identity Least-Privilege Grants | IMPLEMENTED | IMPLEMENTED | N/A | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE | N/A | VERIFIED FOR TESTED SCOPE | PENDING REVIEW | **IMPLEMENTED** |
 | Disposable Verification (`verify-environment.ps1`) | IMPLEMENTED | IMPLEMENTED | N/A | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE | N/A | VERIFIED FOR TESTED SCOPE | ACCEPTED FOR DEFINED MILESTONE | **IMPLEMENTED** |
 | Full-Stack Browser Acceptance Harness (`e2e-environment.ps1`) | IMPLEMENTED (disposable DB) | IMPLEMENTED | IMPLEMENTED (Playwright specs) | N/A | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE (latest `18/18`, run `b580895d`; earlier `15/15`, run `d3ae30e9`) | DEV/TEST ONLY | ACCEPTED (dev scope, 2026-12-10) | **IMPLEMENTED** |
-| `school_erp_dev` (`0024`) Schema & Integrity | IMPLEMENTED | IMPLEMENTED | N/A | N/A | VERIFIED FOR TESTED SCOPE | N/A | VERIFIED FOR TESTED SCOPE | ACCEPTED (`0022`–`0023`); `0024` activated (`R1`) | **IMPLEMENTED** |
+| `school_erp_dev` (`0025`) Schema & Integrity | IMPLEMENTED | IMPLEMENTED | N/A | N/A | VERIFIED FOR TESTED SCOPE | N/A | VERIFIED FOR TESTED SCOPE | ACCEPTED (`0022`–`0023`); `0024`–`0025` activated | **IMPLEMENTED** |
 | Startup Schema Compatibility Check | N/A | NOT STARTED | N/A | NOT TESTED | NOT TESTED | N/A | BLOCKED | PENDING REVIEW | **NOT STARTED** |
 | Legacy `school_erp_test` Retirement | PARTIALLY IMPLEMENTED | N/A | N/A | N/A | N/A | N/A | PENDING | PENDING REVIEW | **DEFERRED** |
 
@@ -26,6 +26,7 @@
 - **Repository `0024` (`PLAT-026`, 13 December 2026):** adds `platform_operator_invitation` and `platform_operator_invitation_role` (`46` tables at head) with `school_erp_authority` `INSERT`/`UPDATE` grants; downgrade refuses while invitation rows exist. Migration `0022` remains strictly forward-only (`school_0022_unapplied=confirmed` + `school_admin_targets=...` via `invoke-disposable-migration.ps1` for disposable environments).
 - **Legacy `school_erp_test`:** Untouched at `0019`, `38` tables (includes `_t_scratch`, historical `INC-001` artifact). Retained read-only until separate retirement approval.
 - **Database Identities & Grants:** Defined in `infrastructure/provision-database.ps1` (`$appWrites`, `$authorityWrites`, `school_erp_migrator`). `school_erp_app` and `school_erp_authority` have `SELECT` plus column-scoped `INSERT`/`UPDATE`, **zero `DELETE`**, zero DDL, and zero global admin privileges.
+- **Privilege count distinction:** Disposable `verify-environment.ps1` environments grant `90` table privileges (freshly provisioned across `dev` + `test` schemas at `0025`), whereas persistent `school_erp_dev` + legacy `school_erp_test` hold `83` total table grants (`provision-database.ps1`, excluding the revoked `_t_scratch` grant on `school_erp_test`). Do not conflate disposable grant counts with persistent database privilege counts.
 - **Data-Integrity Safeguards:** MariaDB `REPEATABLE READ` + `innodb_snapshot_isolation`; `service_transaction` retries `1020`/`1205`/`1213`; `hide_parameters=True` and `SET time_zone = '+00:00'` in `create_database_engine`.
 
 ## E. Backend Implementation
@@ -90,6 +91,11 @@
 - **`PLATFORM-COMPLETION-001` (+ `R1`, 2026-12-14, disposable only):**
   - Consolidated backend regression (`school-erp-verify-7db78710`): **`739` passed, `0` failed, `0` skipped** (`0024`, `alembic check` clean, backup/restore/restart drills verified).
   - Full-stack Turnstile Playwright + Edge E2E (`school-erp-verify-e2e-ab323b7a`): **`3/3` passed** (`38.6s`) after `operators.tsx` `reload()` fix (`28/28` Vitest `platform-admin.test.tsx`).
+- **`FOUNDATION-REGRESSION-REMEDIATION-001` (2026-12-14, disposable only — accepted by Technical Architect for continued development):**
+  - **Database baseline:** Revision remained `0025` (no new migration). Persistent `school_erp_dev` and `school_erp_test` were never mutated. All disposable `school-erp-verify` containers, networks, and volumes were cleaned up (`0` remaining).
+  - **Historical full Backend run (prior to targeted test fixes):** `1,647` passed, `13` failed, `0` skipped (`662.66s`).
+  - **Targeted test & harness fixes:** Added `invitations_sent` and `send_operator_invitation(...)` to `FakeEmailDeliveryAdapter` (`backend/tests/authn_support.py`) to satisfy the `@runtime_checkable` `EmailDeliveryAdapter` protocol while preserving missing-provider `503` negative tests; updated stale test assertions in `test_foundation_fix_002.py`, `test_sole_admin_recovery.py`, `test_suspension_review.py`, and `test_org_boundaries.py` (`25` `/api/v1/platform/...` routes added to `approved_additions`); added `-SeedScript` to `infrastructure/e2e-environment.ps1`.
+  - **Focused post-fix Backend verification:** `311/311` across `test_authn_accounts`, `test_privacy_legal_001`, `test_org_boundaries`, `test_suspension_review`, and `test_foundation_fix_002`, plus `26/26` in `test_sole_admin_recovery.py` (`337/337` across all `6` affected files; `0025 (head)`, `alembic check` clean, `90` disposable table grants, `170` CHECK, `100` FK, `46` PK, `54` UNIQUE, backup/restore/restart drills verified). Prior security subset: `745/745`. (A fresh `1,660/1,660` full Backend run was not executed on the final source.)
 
 ## I. Outstanding Gaps and Limitations
 - **Design Gap:** FastAPI does not check `alembic_version` against head at startup (`DB-ARCH-001`).
@@ -106,4 +112,4 @@
 See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md) (`Checkpoint 001`, `Checkpoint 002`, `INC-001`, `FOUNDATION-RCA-002`, `DB-ARCH-001`, `DB-MIGRATION-001`, `FOUNDATION-CLOSURE-002`, `DB-MIGRATION-002`).
 
 ## L. Maintenance Metadata
-- **Last Updated:** 2026-12-14 | **Last Activity:** `PLATFORM-AUDIT-REMEDIATION-001` (`school_erp_dev` upgraded `0024 -> 0025` + pre/post backups & restore verified) | **Baseline:** `b22f0744` + uncommitted | **Workstream:** Infrastructure & Database
+- **Last Updated:** 2026-12-14 | **Last Activity:** `PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001` (`FOUNDATION-REGRESSION-REMEDIATION-001`: `0025` unchanged, `FakeEmailDeliveryAdapter` + 4 backend test files aligned, `337/337` focused pass, `0` leftover disposable Docker resources) | **Baseline:** `db02d1fd` + uncommitted | **Workstream:** Infrastructure & Database

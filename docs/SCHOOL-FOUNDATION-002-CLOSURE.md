@@ -1,6 +1,9 @@
 # School Foundation 002 closure
 
-## Permission migration decision
+> **HISTORICAL RECORD — SUPERSEDED OPERATIONAL INSTRUCTIONS (14 December 2026).**
+> The migration `0022` activation instructions below are preserved as historical technical evidence from the `0021 → 0022` closeout. **Do not execute them.** Migration `0022` was subsequently activated, and persistent `school_erp_dev` has since been upgraded through `0025` (`0025_delivery_state_and_recovery_exec.py`). Any persistent database operation requires separate explicit Product Owner authorization. See [`docs/completed-work/INFRASTRUCTURE-AND-DATABASE.md`](completed-work/INFRASTRUCTURE-AND-DATABASE.md) and [`docs/completed-work/PROJECT-STATUS.md`](completed-work/PROJECT-STATUS.md) for current database state.
+
+## Permission migration decision (historical)
 
 `backend/migrations/candidates/0022_school_invitation_permission.py` is inactive. The historical source under `versions/` stays intact while applied status is unknown. **Do not run the active legacy 0022, including indirectly through upgrade head, as part of this closeout.** Verify `alembic_version` in every relevant environment and inventory current grants, role assignments and pending invitations first.
 

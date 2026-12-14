@@ -29,6 +29,7 @@ param(
     [switch]$SkipBuild,
     [switch]$Turnstile,
     [string]$ReportDir,
+    [string]$SeedScript = '',
     [string[]]$PlaywrightArgs = @()
 )
 
@@ -218,6 +219,17 @@ volumes:
     $verifiedAt = (Invoke-RootSql "SELECT COALESCE(email_verified_at, 'NULL') FROM $devDb.user_account WHERE id = $ownerId;").Trim()
     if ($verifiedAt -ne 'NULL') { throw 'Activation must not verify the email.' }
     Write-Host "owner user id $ownerId activated; email_verified_at is NULL until verified in the app"
+
+    if (-not [string]::IsNullOrWhiteSpace($SeedScript)) {
+        Step "Run disposable seed script $SeedScript"
+        $seedPath = if ([System.IO.Path]::IsPathRooted($SeedScript)) { $SeedScript } else { Join-Path $root $SeedScript }
+        $env:SCHOOL_ERP_DELIVERY_CAPTURE_DIR = $captureDir
+        try {
+            Invoke-Backend python $seedPath
+        } finally {
+            $env:SCHOOL_ERP_DELIVERY_CAPTURE_DIR = $null
+        }
+    }
 
     Step 'Start FastAPI with capture-only delivery'
     $apiLog = Join-Path $work 'api.log'

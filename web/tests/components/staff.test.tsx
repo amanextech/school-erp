@@ -60,15 +60,15 @@ describe("Staff memberships", () => {
     await userEvent.selectOptions(role, "11");
     await userEvent.selectOptions(dialog.getByLabelText("Applies to"), "SCHOOL");
     await userEvent.click(dialog.getByRole("button", { name: "Create invitation" }));
-    expect(dialog.getByText("Enter the school ID as a number.")).toBeTruthy();
-    await userEvent.type(dialog.getByLabelText("School ID"), "7");
+    expect(dialog.getByText("Choose a school.")).toBeTruthy();
+    await userEvent.selectOptions(dialog.getByLabelText("School"), "301");
     await userEvent.click(dialog.getByRole("button", { name: "Create invitation" }));
     expect(await screen.findByText(/Invitation recorded for teacher/)).toBeTruthy();
     expect(api.writes()[0].body).toMatchObject({
       invited_email: "teacher@example.test",
       role_id: 11,
       scope_type: "SCHOOL",
-      school_id: 7,
+      school_id: 301,
     });
   });
 

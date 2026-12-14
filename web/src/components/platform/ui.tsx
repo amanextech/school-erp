@@ -68,7 +68,7 @@ export function PageHeading({
               <Link
                 href={back.href}
                 {...buttonProps(back.variant ?? "secondary")}
-                className="pa-btn pa-back-link"
+                className={`${buttonProps(back.variant ?? "secondary").className} pa-back-link`}
                 data-testid="page-back"
                 aria-label={back.ariaLabel}
               >

@@ -166,9 +166,8 @@ test("Turnstile login, Platform Owner, Trustee and Principal workspaces on deskt
   await refusedAt(page, "/platform", trustee.username, PASSWORD);
   await signInReady(page, trustee.username, PASSWORD);
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(
-    page.getByRole("heading", { level: 1, name: "VEENAKSHARA QA Education Trust" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Trust Overview" })).toBeVisible();
+  await expect(page.getByText("VEENAKSHARA QA Education Trust").first()).toBeVisible();
   await expect(page.getByText("Trust Administration").first()).toBeVisible();
 
   await page.goto(`/trusts/${trustId}/schools`);
@@ -219,7 +218,7 @@ test("Turnstile login, Platform Owner, Trustee and Principal workspaces on deskt
   await staffDialog.getByLabel("Email").fill(principal.email);
   await staffDialog.getByLabel("Role").selectOption({ label: "School Administrator" });
   await staffDialog.getByLabel("Applies to").selectOption("SCHOOL");
-  await staffDialog.getByLabel("School ID").fill(String(qaSchoolId));
+  await staffDialog.getByLabel("School").selectOption({ value: String(qaSchoolId) });
   await staffDialog.getByRole("button", { name: "Create invitation" }).click();
   await expect(
     page.getByRole("table", { name: "Staff invitations" }).getByText(principal.email),
@@ -238,11 +237,10 @@ test("Turnstile login, Platform Owner, Trustee and Principal workspaces on deskt
 
   await signInReady(page, principal.username, PASSWORD);
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(
-    page.getByRole("heading", { level: 1, name: "VEENAKSHARA QA School" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "School Overview" })).toBeVisible();
+  await expect(page.getByText("VEENAKSHARA QA School").first()).toBeVisible();
   await expect(page.getByText("School Administration").first()).toBeVisible();
-  await expect(page.getByText("Upcoming Academic & Student Modules")).toBeVisible();
+  await expect(page.getByText("Authorized School Scope")).toBeVisible();
   await expect(page.getByText("Super Admins")).toHaveCount(0);
   await noHorizontalOverflow(page);
   await shot(page, "dash-desktop-principal");
@@ -258,6 +256,7 @@ test("Turnstile login, Platform Owner, Trustee and Principal workspaces on deskt
   ).toBeVisible();
 
   // Institutional sign-out returns to "/".
+  await page.goto("/dashboard");
   await signOut(page);
   await expect(page).toHaveURL((url) => url.pathname === "/");
 });

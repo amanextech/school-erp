@@ -64,14 +64,41 @@ export function TrustShell({ children }: { children: ReactNode }) {
   const { trustId } = useParams<{ trustId: string }>();
   const pathname = usePathname();
   const id = Number(trustId);
+  const { can, canSomewhere, me, membership } = useAccess(id);
+  const { isSchoolWorkspace, schoolId } = useSchoolScope(id);
+  const canViewOrg = can("organization.view");
+  const canViewAnySchool = canSomewhere("school.view");
   const { resource, reload, retry } = useResource(async () => {
     if (!Number.isSafeInteger(id) || id < 1) {
       return { ok: false, kind: "not_found", message: "This Trust address is not valid." };
     }
+    if (
+      membership &&
+      membership.membership_status === "ACTIVE" &&
+      !canViewOrg &&
+      canViewAnySchool
+    ) {
+      return {
+        ok: true as const,
+        data: {
+          id: membership.organization_id,
+          organization_type: membership.organization_type,
+          onboarding_status: "COMPLETE" as const,
+          legal_name: membership.display_name,
+          display_name: membership.display_name,
+          timezone: "Asia/Kolkata",
+          contact_email: null,
+          contact_phone: null,
+          contact_address: null,
+          status: membership.organization_status === "INACTIVE" ? ("INACTIVE" as const) : ("ACTIVE" as const),
+          created_at: "",
+          updated_at: "",
+          row_version: 0,
+        },
+      };
+    }
     return getOrganization(id);
-  }, `trust-${trustId}`);
-  const { can, canSomewhere, me } = useAccess(id);
-  const { isSchoolWorkspace, schoolId } = useSchoolScope(id);
+  }, `trust-${trustId}-${canViewOrg}-${canViewAnySchool}-${membership?.membership_status ?? "none"}`);
   const school = useResource(
     () => schoolId && can("school.view", schoolId)
       ? getSchool(id, schoolId)

@@ -53,9 +53,10 @@ test("refined public footer links navigate to all seven legal pages on desktop a
 test("authenticated shell renders compact non-fixed legal footer", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await signIn(page, OWNER.username, OWNER.password);
+  await expect(page.getByRole("button", { name: /^Sign out$/i }).first()).toBeVisible();
 
   await page.goto("/account");
-  const footer = page.getByTestId("legal-footer");
+  const footer = page.getByTestId("legal-footer").filter({ visible: true });
   await expect(footer).toBeVisible();
   await expect(footer).toHaveAttribute("data-variant", "authenticated");
   const position = await footer.evaluate((el) => getComputedStyle(el).position);

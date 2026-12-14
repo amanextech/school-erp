@@ -119,7 +119,8 @@ export function PlatformPrivacyRequests() {
                 <option value="">All statuses</option>
                 <option value="SUBMITTED">Submitted</option>
                 <option value="IN_REVIEW">In Review</option>
-                <option value="COMPLETED">Completed</option>
+                <option value="AWAITING_REQUESTER">Awaiting Requester</option>
+                <option value="RESOLVED">Resolved</option>
                 <option value="REJECTED">Rejected</option>
               </select>
             </div>
@@ -138,7 +139,7 @@ export function PlatformPrivacyRequests() {
                       <td>#{item.id}</td>
                       <td>{item.request_type}</td>
                       <td>
-                        <Badge tone={item.status === "COMPLETED" ? "green" : "orange"}>
+                        <Badge tone={item.status === "RESOLVED" ? "green" : "orange"}>
                           {item.status}
                         </Badge>
                       </td>
@@ -179,7 +180,8 @@ export function PlatformPrivacyRequests() {
               {(props) => (
                 <select {...props} value={toStatus} onChange={(e) => setToStatus(e.target.value)}>
                   <option value="IN_REVIEW">In Review</option>
-                  <option value="COMPLETED">Completed</option>
+                  <option value="AWAITING_REQUESTER">Awaiting Requester</option>
+                  <option value="RESOLVED">Resolved</option>
                   <option value="REJECTED">Rejected</option>
                 </select>
               )}

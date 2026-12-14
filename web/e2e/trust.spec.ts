@@ -50,7 +50,9 @@ async function signInWithEmailCode(page: Page, email: string) {
   await page.goto("/");
   await page.getByLabel("Username, email or mobile number").fill(email);
   const before = capturedCount(email);
-  await page.getByRole("button", { name: "Email me a sign-in code instead" }).click();
+  const codeBtn = page.getByRole("button", { name: "Email me a sign-in code instead" });
+  await expect(codeBtn).toBeEnabled({ timeout: 30_000 });
+  await codeBtn.click();
   await enterCode(page, await captured(email, before), "Sign in");
   await expectSignedIn(page);
 }
@@ -97,7 +99,7 @@ test("owner activation: pending until the email is verified, then platform acces
   await signOut(page);
   // After verification the owner signs in with the email and the CLI-set password.
   await signIn(page, OWNER.email, OWNER.password);
-  await expect(page).toHaveURL(/\/trusts\/platform$/);
+  await expect(page).toHaveURL(/\/platform$/);
   await signOut(page);
 });
 
@@ -185,7 +187,7 @@ test("Super Administrator registers, verifies email, accepts and builds the Trus
   await dialog.getByLabel("Email").fill(staff.email);
   await dialog.getByLabel("Role").selectOption({ label: "School Viewer" });
   await dialog.getByLabel("Applies to").selectOption("SCHOOL");
-  await dialog.getByLabel("School ID").fill(String(state.schoolMain));
+  await dialog.getByLabel("School").selectOption({ value: String(state.schoolMain) });
   await dialog.getByRole("button", { name: "Create invitation" }).click();
   await expect(page.getByRole("table", { name: "Staff invitations" }).getByText(staff.email)).toBeVisible();
   await shot(page, "16-staff-invited");
@@ -202,7 +204,7 @@ test("school-scoped staff member sees only the assigned school", async ({ page }
   await signInWithEmailCode(page, staff.email);
   await acceptInvitation(page, "Sunrise Trust");
   await page.goto(`/trusts/${state.trustA}/schools`);
-  await expect(page.getByText("Sunrise Main School", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sunrise Main School", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Sunrise Branch School", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add a school" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Roles" })).toHaveCount(0);
@@ -311,7 +313,7 @@ test("approvals screen and Trust lifecycle: deactivation blocks work, reactivati
         expect(r.status).toBeGreaterThanOrEqual(400);
       });
     } else {
-      await expect(page.getByText("Sunrise Main School", { exact: true })).toBeVisible();
+      await expect(page.getByText("Sunrise Main School", { exact: true }).first()).toBeVisible();
     }
   }
   await ownerContext.close();

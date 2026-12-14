@@ -49,7 +49,7 @@ export function InstitutionalWorkspace() {
   if (!me) return null;
 
   if (isPlatformOperator) {
-    return (
+    const operatorBody = (
       <div className="mx-auto max-w-xl space-y-4 p-6">
         <Notice tone="info">
           Platform operators do not hold institutional dashboards. Use Platform Administration.
@@ -59,10 +59,35 @@ export function InstitutionalWorkspace() {
         </Link>
       </div>
     );
+    return insideShell ? (
+      operatorBody
+    ) : (
+      <WorkspaceShell
+        subtitle="VEENAKSHARA"
+        brandHref="/platform"
+        topNav={[
+          { href: "/platform", label: "Platform Administration" },
+          { href: "/platform/account", label: "My Account" },
+        ]}
+        sideSections={[
+          {
+            heading: "PLATFORM",
+            items: [
+              { href: "/platform", label: "Platform Administration", icon: "overview", tone: "orange" },
+              { href: "/platform/account", label: "My Account", icon: "account", tone: "cyan" },
+            ],
+          },
+        ]}
+        sidebarLabel="Platform navigation"
+        testId="operator-dashboard-shell"
+      >
+        {operatorBody}
+      </WorkspaceShell>
+    );
   }
 
   if (activeMemberships.length === 0) {
-    return (
+    const emptyBody = (
       <div className="mx-auto max-w-xl space-y-4 p-6">
         <PageHeading
           title="Welcome to VEENAKSHARA"
@@ -80,6 +105,33 @@ export function InstitutionalWorkspace() {
           </Link>
         </div>
       </div>
+    );
+    return insideShell ? (
+      emptyBody
+    ) : (
+      <WorkspaceShell
+        subtitle="VEENAKSHARA"
+        brandHref="/dashboard"
+        topNav={[
+          { href: "/dashboard", label: "Dashboard" },
+          { href: "/trusts", label: "Invitations" },
+          { href: "/account", label: "My Account" },
+        ]}
+        sideSections={[
+          {
+            heading: "ACCOUNT",
+            items: [
+              { href: "/dashboard", label: "Dashboard", icon: "overview", tone: "orange" },
+              { href: "/trusts", label: "Invitations & Orgs", icon: "organizations", tone: "purple" },
+              { href: "/account", label: "My Account", icon: "account", tone: "cyan" },
+            ],
+          },
+        ]}
+        sidebarLabel="Account navigation"
+        testId="empty-workspace-shell"
+      >
+        {emptyBody}
+      </WorkspaceShell>
     );
   }
 

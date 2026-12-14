@@ -33,6 +33,8 @@
 
 **PRIVACY-LEGAL-001-BE note (11 December 2026, Claude):** the SECURITY-FOUNDATION-001 observation that `POST /organizations/{id}/role-assignments` returned `409` for the Super Administrator role (and `404` for an unknown assignment on revoke) **before** checking `role.assign` is **FIXED**: the permission is now checked first, so an unauthorized member gets `403` regardless of the role or assignment id, while an authorized administrator still gets `409`. Negative tests: `test_privacy_legal_001.py::test_role_assignment_refusals_do_not_reveal_the_protected_role`. RISK-001 and RISK-002-B were not affected and remain **OPEN — MONITORING**.
 
+**`FOUNDATION-REGRESSION-REMEDIATION-001` note (14 December 2026):** In the historical full Backend run (`1,647 passed, 13 failed, 0 skipped`) and subsequent focused runs (`311/311` across 5 files; `26/26` in `test_sole_admin_recovery.py` at `0025`), `RISK-001` and `RISK-002-B` did not fail intermittently. Consistent with the record policy, passing runs do **not** close historical unexplained intermittent failures: **`RISK-001`** and **`RISK-002-B`** remain **OPEN — MONITORING**. `RISK-002-A` (`Got error 123 when reading table ... user_invitation` logged under `innodb_snapshot_isolation` concurrency) remains **EXPLAINED — NOT AN ACTIVE DATABASE CORRUPTION DEFECT**. All disposable Docker resources were cleaned up (`0` remaining).
+
 ## Part I — Technical risk register (preserved source)
 
 ## Foundation Technical Risks
