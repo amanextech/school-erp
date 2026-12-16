@@ -201,7 +201,7 @@ def test_concurrent_acceptance_creates_exactly_one_membership(sessions: Sessions
     invitation = _appoint(sessions, org.id, email)
     outcomes = sup.race([lambda: _accept(sessions, invitation.id, person) for _ in range(4)])
     assert outcomes.count("saved") == 1
-    assert set(outcomes) <= {"saved", "AccessDenied", "ConcurrentUpdate"}
+    assert set(outcomes) <= {"saved", "AccessDenied", "ConcurrentUpdate", "TransientConflict"}
     assert _members(sessions, org.id) == [(person, "ACTIVE")]
     assert len(sql(sessions, "SELECT id FROM role_assignment WHERE organization_id = :o", o=org.id)) == 1
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -80,6 +80,9 @@ class SchoolOut(BaseModel):
     school_code: str
     legal_name: str
     display_name: str
+    timezone: str | None = None
+    effective_timezone: str | None = None
+    timezone_inherited: bool | None = None
     contact_email: str | None = None
     contact_phone: str | None = None
     contact_address: str | None = None
@@ -110,11 +113,20 @@ class SchoolUpdateIn(BaseModel):
     expected_row_version: int = Field(ge=1)
     legal_name: str | None = Field(default=None, min_length=1, max_length=200)
     display_name: str | None = Field(default=None, min_length=1, max_length=200)
+    timezone: str | None = Field(default=None, max_length=64)
     contact_email: str | None = Field(default=None, max_length=254)
     contact_phone: str | None = Field(default=None, max_length=32)
     contact_address: str | None = Field(default=None, max_length=500)
     school_code: str | None = Field(default=None, min_length=1, max_length=40)
     status: Literal["ACTIVE", "INACTIVE"] | None = None
+
+
+class SchoolLifecycleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_status: Literal["ACTIVE", "INACTIVE"]
+    reason: str = Field(min_length=1, max_length=500)
+    expected_row_version: int = Field(ge=1)
 
 
 class CampusOut(BaseModel):
@@ -136,6 +148,141 @@ class CampusListOut(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class CampusAdministratorGrantIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    membership_id: int = Field(ge=1)
+
+
+class CampusAdministratorRevokeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_row_version: int = Field(ge=1)
+
+
+class CampusAdministratorOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    campus_id: int
+    membership_id: int
+    status: str
+    revoked_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+    row_version: int
+
+
+class CampusAdministratorListOut(BaseModel):
+    items: list[CampusAdministratorOut]
+    total: int
+
+
+class CampusCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=180)
+    campus_code: str | None = Field(default=None, max_length=40)
+    address: dict[str, Any] | None = None
+
+
+class CampusUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_row_version: int = Field(ge=1)
+    campus_code: str | None = Field(default=None, max_length=40)
+    name: str | None = Field(default=None, min_length=1, max_length=180)
+    address: dict[str, Any] | None = None
+    status: Literal["ACTIVE", "INACTIVE"] | None = None
+
+
+class SchoolCampusCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=180)
+    campus_code: str | None = Field(default=None, max_length=40)
+    address: dict[str, Any] | None = None
+    starts_on: date | None = None
+    ends_on: date | None = None
+
+
+class SchoolCampusAssignmentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    school_id: int
+    campus_id: int
+    starts_on: date
+    ends_on: date | None = None
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    row_version: int
+
+
+class SchoolCampusAssignmentListOut(BaseModel):
+    items: list[SchoolCampusAssignmentOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class SchoolCampusAssignmentCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    campus_id: int = Field(ge=1)
+    starts_on: date
+    ends_on: date | None = None
+
+
+class SchoolCampusAssignmentEndIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ends_on: date
+    expected_row_version: int = Field(ge=1)
+
+
+class SchoolCampusAssignmentCancelIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_row_version: int = Field(ge=1)
+
+
+class WorkspaceOut(BaseModel):
+    organization_id: int
+    organization_name: str
+    organization_type: str
+    workspace_type: Literal["TRUST", "SCHOOL"]
+    school_id: int | None = None
+    school_name: str | None = None
+    school_code: str | None = None
+    permissions: list[str]
+
+
+class WorkspaceListOut(BaseModel):
+    workspaces: list[WorkspaceOut]
+    recommended_entry: Literal["EMPTY", "DIRECT_SCHOOL", "SCHOOL_PICKER", "TRUST", "CHOICE", "PLATFORM"]
+
+
+class WorkspaceSelectIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: int = Field(ge=1)
+    scope_type: Literal["TENANT", "SCHOOL"]
+    school_id: int | None = Field(default=None, ge=1)
+
+
+class WorkspaceSelectOut(BaseModel):
+    context_token: str
+    organization_id: int
+    scope_type: Literal["TENANT", "SCHOOL"]
+    school_id: int | None = None
+    expires_at: datetime
+    permissions: list[str]
 
 
 class StandaloneSchoolOut(BaseModel):
@@ -266,6 +413,8 @@ class RoleCreateIn(BaseModel):
     role_code: str
     display_name: str
     permissions: list[str]
+    scope_type: Literal["TENANT", "SCHOOL"] = "TENANT"
+    school_id: int | None = Field(default=None, ge=1)
 
 
 class RoleUpdateIn(BaseModel):
@@ -283,6 +432,8 @@ class RoleOut(BaseModel):
     role_code: str
     display_name: str
     is_system_role: bool
+    scope_type: str = "TENANT"
+    school_id: int | None = None
     status: str
     template_code: str | None = None
     permissions: list[str]
@@ -324,6 +475,7 @@ class RoleAssignmentOut(BaseModel):
     role_id: int
     scope_type: str
     school_id: int | None = None
+    is_governing_principal: bool = False
     starts_at: datetime
     ends_at: datetime | None = None
     status: str
@@ -337,6 +489,15 @@ class RoleAssignmentListOut(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class GoverningPrincipalAppointIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    membership_id: int = Field(ge=1)
+    role_id: int = Field(ge=1)
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
 
 
 class AuthCallbackIn(BaseModel):

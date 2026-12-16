@@ -1,4 +1,4 @@
-﻿"""MariaDB-backed HTTP integration tests for TRUST-001 (/api/v1/organizations)."""
+"""MariaDB-backed HTTP integration tests for TRUST-001 (/api/v1/organizations)."""
 
 from __future__ import annotations
 
@@ -1255,7 +1255,7 @@ def test_roles_permissions_and_assignments_lifecycle_and_ceilings(
     # List permissions & initial system role.
     perms = client.get(f"/api/v1/organizations/{org_a}/permissions")
     assert perms.status_code == 200
-    assert perms.json()["total"] == 20  # Includes membership.invite_school (0022)
+    assert perms.json()["total"] == 43  # Full institutional permission catalogue at head 0034
 
     roles_list = client.get(f"/api/v1/organizations/{org_a}/roles")
     assert roles_list.status_code == 200

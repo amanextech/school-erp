@@ -2,6 +2,12 @@
 
 ## A. Module Overview
 - **Purpose:** Multi-tenant organization/Trust lifecycle, organization memberships, configurable RBAC roles & permissions, verified-email administrator/staff invitations, administrator recovery, support-access grants, and shared approval infrastructure (`TRUST-001`–`014`).
+- **MVP activity inventory (revised 15 December 2026, `PRODUCT-SCOPE-REVISION-001`):** 19 activities.
+  - `TRUST-001`–`TRUST-014`: implemented, with accepted development scope as recorded below.
+  - `TRUST-015`–`TRUST-019`: approved scope, **NOT STARTED**.
+  - `TRUST-020`–`TRUST-022`: deferred, outside the MVP.
+
+  Authoritative functional scope: [PRODUCT-SCOPE.md — Foundation MVP Scope](../PRODUCT-SCOPE.md#foundation-mvp-scope--revised-15-december-2026-product-scope-revision-001).
 - **Approved Scope & Decisions:** `ADR-001`, `ADR-002`, `ADR-003`, `ADR-005`, `003-A-01`, `003-B-01`–`003-B-05`, `004-F-01`–`004-F-08` ([ARCHITECTURE-DECISIONS.md](../ARCHITECTURE-DECISIONS.md)).
 
 ## B. Current Implementation Summary
@@ -55,10 +61,25 @@
 - **Open Risks:** `RISK-001`, `RISK-002-B` (unchanged; not resolved by passing runs).
 
 ## J. Dependencies and Next Work
-- Production approval policies will be registered per business module (`Admissions`, `Students`, `Fees`). Next foundation work: Remaining School Foundation implementation ([SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md)).
+- Production approval policies will be registered per business module (`Admissions`, `Students`, `Fees`).
+- **Sequence (`PSR-02`):** School Foundation is completed and accepted first (Stages 0–6, [SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md)). Expanded Trust Foundation then follows (Stage 7) with its independent assessment (Stage 8), then the consolidated Frontend (Stage 9) ([IMPLEMENTATION-ROADMAP.md](../IMPLEMENTATION-ROADMAP.md#foundation-development-sequence--revised-15-december-2026-product-scope-revision-001)).
+- **Planned expanded activities (PLANNED; nothing implemented). Each reuses School Foundation shared infrastructure, with no duplicates:**
+
+| Activity | Reuses (established in School Foundation) | Notes |
+|---|---|---|
+| `TRUST-015` Legal Entity & Registration Profile | Typed institutional identifiers (`SCH-021`, Stage 1) | Extends `organization`; no duplicate identity; identifiers only where applicable (PAN, TAN, GSTIN) |
+| `TRUST-016` Trustees & Governing Body Register | Institutional body/appointment model (`SCH-028`, Stage 1) | **No permission effect** (`PSR-04`); data minimization pending `G-5` |
+| `TRUST-017` Institutional Documents & Compliance Register | Private document service (`SCH-029`, Stage 2; `OPS-006`) | Separate business acceptance from `SCH-029` (`PSR-03`); retention pending `OPS-008` |
+| `TRUST-018` Trust-Wide Master Configuration & Templates | Academic template, cloning, policy and settings infrastructure (`0028`, candidate `0029`, `SCH-024`, `SCH-032`) | Copy-on-adoption preferred; never silently overwrites School configuration |
+| `TRUST-019` Trust Branding & Official Institutional Identity | Branding architecture (`SCH-030`, Stage 2) | Branding reach pending `G-3`; VEENAKSHARA product branding unchanged |
+
+- **Deferred (not MVP):**
+  - `TRUST-020` Trust-Level Institutional Overview & Reporting Dashboard.
+  - `TRUST-021` Governance Meetings, Resolutions & Action Tracking.
+  - `TRUST-022` Institutional Ownership & Organizational Restructuring. Ownership transfers between tenants need separate architectural, legal, authorization and migration approval.
 
 ## K. Relevant Milestone History
 See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md) (`TRUST-001`–`014`, `FOUNDATION-FIX-002`, `AUTH-JOURNEY-002`, `TRUST-ACCEPTANCE-001`, `FOUNDATION-CLOSURE-002`, `PLATFORM-AUDIT-REMEDIATION-001`, `FOUNDATION-REGRESSION-REMEDIATION-001`).
 
 ## L. Maintenance Metadata
-- **Last Updated:** 2026-12-14 | **Last Activity:** `PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001` (`FOUNDATION-REGRESSION-REMEDIATION-001` accepted for continued development: `DEF-P3-001`, `OBS-P3-001`, `OBS-P3-002`, `QA-P3-002`, `QA-P2-001C`) | **Baseline:** `db02d1fd` + uncommitted | **Workstream:** Trust Foundation
+- **Last Updated:** 2026-12-15 | **Last Activity:** `PRODUCT-SCOPE-REVISION-001` (documentation: 19-activity scope, planned `TRUST-015`–`019`, deferred `TRUST-020`–`022`). Previous: `PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001` (`FOUNDATION-REGRESSION-REMEDIATION-001` accepted for continued development: `DEF-P3-001`, `OBS-P3-001`, `OBS-P3-002`, `QA-P3-002`, `QA-P2-001C`) | **Baseline:** `db02d1fd` + uncommitted | **Workstream:** Trust Foundation

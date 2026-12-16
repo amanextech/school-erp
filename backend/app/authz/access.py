@@ -32,7 +32,7 @@ from app.authz.models import (
     RolePermission,
     UserAccount,
 )
-from app.authz.permissions import SCHOOL_APPLICABLE, SUPPORT_GRANTABLE
+from app.authz.permissions import SCHOOL_APPLICABLE, is_inactive_school_readable, SUPPORT_GRANTABLE
 from app.db.columns import UTC_NOW
 from app.errors import AccessDenied
 from app.organizations.models import ACTIVE, Organization, School
@@ -95,6 +95,20 @@ def not_suspended(user_id):
         select(EmergencySuspension.id)
         .where(EmergencySuspension.user_id == user_id, EmergencySuspension.status == ACTIVE)
         .exists()
+    )
+
+
+def assignment_started(now=UTC_NOW):
+    """SQL condition: a role assignment's start has arrived.
+
+    A start that is not later than the moment the assignment was recorded was granted with
+    immediate effect. It stays in force even if the database clock is later read as earlier than
+    that moment, as happens when a host or hypervisor corrects its clock. A start later than
+    its record is scheduled, and waits for the clock.
+    """
+    return or_(
+        RoleAssignment.starts_at <= now,
+        RoleAssignment.starts_at <= RoleAssignment.created_at,
     )
 
 
@@ -165,7 +179,7 @@ def effective_assignments(
             UserAccount.account_status == ACTIVE,
             not_suspended(UserAccount.id),
             RoleAssignment.status == ACTIVE,
-            RoleAssignment.starts_at <= UTC_NOW,
+            assignment_started(),
             or_(RoleAssignment.ends_at.is_(None), RoleAssignment.ends_at > UTC_NOW),
             Role.status == ACTIVE,
             RolePermission.grant_status == ACTIVE,
@@ -177,7 +191,7 @@ def effective_assignments(
             if code not in SCHOOL_APPLICABLE:
                 continue
             # A school-level role on an inactive school can still look, not act.
-            if school_status != ACTIVE and not code.endswith(".view"):
+            if school_status != ACTIVE and not is_inactive_school_readable(code):
                 continue
         found.setdefault(assignment_id, (scope, school_id, ends_at, {}))[3][code] = changed
     if not found:
@@ -249,7 +263,26 @@ def _held_by(session: Session, context: AuthContext) -> list[Held]:
     )
 
 
-def _access_from(context: AuthContext, held: Iterable[Held]) -> Access:
+def _inactive_school_ids(session: Session, context: AuthContext) -> frozenset[int]:
+    if context.scope is not ScopeType.SCHOOL or not context.school_ids:
+        return frozenset()
+    return frozenset(
+        session.scalars(
+            select(School.id).where(
+                School.organization_id == context.organization_id,
+                School.id.in_(context.school_ids),
+                School.status != ACTIVE,
+            )
+        ).all()
+    )
+
+
+def _access_from(
+    context: AuthContext,
+    held: Iterable[Held],
+    *,
+    inactive_schools: frozenset[int] = frozenset(),
+) -> Access:
     tenant: set[str] = set()
     schools: dict[int, set[str]] = {}
     for item in held:
@@ -260,8 +293,14 @@ def _access_from(context: AuthContext, held: Iterable[Held]) -> Access:
 
     if context.scope is ScopeType.SCHOOL:
         inherited = tenant & SCHOOL_APPLICABLE
-        schools = {i: inherited | schools.get(i, set()) for i in context.school_ids}
+        view_only = frozenset(p for p in inherited if is_inactive_school_readable(p))
+        schools = {
+            i: (view_only if i in inactive_schools else inherited) | schools.get(i, set())
+            for i in context.school_ids
+        }
         tenant = set()
+    elif context.tenant_only:
+        schools = {}
     return Access(
         frozenset(tenant), {i: frozenset(codes) for i, codes in schools.items() if codes}
     )
@@ -269,7 +308,11 @@ def _access_from(context: AuthContext, held: Iterable[Held]) -> Access:
 
 def durable_access(session: Session, context: AuthContext) -> Access:
     """Only what the actor holds without an end date: what lasting changes may use."""
-    return _access_from(context, [h for h in _held_by(session, context) if h.ends_at is None])
+    return _access_from(
+        context,
+        [h for h in _held_by(session, context) if h.ends_at is None],
+        inactive_schools=_inactive_school_ids(session, context),
+    )
 
 
 def current_school_memberships(organization_id: int, school_id: int):
@@ -286,7 +329,7 @@ def current_school_memberships(organization_id: int, school_id: int):
             RoleAssignment.school_id == school_id,
             RoleAssignment.status == ACTIVE,
             Role.status == ACTIVE,
-            RoleAssignment.starts_at <= UTC_NOW,
+            assignment_started(),
             or_(RoleAssignment.ends_at.is_(None), RoleAssignment.ends_at > UTC_NOW),
         )
     )
@@ -317,7 +360,11 @@ def delegation_sources(
 def resolve(session: Session, context: object) -> Access:
     """The actor's access for this request. Unknown context types are refused."""
     if type(context) is AuthContext:
-        return _access_from(context, _held_by(session, context))
+        return _access_from(
+            context,
+            _held_by(session, context),
+            inactive_schools=_inactive_school_ids(session, context),
+        )
     if type(context) is SupportContext:
         return _support_access(session, context)
     raise AccessDenied("A tenant authorization context is required.")

@@ -15,6 +15,33 @@
 | Persistent local databases | `school_erp_dev` reported `0005`; `school_erp_test` reported `0019` after INC-001 | No automatic upgrading merely to match repository head |
 | Test safety | FOUNDATION-RCA-002 reported fail-closed disposable DB identities and gated migrations; full disposable verification 1,203 passed | Current working tree/CI corroboration under GIT-RECON-001 |
 
+**Superseded snapshot.** The as-built table above records the state on 10 December 2026. The current implementation state is recorded only in [PROJECT-STATUS.md](completed-work/PROJECT-STATUS.md):
+- Accepted persistent revision `0028`: 60 tables, including the configurable academic foundation.
+- Candidate `0029`: policies, settings, approval rules and progression rules, awaiting acceptance.
+
+## Expanded Foundation conceptual capabilities (15 December 2026, `PRODUCT-SCOPE-REVISION-001`)
+
+**Classification: PROPOSED CONCEPTUAL DESIGN, not an approved or implemented physical schema.** Approved scope: [PRODUCT-SCOPE.md](PRODUCT-SCOPE.md#foundation-mvp-scope--revised-15-december-2026-product-scope-revision-001). Approved direction and pending decisions: [ARCHITECTURE-DECISIONS.md](ARCHITECTURE-DECISIONS.md#product-scope-revision-001--expanded-foundation-scope-and-shared-service-direction-15-december-2026). The concept names below are descriptive. Table names, columns, keys and cardinalities are settled only through Database and Backend implementation review, and each candidate migration is approved separately.
+
+| Shared concept | Purpose | Builds on (as-built) | Used by |
+|---|---|---|---|
+| Typed institutional external identifier | Registration, tax, UDISE+, board and authority identifiers with issuer, validity and status; separate from internal codes | `organization`, `school` (`school_code` stays internal) | `TRUST-015`, `SCH-021` |
+| Legal identity history | Effective-dated history of legal names and classifications; never rewritten | `organization.legal_name`, `school.legal_name` | `TRUST-015`, `SCH-021` |
+| Institutional body / designation / appointment | Trust bodies and School committees; tenure, status, history; optional link to a membership; **no permission effect** | `organization_membership` (optional link only) | `SCH-028`, `TRUST-016`, `TRUST-015` representatives |
+| Affiliation and recognition record | Actual affiliations, separate from starter-template choice | `academic_board` (optional reference); `school_academic_config.source_board_id` is **not** affiliation evidence | `SCH-022` |
+| Document record / link / version (private) | Metadata in MariaDB, file bytes outside (`004-E-02`); integrity hash, verification, validity, renewal, retention | Matches the Part II `document_record` / `document_link` proposal; Platform `legal_document` is **not** reused | `SCH-029`, `TRUST-017`, `SCH-022`, `SCH-030`, later `ADM-004`, `STU-002` |
+| Institutional branding profile (versioned) | Logos, letterhead, colours, signatory references; Trust and School ownership with inheritance; version recorded on generated documents | `organization` / `school` display names | `SCH-030`, `TRUST-019` |
+| Numbering scheme / allocation | Matches the Part I §5.3 numbering model; reset, gap and void rules per scheme are still **OPEN** | — | `SCH-031`, `STU-018`, later `STU-004`, `STU-005`, `FEE-009` |
+| Teaching language and medium association | Medium per configuration, class, section or stream; versioned with the configuration | `school_academic_config` hierarchy | `SCH-023` |
+| Subject, curriculum offering, subject group | Stable subject identity; mandatory or elective offerings tied to a configuration version | `school_academic_config`, `academic_class`, `academic_stream`, `academic_department` | `SCH-024`, `TRUST-018`, `SCH-032` |
+| Working pattern and shift | Effective-dated recurring schedules and operating time windows; calendar entries hold date-specific exceptions | `academic_year`, `academic_calendar_entry`, candidate `school_setting` | `SCH-027` |
+| Campus building / room / facility type | Physical facilities under Campus ownership and shared-Campus authority | `campus`, `campus_administrator`, `school_campus_assignment` | `SCH-025`, `SCH-035` |
+| Academic–Campus association | Optional, effective-dated link from academic units to assigned Campuses and facilities | `school_campus_assignment` | `SCH-035`, `SCH-026`, later `STU-017` |
+| Annual capacity plan | Planned and approved capacity per year, class, section, stream or Campus; precedence pending `G-6` | `academic_section.capacity`, candidate `default_section_capacity` | `SCH-026`, later Admissions |
+| Trust-owned template version | Copy-on-adoption reuse of academic configuration | `academic_template`, `academic_template_version` (product-seeded today) | `TRUST-018`, `SCH-032` |
+| Import batch / row result | Matches the Part II proposal; service-layer application only | — | `SCH-034`, `OPS-010`, later `STU-008`, `FEE-012` |
+| Readiness evaluation | Calculated on request from source records; never stored as editable flags | All of the above | `SCH-033`, later `TRUST-020` |
+
 **Historical interpretation:** The readiness review dated 7 December said Milestone 1 access/security implementation was blocked. That judgment applied to the design at that date; later separately authorized implementation and testing occurred. It must not be used as a current blocker, nor interpreted as authorization for new Student/Fee schema.
 
 ## Navigation
@@ -133,10 +160,14 @@ flowchart TD
 | `school` | Independent administratively managed school | `id` PK, `organization_id` FK, school code, board affiliation(s), status | School belongs to exactly one tenant at a time in initial model; code uniqueness within tenant (proposed) |
 | `campus` | Physical site / location | `id` PK, `organization_id` FK, campus name, address/location details, status | A campus can serve several schools **within that tenant**; physical co-location across different tenants never grants shared records |
 | `school_campus_assignment` | Temporal many-to-many relation | `id` PK, `organization_id`, `school_id`, `campus_id`, valid-from/to, assignment status | Both school and campus must belong to same tenant; prevent conflicting duplicate active assignments; preserve changes |
-| `academic_year` | School-defined calendar period | `id` PK, `organization_id`, `school_id`, name, start/end date, status | Year is school-scoped; overlapping academic periods policy **OPEN** |
-| `academic_level` | School-configured hierarchy level (e.g., Primary) | `id` PK, school, label, order, effective dates, parent if applicable | **No hardcoded stage/class board mapping** |
-| `class` | Configured school class/standard | `id` PK, school, academic structure association, display name/code, order, dates | School-controlled identity and label; preserve historical references |
-| `section` | Configured division for a class | `id` PK, school, class, name/code, effective dates | Section must reference a compatible class and school |
+| `academic_year` | School-defined calendar period | `id` PK, `organization_id`, `school_id`, `academic_config_id` FK, `year_code`, `name`, `starts_on`, `ends_on`, `status`, `calendar_timezone`, `calendar_settings_json` | Year is school-scoped; closed interval `ends_on >= starts_on`; activated in `0028` (`SCH-011`) |
+| `academic_term` / `academic_calendar_entry` | Configurable terms and calendar events within an academic year | `id` PK, `organization_id`, `school_id`, `academic_year_id`, optional `academic_term_id`, dates, `status` | Term/entry dates bounded within parent year/term; activated in `0028` (`SCH-011`) |
+| `academic_board` / `academic_template` / `academic_template_version` | Product-seeded starter board catalogues (`CBSE`, `CISCE`, `GSEB`) | `id` PK, codes, `version_number`, `structure_json`, `disclaimer` | Non-certified starter templates cloned into School-owned `school_academic_config`; activated in `0028` (`SCH-010`) |
+| `school_academic_config` | Versioned, effective-dated School academic structure | `id` PK, `organization_id`, `school_id`, `config_code`, `version_number`, `effective_from`, `effective_to`, `is_locked_for_history`, `status` | Half-open `[effective_from, effective_to)`; preserves historical labels across academic years; activated in `0028` (`SCH-018`) |
+| `academic_department` / `academic_stream` | School-owned departments and config-scoped optional streams | `id` PK, `organization_id`, `school_id`, optional `config_id`, codes, names, `department_name_snapshot`, `display_order`, `status` | Normalized; departments independent of class hierarchy; snapshot preserves historical names; activated in `0028` (`SCH-017`) |
+| `academic_level` | School-configured hierarchy level (e.g., Primary) | `id` PK, `organization_id`, `school_id`, `config_id`, `parent_level_id`, `level_code`, `name`, `display_order`, effective dates | **No hardcoded stage/class board mapping**; cycle-checked parent FK; activated in `0028` (`SCH-012`) |
+| `academic_class` | Configured school class/standard | `id` PK, `organization_id`, `school_id`, `config_id`, `level_id`, `department_id`, `department_name_snapshot`, `class_code`, `name`, `allows_streams`, effective dates | School-controlled identity and label; composite FKs enforce same School/config; activated in `0028` (`SCH-012`) |
+| `academic_section` | Configured division for a class | `id` PK, `organization_id`, `school_id`, `config_id`, `class_id`, optional `stream_id`, `section_code`, `name`, `capacity`, effective dates | Section must reference a compatible class and optional stream in the same config; activated in `0028` (`SCH-012`) |
 | `academic_progression_rule` | School-defined standard next-year paths | `id`, school, relevant source/destination class, version/scope | Must allow approved exceptions for repeat, skip, section changes |
 
 **Candidate extension (not mandatory separate tables):** academic streams, mediums of instruction, departments and board affiliation history. Preserve configurability in logical design even if physical modeling chooses a generalized academic-unit model. A generalized tree is **not automatically approved** merely because it seems flexible.

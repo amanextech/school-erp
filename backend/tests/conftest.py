@@ -147,6 +147,24 @@ ORGANIZATION_TABLES = (
     "consent_record",
     "policy_acceptance",
     "legal_document_version",
+    "institutional_document_link",
+    "institutional_branding_profile",
+    "institutional_document_version",
+    "institutional_document",
+    "numbering_allocation",
+    "numbering_counter",
+    "numbering_scheme",
+    "institutional_appointment",
+    "institutional_person",
+    "institutional_body",
+    "school_affiliation",
+    "school_regulatory_profile",
+    "institutional_identifier",
+    "academic_progression_rule",
+    "approval_policy_rule",
+    "school_setting",
+    "policy_version",
+    "workspace_context",
     "auth_session",
     "external_identity",
     "user_invitation",
@@ -160,12 +178,14 @@ ORGANIZATION_TABLES = (
     "platform_audit_event",
     "platform_security_event",
     "approval_decision",
+    "academic_capacity_plan",
     "approval_request",
     "support_access_grant_action",
     "support_access_grant",
     "role_assignment",
     "role_permission",
     "role",
+    "campus_administrator",
     "organization_membership",
     "platform_bootstrap",
     "platform_operator_invitation_role",
@@ -173,6 +193,30 @@ ORGANIZATION_TABLES = (
     "platform_role_assignment",
     "platform_operator",
     "school_campus_assignment",
+    "academic_facility_association",
+    "academic_campus_association",
+    "campus_facility",
+    "campus_floor",
+    "campus_building",
+    "academic_calendar_entry",
+    "academic_rollover_run",
+    "bulk_import_batch",
+    "academic_term",
+    "school_working_pattern",
+    "school_shift",
+    "academic_year",
+    "subject_group_item",
+    "subject_group",
+    "curriculum_offering",
+    "academic_subject",
+    "academic_medium_assignment",
+    "teaching_medium",
+    "academic_section",
+    "academic_class",
+    "academic_level",
+    "academic_stream",
+    "academic_department",
+    "school_academic_config",
     "campus",
     "school",
     "organization",
@@ -193,6 +237,13 @@ def _empty_organization_tables(engine: Engine) -> None:
         columns = "SHOW COLUMNS FROM support_access_grant LIKE 'renews_grant_id'"
         if "support_access_grant" in present and connection.execute(text(columns)).first():
             connection.execute(text("UPDATE support_access_grant SET renews_grant_id = NULL"))
+        if "academic_level" in present:
+            connection.execute(text("UPDATE academic_level SET parent_level_id = NULL"))
+            connection.execute(text("UPDATE academic_capacity_plan SET supersedes_plan_id = NULL"))
+        if "institutional_document" in present:
+            connection.execute(text("UPDATE institutional_document SET current_version_id = NULL"))
+        if "school_affiliation" in present:
+            connection.execute(text("UPDATE school_affiliation SET superseded_by_id = NULL"))
         columns = "SHOW COLUMNS FROM emergency_suspension LIKE 'release_review_id'"
         if "emergency_suspension" in present and connection.execute(text(columns)).first():
             # Unlink releases from their reviews so both can be removed.

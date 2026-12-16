@@ -17,6 +17,7 @@ from sqlalchemy import (
     Index,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.mysql import TINYINT
 from sqlalchemy.orm import Mapped, mapped_column
@@ -127,12 +128,23 @@ class Role(Tracked, Base):
     __table_args__ = (
         UniqueConstraint("organization_id", "role_code"),
         UniqueConstraint("organization_id", "id"),
+        ForeignKeyConstraint(
+            ["organization_id", "school_id"],
+            ["school.organization_id", "school.id"],
+            name="fk_role_school",
+        ),
         CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="status"),
         CheckConstraint("is_system_role = 0 OR status = 'ACTIVE'", name="system_active"),
+        CheckConstraint(
+            "(scope_type = 'TENANT' AND school_id IS NULL)"
+            " OR (scope_type = 'SCHOOL' AND school_id IS NOT NULL)",
+            name="scope",
+        ),
         CheckConstraint(
             "CHAR_LENGTH(TRIM(role_code)) > 0 AND CHAR_LENGTH(TRIM(display_name)) > 0",
             name="not_blank",
         ),
+        Index("ix_role_school", "organization_id", "school_id"),
         TABLE_OPTIONS,
     )
 
@@ -140,6 +152,10 @@ class Role(Tracked, Base):
     role_code: Mapped[str] = mapped_column(String(64))
     display_name: Mapped[str] = mapped_column(String(120))
     is_system_role: Mapped[bool] = mapped_column(Boolean(create_constraint=False), default=False)
+    scope_type: Mapped[str] = mapped_column(
+        STATUS, default="TENANT", server_default=text("'TENANT'")
+    )
+    school_id: Mapped[int | None] = mapped_column(ID)
     status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
     template_code: Mapped[str | None] = mapped_column(String(64))
     created_by_user_id: Mapped[int | None] = _creator()
@@ -190,6 +206,10 @@ class RoleAssignment(Tracked, Base):
         ),
         CheckConstraint("status IN ('ACTIVE', 'REVOKED')", name="status"),
         CheckConstraint("ends_at IS NULL OR ends_at > starts_at", name="period"),
+        CheckConstraint(
+            "is_governing_principal = 0 OR (scope_type = 'SCHOOL' AND school_id IS NOT NULL)",
+            name="governing_school",
+        ),
         Index("ix_role_assignment_role", "organization_id", "role_id"),
         Index("ix_role_assignment_school", "organization_id", "school_id"),
         TABLE_OPTIONS,
@@ -200,6 +220,9 @@ class RoleAssignment(Tracked, Base):
     role_id: Mapped[int] = mapped_column(ID)
     scope_type: Mapped[str] = mapped_column(STATUS)
     school_id: Mapped[int | None] = mapped_column(ID)
+    is_governing_principal: Mapped[bool] = mapped_column(
+        Boolean(create_constraint=False), default=False, server_default=text("0")
+    )
     starts_at: Mapped[datetime] = mapped_column(INSTANT)
     ends_at: Mapped[datetime | None] = mapped_column(INSTANT)
     status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
@@ -258,3 +281,42 @@ class DelegationSource(Created, Base):
     source_assignment_id: Mapped[int] = mapped_column(ID)
     dependent_assignment_id: Mapped[int | None] = mapped_column(ID)
     dependent_grant_id: Mapped[int | None] = mapped_column(ID)
+
+
+class WorkspaceContext(Tracked, Base):
+    """Server-issued institutional workspace context bound to an AuthSession."""
+
+    __tablename__ = "workspace_context"
+    __table_args__ = (
+        UniqueConstraint("context_token_hash", name="uq_workspace_context_token_hash"),
+        ForeignKeyConstraint(
+            ["organization_id", "school_id"],
+            ["school.organization_id", "school.id"],
+            name="fk_workspace_context_school",
+        ),
+        ForeignKeyConstraint(
+            ["user_id", "session_id"],
+            ["auth_session.user_id", "auth_session.id"],
+            name="fk_workspace_context_user_session",
+        ),
+        CheckConstraint(
+            "(scope_type = 'TENANT' AND school_id IS NULL)"
+            " OR (scope_type = 'SCHOOL' AND school_id IS NOT NULL)",
+            name="scope",
+        ),
+        CheckConstraint("status IN ('ACTIVE', 'REVOKED')", name="status"),
+        Index("ix_workspace_context_session", "session_id", "status"),
+        Index("ix_workspace_context_user", "user_id", "organization_id"),
+        Index("ix_workspace_context_status_expires", "status", "expires_at"),
+        TABLE_OPTIONS,
+    )
+
+    context_token_hash: Mapped[str] = mapped_column(String(64))
+    session_id: Mapped[int] = mapped_column(ID, ForeignKey("auth_session.id"))
+    user_id: Mapped[int] = mapped_column(ID, ForeignKey("user_account.id"))
+    organization_id: Mapped[int] = mapped_column(ID, ForeignKey("organization.id"))
+    scope_type: Mapped[str] = mapped_column(STATUS)
+    school_id: Mapped[int | None] = mapped_column(ID)
+    status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
+    expires_at: Mapped[datetime] = mapped_column(INSTANT)
+    revoked_at: Mapped[datetime | None] = mapped_column(INSTANT)

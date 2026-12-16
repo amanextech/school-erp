@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
+    bind_workspace_context_header,
     require_authenticated_session,
     require_csrf,
     require_session_token,
@@ -22,8 +25,15 @@ from app.api.schemas import (
     ApprovalTypeListOut,
     ApprovalTypeOut,
     FirstSuperAdminIn,
+    GoverningPrincipalAppointIn,
+    CampusAdministratorGrantIn,
+    CampusAdministratorListOut,
+    CampusAdministratorOut,
+    CampusAdministratorRevokeIn,
+    CampusCreateIn,
     CampusListOut,
     CampusOut,
+    CampusUpdateIn,
     MemberInviteIn,
     MemberListOut,
     MemberOut,
@@ -43,7 +53,14 @@ from app.api.schemas import (
     RoleListOut,
     RoleOut,
     RoleUpdateIn,
+    SchoolCampusAssignmentCancelIn,
+    SchoolCampusAssignmentCreateIn,
+    SchoolCampusAssignmentEndIn,
+    SchoolCampusAssignmentListOut,
+    SchoolCampusAssignmentOut,
+    SchoolCampusCreateIn,
     SchoolCreateIn,
+    SchoolLifecycleIn,
     SchoolListOut,
     SchoolOut,
     SchoolUpdateIn,
@@ -65,6 +82,7 @@ from app.approvals.models import APPROVED, REJECTED
 from app.authn.models import AuthSession
 from app.authz.context import AuthContext, PlatformContext, ScopeType
 from app.db.session import get_authority_session, get_session
+from app.organizations import campuses as campus_service
 from app.organizations import members as member_service
 from app.organizations._guards import require_active_tenant_user
 from app.organizations import onboarding as onboarding_service
@@ -82,8 +100,25 @@ from app.platform import support as support_service
 router = APIRouter(
     prefix="/organizations",
     tags=["organizations"],
-    dependencies=[Depends(require_session_token), Depends(require_csrf)],
+    dependencies=[
+        Depends(require_session_token),
+        Depends(require_csrf),
+        Depends(bind_workspace_context_header),
+    ],
 )
+
+
+def _school_out(session: Session, school) -> SchoolOut:
+    from sqlalchemy import select
+    from app.organizations.models import Organization
+
+    org_tz = session.scalar(
+        select(Organization.timezone).where(Organization.id == school.organization_id)
+    )
+    out = SchoolOut.model_validate(school)
+    out.effective_timezone = school.timezone or org_tz
+    out.timezone_inherited = school.timezone is None
+    return out
 
 
 @router.post("", response_model=OrganizationOut, status_code=status.HTTP_201_CREATED)
@@ -589,6 +624,8 @@ def create_role(
         role_code=payload.role_code,
         display_name=payload.display_name,
         permissions=payload.permissions,
+        scope_type=ScopeType(payload.scope_type),
+        school_id=payload.school_id,
         correlation_id=str(uuid.uuid4()),
     )
     return RoleOut(**item)
@@ -713,7 +750,7 @@ def list_schools_endpoint(
         correlation_id=str(uuid.uuid4()),
     )
     return SchoolListOut(
-        items=[SchoolOut.model_validate(item) for item in items],
+        items=[_school_out(session, item) for item in items],
         total=total,
         limit=limit,
         offset=offset,
@@ -740,7 +777,7 @@ def create_school_endpoint(
         display_name=payload.display_name,
         correlation_id=str(uuid.uuid4()),
     )
-    return SchoolOut.model_validate(created)
+    return _school_out(session, created)
 
 
 @router.get("/{organization_id}/schools/{school_id}", response_model=SchoolOut)
@@ -757,7 +794,7 @@ def get_school_endpoint(
         school_id,
         correlation_id=str(uuid.uuid4()),
     )
-    return SchoolOut.model_validate(found)
+    return _school_out(session, found)
 
 
 @router.patch("/{organization_id}/schools/{school_id}", response_model=SchoolOut)
@@ -777,6 +814,7 @@ def update_school_endpoint(
         school_code=payload.school_code,
         legal_name=payload.legal_name,
         display_name=payload.display_name,
+        timezone=payload.timezone,
         status=payload.status,
         contact_email=payload.contact_email,
         contact_phone=payload.contact_phone,
@@ -784,7 +822,163 @@ def update_school_endpoint(
         fields_set=set(payload.model_fields_set),
         correlation_id=str(uuid.uuid4()),
     )
-    return SchoolOut.model_validate(updated)
+    return _school_out(session, updated)
+
+
+@router.post("/{organization_id}/schools/{school_id}/lifecycle", response_model=SchoolOut)
+def transition_school_lifecycle_endpoint(
+    organization_id: int,
+    school_id: int,
+    payload: SchoolLifecycleIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> SchoolOut:
+    ctx = require_active_tenant_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        action_code="school.administer",
+        platform_message="Platform operators use a support grant, not school lifecycle administration.",
+        correlation_id=str(uuid.uuid4()),
+    )
+    updated = org_service.transition_school_lifecycle(
+        session,
+        ctx,
+        school_id,
+        target_status=payload.target_status,
+        reason=payload.reason,
+        expected_row_version=payload.expected_row_version,
+    )
+    return _school_out(session, updated)
+
+
+@router.post(
+    "/{organization_id}/schools/{school_id}/members/{membership_id}/remove",
+    response_model=RoleAssignmentListOut,
+)
+def remove_school_staff_endpoint(
+    organization_id: int,
+    school_id: int,
+    membership_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> RoleAssignmentListOut:
+    removed = member_service.remove_school_staff_for_user(
+        authority_session,
+        actor_user_id=auth_session.user_id,
+        organization_id=organization_id,
+        school_id=school_id,
+        membership_id=membership_id,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return RoleAssignmentListOut(
+        items=[RoleAssignmentOut.model_validate(item) for item in removed],
+        total=len(removed),
+        limit=len(removed) or 20,
+        offset=0,
+    )
+
+
+@router.get(
+    "/{organization_id}/schools/{school_id}/governing-principals",
+    response_model=RoleAssignmentListOut,
+)
+def list_governing_principals_endpoint(
+    organization_id: int,
+    school_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> RoleAssignmentListOut:
+    items = role_service.list_governing_principals_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        school_id,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return RoleAssignmentListOut(
+        items=[RoleAssignmentOut.model_validate(item) for item in items],
+        total=len(items),
+        limit=len(items) or 20,
+        offset=0,
+    )
+
+
+@router.post(
+    "/{organization_id}/schools/{school_id}/governing-principals",
+    response_model=RoleAssignmentOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def appoint_governing_principal_endpoint(
+    organization_id: int,
+    school_id: int,
+    payload: GoverningPrincipalAppointIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> RoleAssignmentOut:
+    assigned = role_service.appoint_governing_principal_for_user(
+        authority_session,
+        actor_user_id=auth_session.user_id,
+        organization_id=organization_id,
+        school_id=school_id,
+        membership_id=payload.membership_id,
+        role_id=payload.role_id,
+        starts_at=payload.starts_at,
+        ends_at=payload.ends_at,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return RoleAssignmentOut.model_validate(assigned)
+
+
+@router.post(
+    "/{organization_id}/schools/{school_id}/governing-principals/{assignment_id}/revoke",
+    response_model=RoleAssignmentOut,
+)
+def revoke_governing_principal_endpoint(
+    organization_id: int,
+    school_id: int,
+    assignment_id: int,
+    payload: RoleAssignmentRevokeIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> RoleAssignmentOut:
+    revoked = role_service.revoke_governing_principal_for_user(
+        authority_session,
+        actor_user_id=auth_session.user_id,
+        organization_id=organization_id,
+        school_id=school_id,
+        assignment_id=assignment_id,
+        expected_row_version=payload.expected_row_version,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return RoleAssignmentOut.model_validate(revoked)
+
+
+@router.post(
+    "/{organization_id}/schools/{school_id}/campuses",
+    response_model=CampusOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_school_campus_endpoint(
+    organization_id: int,
+    school_id: int,
+    payload: SchoolCampusCreateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> CampusOut:
+    created = campus_service.create_campus_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        name=payload.name,
+        campus_code=payload.campus_code,
+        address=payload.address,
+        school_id=school_id,
+        starts_on=payload.starts_on,
+        ends_on=payload.ends_on,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return CampusOut.model_validate(created)
 
 
 @router.get("/{organization_id}/schools/{school_id}/campuses", response_model=CampusListOut)
@@ -832,6 +1026,334 @@ def get_school_campus_endpoint(
     return CampusOut.model_validate(found)
 
 
+@router.get("/{organization_id}/campuses", response_model=CampusListOut)
+def list_campuses_endpoint(
+    organization_id: int,
+    status_filter: Literal["ACTIVE", "INACTIVE"] | None = Query(default=None, alias="status"),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> CampusListOut:
+    items, total = campus_service.list_campuses_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        status=status_filter,
+        limit=limit,
+        offset=offset,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return CampusListOut(
+        items=[CampusOut.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post(
+    "/{organization_id}/campuses",
+    response_model=CampusOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_campus_endpoint(
+    organization_id: int,
+    payload: CampusCreateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> CampusOut:
+    created = campus_service.create_campus_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        name=payload.name,
+        campus_code=payload.campus_code,
+        address=payload.address,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return CampusOut.model_validate(created)
+
+
+@router.get("/{organization_id}/campuses/{campus_id}", response_model=CampusOut)
+def get_campus_endpoint(
+    organization_id: int,
+    campus_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> CampusOut:
+    found = campus_service.get_campus_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        campus_id,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return CampusOut.model_validate(found)
+
+
+@router.patch("/{organization_id}/campuses/{campus_id}", response_model=CampusOut)
+def update_campus_endpoint(
+    organization_id: int,
+    campus_id: int,
+    payload: CampusUpdateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> CampusOut:
+    updated = campus_service.update_campus_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        campus_id,
+        expected_row_version=payload.expected_row_version,
+        campus_code=payload.campus_code,
+        name=payload.name,
+        address=payload.address,
+        status=payload.status,
+        fields_set=set(payload.model_fields_set),
+        correlation_id=str(uuid.uuid4()),
+    )
+    return CampusOut.model_validate(updated)
+
+
+@router.get(
+    "/{organization_id}/campuses/{campus_id}/administrators",
+    response_model=CampusAdministratorListOut,
+)
+def list_campus_administrators_endpoint(
+    organization_id: int,
+    campus_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> CampusAdministratorListOut:
+    items = campus_service.list_campus_administrators_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        campus_id,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return CampusAdministratorListOut(
+        items=[CampusAdministratorOut.model_validate(item) for item in items],
+        total=len(items),
+    )
+
+
+@router.post(
+    "/{organization_id}/campuses/{campus_id}/administrators",
+    response_model=CampusAdministratorOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def grant_campus_administrator_endpoint(
+    organization_id: int,
+    campus_id: int,
+    payload: CampusAdministratorGrantIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> CampusAdministratorOut:
+    granted = campus_service.grant_campus_administrator_for_user(
+        authority_session,
+        actor_user_id=auth_session.user_id,
+        organization_id=organization_id,
+        campus_id=campus_id,
+        membership_id=payload.membership_id,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return CampusAdministratorOut.model_validate(granted)
+
+
+@router.post(
+    "/{organization_id}/campuses/{campus_id}/administrators/{admin_id}/revoke",
+    response_model=CampusAdministratorOut,
+)
+def revoke_campus_administrator_endpoint(
+    organization_id: int,
+    campus_id: int,
+    admin_id: int,
+    payload: CampusAdministratorRevokeIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> CampusAdministratorOut:
+    revoked = campus_service.revoke_campus_administrator_for_user(
+        authority_session,
+        actor_user_id=auth_session.user_id,
+        organization_id=organization_id,
+        campus_id=campus_id,
+        admin_id=admin_id,
+        expected_row_version=payload.expected_row_version,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return CampusAdministratorOut.model_validate(revoked)
+
+
+@router.get(
+    "/{organization_id}/campus-assignments",
+    response_model=SchoolCampusAssignmentListOut,
+)
+def list_campus_assignments_endpoint(
+    organization_id: int,
+    school_id: int | None = Query(default=None, ge=1),
+    campus_id: int | None = Query(default=None, ge=1),
+    status_filter: Literal["ACTIVE", "CANCELLED"] | None = Query(default=None, alias="status"),
+    timeframe: Literal["CURRENT", "FUTURE", "HISTORICAL", "ALL"] | None = Query(default=None),
+    as_of: date | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> SchoolCampusAssignmentListOut:
+    items, total = campus_service.list_assignments_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        school_id=school_id,
+        campus_id=campus_id,
+        status=status_filter,
+        timeframe=timeframe,
+        as_of=as_of,
+        limit=limit,
+        offset=offset,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return SchoolCampusAssignmentListOut(
+        items=[SchoolCampusAssignmentOut.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/{organization_id}/campus-assignments/{assignment_id}",
+    response_model=SchoolCampusAssignmentOut,
+)
+def get_campus_assignment_endpoint(
+    organization_id: int,
+    assignment_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> SchoolCampusAssignmentOut:
+    found = campus_service.get_assignment_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        assignment_id,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return SchoolCampusAssignmentOut.model_validate(found)
+
+
+@router.get(
+    "/{organization_id}/schools/{school_id}/campus-assignments",
+    response_model=SchoolCampusAssignmentListOut,
+)
+def list_school_campus_assignments_endpoint(
+    organization_id: int,
+    school_id: int,
+    campus_id: int | None = Query(default=None, ge=1),
+    status_filter: Literal["ACTIVE", "CANCELLED"] | None = Query(default=None, alias="status"),
+    timeframe: Literal["CURRENT", "FUTURE", "HISTORICAL", "ALL"] | None = Query(default=None),
+    as_of: date | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> SchoolCampusAssignmentListOut:
+    items, total = campus_service.list_assignments_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        school_id=school_id,
+        campus_id=campus_id,
+        status=status_filter,
+        timeframe=timeframe,
+        as_of=as_of,
+        limit=limit,
+        offset=offset,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return SchoolCampusAssignmentListOut(
+        items=[SchoolCampusAssignmentOut.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post(
+    "/{organization_id}/schools/{school_id}/campus-assignments",
+    response_model=SchoolCampusAssignmentOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_school_campus_assignment_endpoint(
+    organization_id: int,
+    school_id: int,
+    payload: SchoolCampusAssignmentCreateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> SchoolCampusAssignmentOut:
+    created = campus_service.assign_campus_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        school_id=school_id,
+        campus_id=payload.campus_id,
+        starts_on=payload.starts_on,
+        ends_on=payload.ends_on,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return SchoolCampusAssignmentOut.model_validate(created)
+
+
+@router.post(
+    "/{organization_id}/schools/{school_id}/campus-assignments/{assignment_id}/end",
+    response_model=SchoolCampusAssignmentOut,
+)
+def end_school_campus_assignment_endpoint(
+    organization_id: int,
+    school_id: int,
+    assignment_id: int,
+    payload: SchoolCampusAssignmentEndIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> SchoolCampusAssignmentOut:
+    ended = campus_service.end_assignment_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        school_id=school_id,
+        assignment_id=assignment_id,
+        ends_on=payload.ends_on,
+        expected_row_version=payload.expected_row_version,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return SchoolCampusAssignmentOut.model_validate(ended)
+
+
+@router.post(
+    "/{organization_id}/schools/{school_id}/campus-assignments/{assignment_id}/cancel",
+    response_model=SchoolCampusAssignmentOut,
+)
+def cancel_school_campus_assignment_endpoint(
+    organization_id: int,
+    school_id: int,
+    assignment_id: int,
+    payload: SchoolCampusAssignmentCancelIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> SchoolCampusAssignmentOut:
+    cancelled = campus_service.cancel_assignment_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        school_id=school_id,
+        assignment_id=assignment_id,
+        expected_row_version=payload.expected_row_version,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return SchoolCampusAssignmentOut.model_validate(cancelled)
+
+
 def _support_out(grant, actions: frozenset[str] | list[str]) -> SupportGrantOut:
     return SupportGrantOut(
         id=grant.id,
@@ -860,10 +1382,12 @@ def list_support_grants_endpoint(
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> SupportGrantListOut:
-    ctx = AuthContext(
-        actor_user_id=auth_session.user_id,
-        organization_id=organization_id,
-        scope=ScopeType.TENANT,
+    ctx = require_active_tenant_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        action_code="support_grant.list",
+        platform_message="Platform operators do not manage tenant support grants.",
         correlation_id=str(uuid.uuid4()),
     )
     rows = support_service.list_support_grants(session, ctx)
@@ -891,10 +1415,12 @@ def create_support_grant_endpoint(
             f"support_grant:{organization_id}:{auth_session.user_id}:{idempotency_key.strip()}",
         )
     )
-    ctx = AuthContext(
-        actor_user_id=auth_session.user_id,
-        organization_id=organization_id,
-        scope=ScopeType.TENANT,
+    ctx = require_active_tenant_user(
+        authority_session,
+        auth_session.user_id,
+        organization_id,
+        action_code="support_grant.authorize",
+        platform_message="Platform operators do not authorize tenant support grants.",
         correlation_id=corr_id,
     )
     grant = support_service.authorize_support(
@@ -925,10 +1451,12 @@ def revoke_support_grant_endpoint(
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> SupportGrantOut:
-    ctx = AuthContext(
-        actor_user_id=auth_session.user_id,
-        organization_id=organization_id,
-        scope=ScopeType.TENANT,
+    ctx = require_active_tenant_user(
+        authority_session,
+        auth_session.user_id,
+        organization_id,
+        action_code="support_grant.revoke",
+        platform_message="Platform operators do not revoke tenant support grants.",
         correlation_id=str(uuid.uuid4()),
     )
     grant = support_service.revoke_support(authority_session, ctx, grant_id=grant_id)
@@ -985,10 +1513,12 @@ def list_approvals_endpoint(
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> ApprovalRequestListOut:
-    ctx = AuthContext(
-        actor_user_id=auth_session.user_id,
-        organization_id=organization_id,
-        scope=ScopeType.TENANT,
+    ctx = require_active_tenant_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        action_code="approval.list",
+        platform_message="Platform operators do not use tenant approvals.",
         correlation_id=str(uuid.uuid4()),
     )
     items, total = approval_service.list_approval_requests(
@@ -1029,10 +1559,12 @@ def create_approval_endpoint(
         if idempotency_key
         else str(uuid.uuid4())
     )
-    ctx = AuthContext(
-        actor_user_id=auth_session.user_id,
-        organization_id=organization_id,
-        scope=ScopeType.TENANT,
+    ctx = require_active_tenant_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        action_code="approval.create",
+        platform_message="Platform operators do not use tenant approvals.",
         correlation_id=corr_id,
     )
     created = approval_service.create_approval_request(
@@ -1060,10 +1592,12 @@ def get_approval_endpoint(
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> ApprovalRequestDetailOut:
-    ctx = AuthContext(
-        actor_user_id=auth_session.user_id,
-        organization_id=organization_id,
-        scope=ScopeType.TENANT,
+    ctx = require_active_tenant_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        action_code="approval.get",
+        platform_message="Platform operators do not use tenant approvals.",
         correlation_id=str(uuid.uuid4()),
     )
     req, history = approval_service.get_approval_request(
@@ -1086,10 +1620,12 @@ def approve_request_endpoint(
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> ApprovalRequestOut:
-    ctx = AuthContext(
-        actor_user_id=auth_session.user_id,
-        organization_id=organization_id,
-        scope=ScopeType.TENANT,
+    ctx = require_active_tenant_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        action_code="approval.approve",
+        platform_message="Platform operators do not use tenant approvals.",
         correlation_id=str(uuid.uuid4()),
     )
     decided = approval_service.decide_approval_request(
@@ -1109,10 +1645,12 @@ def reject_request_endpoint(
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> ApprovalRequestOut:
-    ctx = AuthContext(
-        actor_user_id=auth_session.user_id,
-        organization_id=organization_id,
-        scope=ScopeType.TENANT,
+    ctx = require_active_tenant_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        action_code="approval.reject",
+        platform_message="Platform operators do not use tenant approvals.",
         correlation_id=str(uuid.uuid4()),
     )
     decided = approval_service.decide_approval_request(
@@ -1132,10 +1670,12 @@ def cancel_request_endpoint(
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> ApprovalRequestOut:
-    ctx = AuthContext(
-        actor_user_id=auth_session.user_id,
-        organization_id=organization_id,
-        scope=ScopeType.TENANT,
+    ctx = require_active_tenant_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        action_code="approval.cancel",
+        platform_message="Platform operators do not use tenant approvals.",
         correlation_id=str(uuid.uuid4()),
     )
     cancelled = approval_service.cancel_approval_request(

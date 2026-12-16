@@ -4,6 +4,8 @@
 
 **Status:** Approved baseline as of 2026-12-07: ADR-001 through ADR-014 (14), Checkpoint 003-A through 003-F (59), Checkpoint 004-A through 004-E (21), and Checkpoint 004-F (8) — **102 approved decision records total** (historical checkpoint baseline, unchanged). See the [roadmap](IMPLEMENTATION-ROADMAP.md) for verified foundation status.
 
+**Later records (15 December 2026):** `PSR-01`–`PSR-04` (`PRODUCT-SCOPE-REVISION-001`) are approved Product Owner scope and sequence decisions recorded at the end of this register; the count below is the historical 10 December figure and was not recomputed for intervening entries.
+
 **Later approved records (counted from this register, 10 December 2026):** `M1A-PO-01`–`05` (5), `M1A-CLOSE-01`–`04` (4), `AUTH-SEC-004` (1), the `FOUNDATION-CLOSURE-002-ACCEPT` platform-operator verified-email rule (1), `CAT-001`–`007` (7) and `BRD-001` (1) — **19 records**, giving **121 approved decision records** in total. Not counted: the Milestone 1A engineering acceptances (engineering baseline, not product decisions) and `FOUNDATION-FIX-001` (proposed engineering record). Historical records are not renumbered.
 
 ## Implementation status
@@ -74,7 +76,7 @@ The historical 102-decision checkpoint count remains unchanged; BRD-001 is a lat
 | ID | Decision | Requirements and constraints |
 |---|---|---|
 | 003-B-01 | Super Admin authority | Trustees typically hold trust-wide Super Admin authority subject to tenant, statutory and security safeguards. AMANEX platform operations have separate authority and no routine access bypass. |
-| 003-B-02 | School-scoped Admin | Principals typically have broad operational authority only in their assigned schools. Sensitive operations follow configured approval rules. |
+| 003-B-02 | School-scoped Admin *(Superseded in part by `AUTHORITY-ALIGNMENT-001`, 15 Dec 2026)* | Principals have extensive operational and delegated administrative autonomy in their assigned Schools; governing Principal and Trust Super Admin appointments remain reserved governance. |
 | 003-B-03 | Designation and role | Job title grants no technical permissions. A principal can receive Super Admin authority only through explicit authorized assignment. |
 | 003-B-04 | Roles and delegation | Authorized administrators configure supported roles, permissions and delegation. The approximate 95%/5% authority philosophy guides design without hardcoded permission proportions. |
 | 003-B-05 | Controlled invitations and privilege changes | Authorized invitations specify role and access scope. Authenticate, authorize and audit elevation. Enforce separation of duties and block unauthorized self-elevation. |
@@ -381,7 +383,7 @@ Do not treat open technical details as permission to reopen already approved pro
 | ID | Status | Binding decision |
 |---|---|---|
 | M1A-PO-01 (F2B-Q1) | APPROVED | A support grant lasts at most 7 days and may be shorter. It expires automatically. An expired grant is never reactivated by changing its expiry: renewal is a fresh decision and a new record, which may refer to the earlier one. Revocation is immediate. Changes to and use of support access are audited. |
-| M1A-PO-02 (F2B-Q2) | APPROVED | School administrators may change school names (where delegated), school contact details and other explicitly delegated school settings. School codes, status, creating or removing schools, campus structure, school–campus links and cross-school relations stay at organization level. Explicit permissions and scope decide, never role names. |
+| M1A-PO-02 (F2B-Q2) | SUPERSEDED (`AUTHORITY-ALIGNMENT-001`, 15 Dec 2026) | *(Historical)* Restricted campus structure, school codes, status, and school–campus links to organization level. Superseded by `DEC-02`, `DEC-03`, `DEC-04`, `DEC-06`, and `DEC-08` below. |
 | M1A-PO-03 (F2B-Q3) | APPROVED | The platform has no ordinary authority to deactivate customer accounts. Only a narrow emergency security suspension exists: genuine emergency, explicit platform emergency permission, justification, stable incident reference, operator and time, defined affected customer and user, durable audit, customer notification or a durable obligation to notify, controlled review and release, no deletion of identity or memberships, no tenant access or impersonation, visible to authorized customer administrators subject to narrow confidentiality. It fails if it cannot be audited. |
 | M1A-PO-04 (F2B-Q4) | APPROVED | Delegated authority cannot outlive its source. Temporary support access creates no lasting permission; a temporary permission cannot be made permanent through role editing; a temporary delegate cannot grant beyond their own authority, period or scope. **Clarified the same day:** this applies to time-limited delegators and support grants. A permanent appointment made by a permanent administrator survives that administrator. |
 | M1A-PO-05 (F2B-Q5) | APPROVED | Remove `root@'%'` only after compatibility, an alternative administration and recovery path, a fresh protected backup, a disposable rehearsal, and working application and migrator access are all verified. |
@@ -503,3 +505,161 @@ Local only: not committed, not run on hosted CI, not reachable over HTTP.
 - **Personal profile editing safeguards (`OBS-P1-001`, `REM-NEW-001`):** `ProfileNameCard` (`/account`) edits only personal `first_name` / `last_name` via `PATCH /api/v1/auth/me/profile` without bypassing contact verification or modifying institutional authority, and avoids redundant `useSession().retry()` calls that unmount save feedback.
 - **Evidence-based performance optimization:** Measured cold loads and transitions (`72–88ms`, `1–3` API calls in `expanded-p5.spec.ts`) are retained without speculative optimization.
 - **Continued preservation of authorization freshness:** Effective permissions continue to be resolved from the database per request (`authz.access.resolve()`), with immediate session revocation on suspension or role withdrawal.
+
+## AUTHORITY-ALIGNMENT-001 — Principal Autonomy, Single-Identity Workspaces & Delegated Administration (15 December 2026)
+
+**Status:** Product Owner approved on 15 December 2026 (`DEC-01`–`DEC-08`); Database & Backend implemented and disposable-verified at candidate revision `0026` (`0026_authority_alignment_001.py`, persistent activation awaiting authorization); Frontend deferred.
+
+- **`DEC-01` (Single Personal Identity with Multiple School Workspaces):** Every individual keeps one `user_account`, one unique `username`, and globally unique verified email/mobile contacts. Multi-School responsibilities use independent `RoleAssignment` scopes and server-issued, session-bound `WorkspaceContext` tokens (`X-Workspace-Context`, `GET /auth/workspaces`, `POST /auth/workspaces/select`) supporting concurrent browser tabs without merging cross-School permissions.
+- **`DEC-02` (Protected Governing Appointments):** Appointing/removing `TENANT_SUPER_ADMIN` (`role.is_system_role`) and appointing/removing a School's governing Principal (`role_assignment.is_governing_principal`, reserved `school_principal.manage`) remain protected from ordinary Principal and delegated staff administration across all direct and indirect paths.
+- **`DEC-03` (Comprehensive Principal Campus Authority):** `campus.manage` and `campus_assignment.manage` are school-applicable. Principals can atomically create Campuses for their School (`POST /schools/{id}/campuses`), manage exclusive Campuses, and manage their School's Campus assignments; shared-Campus master-data updates require `campus.manage_shared` or organization-wide `campus.manage`.
+- **`DEC-04` (Delegated School Creation & Administration):** `school.administer` is school-applicable for School code and `ACTIVE`/`INACTIVE` lifecycle; `school.create` remains an explicitly delegable Trust-level permission that does not automatically grant access to the newly created School or governing Principal authority.
+- **`DEC-05` (School Timezone & Local Calendar Foundation):** `school.timezone` (nullable) dynamically inherits `organization.timezone` when `NULL`, may be set to a validated IANA zone or cleared back to `NULL` via `PATCH /organizations/{id}/schools/{school_id}`, and never rewrites historical UTC instants or historical `DATE` records.
+- **`DEC-06` (Extensive Principal Operational Autonomy):** `role.manage` and `membership.manage` are school-applicable; `role` carries `scope_type` (`TENANT`\|`SCHOOL`) and nullable `school_id` so Principals manage School-owned roles without touching Trust or sibling-School roles, and `POST /schools/{id}/members/{membership_id}/remove` revokes only that School's assignments.
+- **`DEC-07` & `DEC-08` (School Data Isolation & Delegated Trust Administration):** Delegated Trust administrative permissions (`organization.manage`, `school.create`, `TENANT` `role.manage`) remain separate from School operational/financial data access, and active School `WorkspaceContext` isolates multi-School accounts per workspace.
+
+## INDEPENDENT-AUTHORITY-REMEDIATION-001 — Assessment Remediation & Governance Alignment (15 December 2026)
+
+- **Workspace Isolation (`F-01`, `F-03`, `0027` candidate):** Approval and Support-Grant routes enforce `require_active_tenant_user`; `CHOICE` users (`>= 1` `SCHOOL` + `>= 1` `TENANT` scope) require explicit `X-Workspace-Context`; candidate migration `0027` (`0027_workspace_context_integrity.py`) adds `uq_auth_session_user_id`, `fk_workspace_context_user_session`, and `ix_workspace_context_status_expires` (rehearsed on disposable MariaDB; persistent `school_erp_dev` remains at `0026`).
+- **Pending Product Owner Decision — Governing Principal Cardinality (`F-11`):** The Technical Architect recommends one active governing Principal per School; however, no database uniqueness constraint or automatic revocation is implemented until explicitly approved by the Product Owner.
+- **Revised Agent Responsibilities:** Recorded in root [AGENTS.md](../AGENTS.md) and [web/AGENTS.md](../web/AGENTS.md) (ChatGPT Solution Architect; Antigravity Database/Backend/Migrations/Infrastructure; Claude Code Frontend/Browser/Responsive/A11y/Independent Assessments; Product Owner approvals/tracker/Git).
+
+## SCHOOL-FOUNDATION-004 — Configurable Academic Foundation & Historical Configuration (15 December 2026)
+
+**Status:** Database & Backend implemented, disposable-verified, and persistently activated on `school_erp_dev` at revision `0028` (`0028_academic_foundation.py`, 15 December 2026, `SCHOOL-FOUNDATION-004-R2`; `school_erp_test` untouched at `0019`); Frontend deferred.
+
+- **Board & Starter Template Separation (`SCH-010`):** `academic_board`, `academic_template`, and `academic_template_version` (`CBSE`, `CISCE`, `GSEB` starter templates) are product-seeded, non-certified starting points. Applying a template (`POST /academic-configs/from-template`) atomically clones levels, departments, streams, classes, and sections into a School-owned `school_academic_config` so School edits never affect templates or other Schools.
+- **Versioned Historical Academic Configuration (`SCH-018`):** `school_academic_config` uses `(organization_id, school_id, config_code, version_number)` and half-open `[effective_from, effective_to)` dates (`effective_to IS NULL OR effective_to > effective_from`), plus `is_locked_for_history` (set when linked to an activated `academic_year` or archived). Overlapping `ACTIVE` versions of the same `config_code` lineage are refused while independent `config_code` lineages remain permitted; locked configs refuse both child edits and child additions; Schools clone to a new version (`source_config_id`) to rename/restructure future years while preserving historical labels.
+- **Academic Years, Terms & Calendars (`SCH-011`):** `academic_year` and `academic_term` / `academic_calendar_entry` use closed calendar intervals (`ends_on >= starts_on`). A `DRAFT` planning year may omit `academic_config_id`, whereas an `ACTIVE` academic year requires an `ACTIVE` `school_academic_config` whose `[effective_from, effective_to)` covers `[year.starts_on, year.ends_on]` (and an `ACTIVE` year blocks archiving its linked config). Term/entry dates are bounded within their parent year/term under `FOR UPDATE` parent locks, dynamically inherit `school.timezone or organization.timezone`, and do not impose an unapproved blanket prohibition on overlapping planning years.
+- **Departments & Configurable Hierarchy (`SCH-012`, `SCH-017`):** `academic_department` is School-owned and independent of class hierarchy; `academic_stream` and `academic_class` capture `department_name_snapshot` so renaming/deactivating a department never rewrites historical locked configurations. `academic_level` (cycle-checked self-FK), `academic_class`, `academic_stream` (optional), and `academic_section` enforce `(organization_id, school_id, config_id)` composite FKs, refuse inactive parent/unit selection on new links, and refuse disabling `allows_streams` when sections reference a stream.
+- **Academic Permissions & Support Boundaries:** Added `academic.view`, `academic.manage`, and `academic_calendar.manage` (all School-applicable, granted only to `TENANT_SUPER_ADMIN` in `0028`; existing custom roles untouched; existing ordinary School Administrators require explicit grants). `SUPPORT_GRANTABLE` includes `academic.view` only (read-only; `academic.manage` and `academic_calendar.manage` excluded).
+
+## SCHOOL-FOUNDATION-005 — Candidate School Foundation Completion (15 December 2026)
+
+**Status: CANDIDATE IMPLEMENTATION. Not finally accepted, not activated.** *(Update, 15 December 2026, `SCHOOL-FOUNDATION-005-R1`: the `SCH-015` technical closure is accepted by the Technical Architect, as recorded in the migration-activation supplement below. Overall acceptance still waits on the capacity and calendar ownership checks. `0029` stays unactivated until the School Foundation milestone under `MIG-02`.)*
+
+Antigravity reported the following for candidate migration `0029_school_foundation_completion.py`:
+- Database: 5 additional tables (65 candidate tables) and 4 additional permissions (29 candidate permissions).
+- Policies and settings: 6 starter policy definitions, typed School settings, versioned policies with precedence.
+- Rules: approval policy rules and academic progression rules.
+- School lifecycle and School administrative authorization enhancements.
+- Verification:
+  - `259/259` unit and structural tests.
+  - `686/686` focused disposable MariaDB tests.
+  - Populated `0028 -> 0029` rehearsal and downgrade safeguards verified.
+
+These runs may overlap and must not be added together into a unique-test count. Persistent `school_erp_dev` remains at `0028`. *(Superseded: the original report marked `SCH-015` as PARTIAL. After `R1`, the `SCH-015` technical closure is accepted. School-level privacy-request ownership and permanent School closure remain separately deferred.)*
+
+The design details in the module record ([SCHOOL-FOUNDATION.md](completed-work/SCHOOL-FOUNDATION.md)) are **proposed engineering choices** until accepted. They are not approved product decisions.
+
+**Outstanding acceptance checks (from `FOUNDATION-GAP-ASSESSMENT-001`).** These record concerns only. They do not authorize changes during documentation work.
+
+**Capacity configuration ownership**
+
+Potential overlap exists between the `school_setting` key `default_section_capacity`, `academic_section.capacity`, and future annual capacity plans (`SCH-026`). Recommended separation (PROPOSED):
+
+| Item | Recommended role |
+|---|---|
+| `default_section_capacity` | Configuration default or form prefill only |
+| `academic_section.capacity` | Structural planning information |
+| Approved annual capacity plan | Authoritative operational admission-capacity value, if the Product Owner approves (`G-6`) |
+
+Exact precedence and approval requirements remain pending.
+
+**Working patterns and calendar configuration ownership**
+
+Potential overlap exists between the `school_setting` keys `working_days`, `day_start_time` and `day_end_time`, the free-form `academic_year.calendar_settings_json` (`0028`), future working-pattern definitions and future School shifts (`SCH-027`). Recommended separation (PROPOSED):
+
+| Item | Recommended role |
+|---|---|
+| School settings | Defaults |
+| Working patterns | Effective-dated recurring schedules |
+| Shifts | Operating time windows |
+| Academic calendar entries | Date-specific exceptions |
+
+Unvalidated free-form calendar configuration must not become a separate, competing authority.
+
+Both ownership concerns must be resolved before the affected implementation is finally accepted.
+
+## PRODUCT-SCOPE-REVISION-001 — Expanded Foundation Scope and Shared-Service Direction (15 December 2026)
+
+**Approved Product Owner decisions:**
+- **`PSR-01` (`G-1`, scope).** The Foundation MVP includes the five added Trust Foundation activities (`TRUST-015`–`TRUST-019`) and the fifteen added School Foundation activities (`SCH-021`–`SCH-035`), including governance registers and facilities management. That makes 19 Trust and 35 School activities, 54 in total. `TRUST-020`–`TRUST-022` are deferred. The authoritative inventory and functional scope are in [PRODUCT-SCOPE.md](PRODUCT-SCOPE.md#foundation-mvp-scope--revised-15-december-2026-product-scope-revision-001). Inclusion in scope does not approve every proposed implementation detail.
+- **`PSR-02` (sequence).** School Foundation is completed and accepted first, then Trust Foundation. School and Trust feature assignments do not alternate. Frontend is a consolidated pass after the respective Database and Backend acceptance. See [IMPLEMENTATION-ROADMAP.md](IMPLEMENTATION-ROADMAP.md#foundation-development-sequence--revised-15-december-2026-product-scope-revision-001).
+- **`PSR-03` (separate business acceptance).** Activity IDs that share infrastructure are not merged or deleted. These pairs keep separate business scope, evidence and completion status: `TRUST-016`/`SCH-028`, `TRUST-017`/`SCH-029`, `TRUST-019`/`SCH-030`, `SCH-031`/`STU-018`, `SCH-034`/`OPS-010`. Shared infrastructure completion, module-specific adoption and module-specific business acceptance are tracked as distinct states.
+- **`PSR-04` (appointments versus authorization).** Institutional appointments (trustees, governing body members, office bearers, committee members) are institutional records. They never create, change or imply application roles, permissions or the governing-Principal designation (`role_assignment.is_governing_principal`, `DEC-02`). Decision `004-B-02` (job designations are not permission grants) applies.
+
+**Proposed technical direction.** These are TECHNICAL ARCHITECT RECOMMENDATIONS, subject to detailed implementation review. They are not approved physical schemas.
+1. **Institutional identity.** Extend the existing `organization` and `school` identity models. Use reusable, typed external-identifier records kept distinct from internal ERP identifiers. Create no duplicate institutional identity.
+2. **Institutional appointments.** One common institutional body, designation and appointment architecture, supporting records owned by the Trust (organization) and by Schools. Appointments are effective-dated and their history is never deleted. They are independent of application authorization (`PSR-04`).
+3. **Documents.** One reusable private document service, consistent with approved `004-E-02`: metadata in MariaDB, file bytes outside the database, backend authorization on every access. It preserves ownership, authorization, file integrity, versioning, verification, retention and audit. The Platform legal-document models (`legal_document`, `legal_document_version`) must **not** be repurposed as the customer document storage service.
+4. **Branding.** One common versioned institutional branding architecture with Trust and School ownership and controlled inheritance. The branding version used by documents generated in future modules is preserved. VEENAKSHARA product branding (`BRD-001`) is unchanged.
+5. **Academic configuration.** Extend the existing template, `school_academic_config` versioning and cloning infrastructure (`SCHOOL-FOUNDATION-004`) for subjects, mediums, Trust templates and rollover. No parallel cloning engine. Historical structures and tenant boundaries are preserved.
+6. **Policies and settings.** Reuse the existing and candidate (`0029`) policy and settings architecture. No duplicate sources of truth (see the `SCHOOL-FOUNDATION-005` acceptance checks above).
+7. **Facilities and capacity.** Extend the existing Campus ownership, School–Campus assignment and resource-specific delegation (`CampusAdministrator`, `campus.manage_shared`). Physical infrastructure is integrated with academic Campus associations and capacity planning.
+8. **Numbering.** One reusable numbering infrastructure, consistent with approved `004-A-05` (separate School-scoped registers, transactional allocation, uniqueness, issued numbers never reused). Reset, gap and void rules are configured per scheme and never universally assumed.
+9. **Readiness.** Calculated from the actual underlying configuration. No manually editable readiness flags that could contradict operational state.
+10. **Import and export.** Reuse service-layer validation, authorization and audit. Never bypass service authorization by inserting directly into the database.
+
+Security direction for all added activities:
+- Ownership is enforced with tenant-aware composite keys.
+- Workspace-context enforcement on School routes.
+- `.view`-only behaviour for inactive Schools.
+- Campus resource authority where it applies.
+- New permissions are not added automatically to existing custom roles (see `G-4`).
+- Support grants are read-only and never expose document bytes without explicit approval.
+- Audit of every change.
+- Personal data is minimized (see `G-5`).
+
+**Pending Product Owner decisions.** Each item below has a technical recommendation but **no approved resolution**.
+
+| ID | Subject | Technical recommendation (not approved) | Outstanding decision |
+|---|---|---|---|
+| `G-2` | Document storage | A private local filesystem outside the web root for development, behind a storage interface that does not depend on any provider | Approved development and pilot storage configuration; allowed file types; file-size limits; malware-scanning arrangements; production storage provider; production retention requirements |
+| `G-3` | Branding reach | Institutional logos in relevant workspaces and generated documents, while VEENAKSHARA application branding is preserved | How far institution-specific application branding goes; permitted customer colour customization; Trust control over School branding overrides |
+| `G-4` | Principal permissions | Make suitable new operational permissions available to future Principal role templates; never silently expand existing custom roles or ordinary QA account permissions | Exact default Principal permission treatment for new capabilities |
+| `G-5` | Governance personal information | Store only necessary appointment information (names, designations, limited contact details); exclude individual government identification numbers | Final field-level data-minimization requirements |
+| `G-6` | Capacity approval | The approved annual capacity plan becomes authoritative for future Admissions capacity checks; approval workflow applies only where a valid configured policy requires it | Final capacity precedence and approval requirements |
+| `G-7` | Numbering | One reusable infrastructure for `SCH-031` and `STU-018`, with separate business acceptance | Number-format rules; reset rules; gap handling; void handling; applicable legal and financial numbering restrictions |
+
+**Other open decisions, preserved and unresolved:**
+- Governing Principal cardinality (`F-11`).
+- School-level privacy-request ownership.
+- Permanent School closure.
+- Educational validation of the starter board templates.
+- Actual mandatory regulatory document requirements.
+- Validation of production legal policies.
+- Commercial entitlement and pricing.
+- Production infrastructure.
+
+## PRODUCT-SCOPE-REVISION-001 supplement — Milestone-based persistent migration activation (15 December 2026)
+
+**Approved Product Owner decisions:**
+- **`MIG-01` (milestone-based activation).** Migration creation, disposable migration verification, technical acceptance and persistent activation are separate stages. Individual Alembic revisions are still created whenever schema changes require them, and every batch is still verified against disposable databases holding the complete applicable chain. Persistent activation is no longer required after each assignment. Individually verified candidate migrations accumulate and are activated together after major accepted milestones. Full procedure: [ENGINEERING-STANDARDS.md §6A](ENGINEERING-STANDARDS.md#6a-database-migration-lifecycle--milestone-based-persistent-activation-product-scope-revision-001-approved-15-december-2026).
+- **`MIG-02` (School Foundation).** Persistent `school_erp_dev` stays at `0028`. Candidate `0029` and every later School Foundation migration stay unactivated until the **expanded School Foundation Database and Backend milestone** (Stage 6) is accepted. This covers `SCHOOL-FOUNDATION-005` and its acceptance follow-ups, `SCHOOL-FOUNDATION-006` to `SCHOOL-FOUNDATION-010`, and the independent assessment with any required remediation. Candidate migrations stay individual and traceable. Consolidated activation applies to the chain, not to how the files are created.
+- **`MIG-03` (activation preconditions).** Before consolidated activation, all of the following are required:
+  - An independent technical assessment.
+  - Closure of confirmed actionable defects.
+  - A rehearsal of the complete accumulated chain against representative populated data.
+  - A verified persistent pre-migration backup, restored and checked on disposable infrastructure.
+  - Explicit Product Owner approval.
+  - Controlled sequential execution.
+  - Verification of persistent database and authorization integrity.
+  - A verified post-migration backup and restoration.
+
+  MariaDB DDL is not assumed to roll back atomically across a chain. A controlled recovery procedure is mandatory.
+- **`MIG-04` (candidate governance).**
+  - A candidate migration that later candidates depend on is a stable dependency: corrections must consider downstream compatibility and be followed by complete-chain verification.
+  - Activated migrations are never rewritten.
+  - The application never runs against an incompatible persistent revision.
+  - Earlier activation needs explicit Product Owner authorization for a genuine integration requirement.
+  - Repository head, latest verified candidate, persistent revision, accepted scope and persistently activated scope are reported separately.
+- **`MIG-05` (production baseline evaluation).** Before the first production release, evaluate a consolidated clean-installation baseline. This is an evaluation only; no migration file is consolidated or removed now. Any baseline must preserve schema equivalence, constraints, indexes, seed data, the permission catalogue, grants, migration traceability, upgrade paths and recovery compatibility.
+
+**Superseded practice:** activating each assignment's migration on its own on `school_erp_dev` (for example `AUTHORITY-ALIGNMENT-001-R2`, `INDEPENDENT-AUTHORITY-REMEDIATION-001-R2`, `SCHOOL-FOUNDATION-004-R2`). Those activations remain valid historical records.
+
+**`SCHOOL-FOUNDATION-005-R1` status update (15 December 2026).** The Technical Architect accepted the targeted `SCH-015` technical closure:
+- The approved `SCH-015` administrative scope is implemented and verified.
+- A defect in previously issued School workspace contexts is corrected: inactive Schools now restrict inherited mutating permissions in contexts issued before deactivation.
+
+School-level privacy-request ownership and permanent School closure remain **separately deferred capabilities** with outstanding product and legal design requirements. They do not block `SCH-015` technical acceptance. The `SCHOOL-FOUNDATION-005` assignment as a whole is **not** finally accepted, because the capacity and calendar configuration ownership concerns (`RISK-SF-001`, `RISK-SF-002`) are still open.

@@ -83,6 +83,9 @@ from app.api.schemas import (
     UsernameLoginIn,
     UsernameRegisterIn,
     UsernameRegisterOut,
+    WorkspaceListOut,
+    WorkspaceSelectIn,
+    WorkspaceSelectOut,
 )
 from app.authn import accounts as authn_accounts
 from app.authn import service as authn_service
@@ -771,6 +774,57 @@ def get_current_user(
         platform_roles=platform_roles,
         platform_activation_pending=activation_pending,
         memberships=memberships_out,
+    )
+
+
+@auth_router.get(
+    "/workspaces",
+    response_model=WorkspaceListOut,
+    responses={401: {"model": ErrorResponse}},
+)
+def get_workspaces(
+    response: Response,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> WorkspaceListOut:
+    """Discover authorized Trust and School workspaces for the signed-in account."""
+    from app.authz.workspaces import list_user_workspaces
+
+    response.headers["Cache-Control"] = "no-store"
+    data = list_user_workspaces(session, auth_session.user_id)
+    return WorkspaceListOut(**data)
+
+
+@auth_router.post(
+    "/workspaces/select",
+    response_model=WorkspaceSelectOut,
+    dependencies=[Depends(require_csrf)],
+    responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
+)
+def select_workspace(
+    response: Response,
+    payload: WorkspaceSelectIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> WorkspaceSelectOut:
+    """Issue a server-validated, session-bound workspace context token."""
+    from app.authz.workspaces import select_workspace_context
+
+    response.headers["Cache-Control"] = "no-store"
+    record, raw_token, perms = select_workspace_context(
+        authority_session,
+        auth_session=auth_session,
+        organization_id=payload.organization_id,
+        scope_type=ScopeType(payload.scope_type),
+        school_id=payload.school_id,
+    )
+    return WorkspaceSelectOut(
+        context_token=raw_token,
+        organization_id=record.organization_id,
+        scope_type=record.scope_type,  # type: ignore[arg-type]
+        school_id=record.school_id,
+        expires_at=record.expires_at,
+        permissions=perms,
     )
 
 

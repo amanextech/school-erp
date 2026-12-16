@@ -357,5 +357,5 @@ def test_concurrent_owner_removals_never_leave_zero_effective_owners(
 
     outcomes = race(tasks)
     assert outcomes.count("saved") <= 1, outcomes
-    assert set(outcomes) <= {"saved", "LastAdministrator", "ConcurrentUpdate"}, outcomes
+    assert set(outcomes) <= {"saved", "LastAdministrator", "ConcurrentUpdate", "TransientConflict"}, outcomes
     assert _effective_owner_count(sessions) >= 1

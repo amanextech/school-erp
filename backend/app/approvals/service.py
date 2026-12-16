@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.audit.denials import guarded
 from app.audit.events import security_change, tenant_event
-from app.approvals.policy import get_policy
+from app.approvals.policy import ApprovalPolicy, get_policy
 from app.approvals.models import (
     APPROVED,
     APPROVAL_STATUSES,
@@ -21,10 +21,12 @@ from app.approvals.models import (
     PENDING,
     REJECTED,
     ApprovalDecision,
+    ApprovalPolicyRule,
     ApprovalRequest,
 )
 from app.authz.access import lock_organization, resolve
 from app.authz.context import AuthContext, ScopeType
+from app.authz.permissions import ALL as PERMISSIONS, RESERVED_GOVERNANCE
 from app.db.columns import UTC_NOW
 from app.db.transaction import service_transaction
 from app.errors import AccessDenied, Conflict, InvalidInput, NotFound
@@ -52,6 +54,39 @@ def _require_active(org) -> None:
         raise Conflict("The organization is not active.")
 
 
+_DISCRIMINATOR_RE = __import__("re").compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+
+# Target kinds whose approval rules must require a specific protected permission (F-03).
+PINNED_APPROVE_PERMISSIONS: dict[tuple[str, str], str] = {
+    ("CAPACITY_PLAN", "APPROVE"): "academic_capacity.approve",
+}
+
+
+def canonical_discriminator(value: object, field: str) -> str:
+    """Upper-case, trimmed, ASCII identifier for approval rule discriminators (NR-03)."""
+    clean = text_value(value, field, 64).upper()
+    if not _DISCRIMINATOR_RE.fullmatch(clean):
+        raise InvalidInput(f"{field} must be an identifier of letters, digits and underscores.")
+    return clean
+
+
+def assert_rule_supported(rule: ApprovalPolicyRule) -> None:
+    """F-16 use-time guard: a persisted rule with unsupported configuration never operates.
+
+    Multi-step, delegation and threshold routing are not implemented; a rule carrying them (for
+    example written before write-time refusal existed) is refused rather than silently treated as a
+    single-step rule. The pinned approve permission is re-checked at use (F-03).
+    """
+    if rule.required_steps != 1 or rule.allow_delegation or rule.threshold_json is not None:
+        raise Conflict(
+            "The governing approval rule uses unsupported multi-step, delegation or threshold "
+            "configuration and cannot be applied; retire or replace it."
+        )
+    pinned = PINNED_APPROVE_PERMISSIONS.get((rule.target_kind.upper(), rule.action_code.upper()))
+    if pinned is not None and rule.approve_permission != pinned:
+        raise Conflict("The governing approval rule does not require the protected approval permission.")
+
+
 @guarded("approval.request.create")
 def create_approval_request(
     session: Session,
@@ -77,13 +112,18 @@ def create_approval_request(
     if not isinstance(scope, ScopeType) or (scope is ScopeType.SCHOOL) != (school_id is not None):
         raise InvalidInput("SCHOOL scope requires school_id; TENANT scope takes none.")
     clean_type = text_value(request_type, "request_type", 64)
-    policy = get_policy(clean_type)
     clean_kind = text_value(target_kind, "target_kind", 64)
     clean_action = text_value(requested_action, "requested_action", 64)
-    if clean_kind not in policy.target_kinds or clean_action not in policy.actions:
-        raise InvalidInput("target_kind or requested_action is not allowed for this request_type.")
-    if scope not in policy.scopes:
-        raise InvalidInput("This request_type is not available at the requested scope.")
+    static_policy: ApprovalPolicy | None = None
+    try:
+        static_policy = get_policy(clean_type)
+    except InvalidInput:
+        static_policy = None
+    if static_policy is not None:
+        if clean_kind not in static_policy.target_kinds or clean_action not in static_policy.actions:
+            raise InvalidInput("target_kind or requested_action is not allowed for this request_type.")
+        if scope not in static_policy.scopes:
+            raise InvalidInput("This request_type is not available at the requested scope.")
     clean_reason = text_value(reason, "reason", 500)
     corr_id = _uuid_str(correlation_id or context.correlation_id)
     clean_expires = None if expires_at is None else instant_value(expires_at, "expires_at")
@@ -95,8 +135,48 @@ def create_approval_request(
         access = resolve(session, context)
         if org is None:
             raise AccessDenied("Not permitted.")
-        access.require(policy.create_permission, school_id)
         _require_active(org)
+        if static_policy is None:
+            clean_kind = canonical_discriminator(clean_kind, "target_kind")
+            clean_action = canonical_discriminator(clean_action, "requested_action")
+            now_date = session.scalar(select(UTC_NOW)).date()
+            rule = session.scalar(
+                select(ApprovalPolicyRule)
+                .where(
+                    ApprovalPolicyRule.organization_id == org.id,
+                    ApprovalPolicyRule.rule_code == clean_type,
+                    ApprovalPolicyRule.target_kind == clean_kind,
+                    ApprovalPolicyRule.action_code == clean_action,
+                    ApprovalPolicyRule.status == "ACTIVE",
+                    ApprovalPolicyRule.effective_from <= now_date,
+                    or_(ApprovalPolicyRule.effective_to.is_(None), ApprovalPolicyRule.effective_to > now_date),
+                    or_(
+                        and_(ApprovalPolicyRule.scope_type == scope.value, ApprovalPolicyRule.school_id == school_id),
+                        and_(ApprovalPolicyRule.scope_type == ScopeType.TENANT.value, ApprovalPolicyRule.school_id.is_(None)),
+                    ),
+                )
+                .order_by(
+                    case((ApprovalPolicyRule.scope_type == scope.value, 1), else_=2),
+                    ApprovalPolicyRule.id.desc(),
+                )
+            )
+            if rule is None:
+                raise InvalidInput("Unknown or inactive approval request_type.")
+            assert_rule_supported(rule)
+            policy = ApprovalPolicy(
+                request_type=rule.rule_code,
+                target_kinds=frozenset({rule.target_kind}),
+                actions=frozenset({rule.action_code}),
+                scopes=frozenset({scope}),
+                create_permission=rule.create_permission,
+                approve_permission=rule.approve_permission,
+                description=rule.change_reason,
+                default_validity=timedelta(hours=rule.validity_hours),
+                max_validity=timedelta(days=30),
+            )
+        else:
+            policy = static_policy
+        access.require(policy.create_permission, school_id)
         if school_id is not None:
             school = session.scalar(
                 select(School).where(
@@ -185,6 +265,86 @@ def _expire(session: Session, context: AuthContext, req: ApprovalRequest) -> Non
         )
     )
     tenant_event(session, context, "approval_request.expired", req, changes={"status": EXPIRED})
+    _sync_target(session, context, req)
+
+
+def close_linked_request(
+    session: Session,
+    context: AuthContext,
+    req: ApprovalRequest,
+    *,
+    rejected: bool,
+    remarks: str | None,
+) -> None:
+    """F-20: the governed record left the approval path, so its request can no longer be used.
+
+    Called inside the caller's transaction. An executed or already closed request is history and is
+    left alone. An earlier APPROVED decision is never turned into a rejection: its decision rows and
+    ``decided_*`` fields stay, and only the request's eligibility ends.
+    """
+    if req.executed_at is not None or req.status not in (PENDING, APPROVED):
+        return
+    now = session.scalar(select(UTC_NOW))
+    if req.expires_at is not None and req.expires_at <= now:
+        outcome = EXPIRED
+    elif (
+        rejected
+        and req.status == PENDING
+        and req.requested_by_user_id != context.actor_user_id  # no self-decision
+    ):
+        outcome = REJECTED
+        req.decided_at = now
+        req.decided_by_user_id = context.actor_user_id
+        req.decision_remarks = (remarks or "").strip()[:500] or None
+    else:
+        outcome = CANCELLED
+    previous = req.status
+    req.status = outcome
+    req.row_version += 1
+    session.add(
+        ApprovalDecision(
+            organization_id=req.organization_id,
+            approval_request_id=req.id,
+            actor_user_id=context.actor_user_id,
+            decision=outcome,
+            remarks=(remarks or "").strip()[:500] or None,
+        )
+    )
+    tenant_event(
+        session,
+        context,
+        f"approval_request.{outcome.lower()}",
+        req,
+        changes={"status": outcome, "previous_status": previous},
+    )
+
+
+def record_execution(
+    session: Session, context: AuthContext, req: ApprovalRequest, executed_at: datetime
+) -> None:
+    """The single execution record: request fields, decision history and audit."""
+    req.executed_at = executed_at
+    req.executed_by_user_id = context.actor_user_id
+    req.row_version += 1
+    session.add(
+        ApprovalDecision(
+            organization_id=req.organization_id,
+            approval_request_id=req.id,
+            actor_user_id=context.actor_user_id,
+            decision=EXECUTED,
+            remarks=None,
+        )
+    )
+    tenant_event(session, context, "approval_request.executed", req, changes={"executed": True})
+
+
+def _sync_target(session: Session, context: AuthContext, req: ApprovalRequest) -> None:
+    """F-20: propagate a generic REJECTED / CANCELLED / EXPIRED outcome to the governed record."""
+    if req.target_kind == "CAPACITY_PLAN":
+        from app.academics.planning_service import sync_capacity_plan_with_request
+
+        session.flush()
+        sync_capacity_plan_with_request(session, context, req)
 
 
 @guarded("approval.request.decide")
@@ -217,7 +377,7 @@ def decide_approval_request(
         access = resolve(session, context)
         if org is None or not (access.tenant or access.schools):
             raise AccessDenied("Not permitted.")
-        if req is None:
+        if req is None or not _in_context_scope(req, context):
             raise NotFound("Approval request not found.")
         _require_active(org)
         if req.requested_by_user_id == context.actor_user_id:
@@ -263,6 +423,8 @@ def decide_approval_request(
                 reason=decision,
                 school_id=req.school_id,
             )
+            if decision == REJECTED:
+                _sync_target(session, context, req)
     if expired_conflict:
         raise Conflict("Approval request has expired.")
     return req
@@ -295,7 +457,7 @@ def cancel_approval_request(
         access = resolve(session, context)
         if org is None or not (access.tenant or access.schools):
             raise AccessDenied("Not permitted.")
-        if req is None:
+        if req is None or not _in_context_scope(req, context):
             raise NotFound("Approval request not found.")
         _require_active(org)
         if req.requested_by_user_id != context.actor_user_id:
@@ -324,6 +486,7 @@ def cancel_approval_request(
                 req,
                 changes={"status": CANCELLED, "remarks": clean_remarks},
             )
+            _sync_target(session, context, req)
     if expired_conflict:
         raise Conflict("Approval request has expired.")
     return req
@@ -357,7 +520,7 @@ def mark_approval_executed(
         access = resolve(session, context)
         if org is None or not (access.tenant or access.schools):
             raise AccessDenied("Not permitted.")
-        if req is None:
+        if req is None or not _in_context_scope(req, context):
             raise NotFound("Approval request not found.")
         _require_active(org)
         if req.requested_by_user_id != context.actor_user_id:
@@ -391,9 +554,29 @@ def effective_status(req: ApprovalRequest, now: datetime) -> str:
     return req.status
 
 
+def _in_context_scope(req: ApprovalRequest, context: AuthContext) -> bool:
+    if context.scope is ScopeType.SCHOOL:
+        return req.school_id in context.school_ids
+    if context.tenant_only:
+        return req.school_id is None
+    return True
+
+
 def _visible_to(access, context: AuthContext):
-    """SQL for "the caller may see this": their own requests, or ones they may approve."""
-    conditions = [ApprovalRequest.requested_by_user_id == context.actor_user_id]
+    """SQL for "the caller may see this": their own requests (in active context), or ones they may approve."""
+    if context.scope is ScopeType.SCHOOL:
+        own_cond = and_(
+            ApprovalRequest.requested_by_user_id == context.actor_user_id,
+            ApprovalRequest.school_id.in_(context.school_ids),
+        )
+    elif context.tenant_only:
+        own_cond = and_(
+            ApprovalRequest.requested_by_user_id == context.actor_user_id,
+            ApprovalRequest.school_id.is_(None),
+        )
+    else:
+        own_cond = ApprovalRequest.requested_by_user_id == context.actor_user_id
+    conditions = [own_cond]
     if access.tenant:
         conditions.append(ApprovalRequest.required_permission.in_(sorted(access.tenant)))
     for school, held in access.schools.items():
@@ -485,7 +668,7 @@ def get_approval_request(
     if school_id is not None:
         query = query.where(ApprovalRequest.school_id == school_id)
     req = session.scalar(query)
-    if req is None:
+    if req is None or not _in_context_scope(req, context):
         raise NotFound("Approval request not found.")
     if req.requested_by_user_id != context.actor_user_id and not access.allows(
         req.required_permission, req.school_id
@@ -503,3 +686,276 @@ def get_approval_request(
         ).all()
     )
     return req, history
+
+
+def _enforce_approval_rule_context(
+    context: AuthContext, scope: ScopeType, school_id: int | None
+) -> None:
+    if scope is ScopeType.TENANT:
+        if school_id is not None:
+            raise InvalidInput("TENANT scope must not specify school_id.")
+        if context.scope is ScopeType.SCHOOL:
+            raise AccessDenied("School workspace cannot manage Trust-level approval policy rules.")
+    else:
+        if school_id is None:
+            raise InvalidInput("SCHOOL scope requires school_id.")
+        if context.scope is ScopeType.SCHOOL and school_id not in context.school_ids:
+            raise AccessDenied("Workspace context does not match target school.")
+
+
+def _rule_overlaps(a_from: date, a_to: date | None, b_from: date, b_to: date | None) -> bool:
+    if a_to is not None and a_to <= b_from:
+        return False
+    if b_to is not None and b_to <= a_from:
+        return False
+    return True
+
+
+def list_approval_policy_rules(
+    session: Session,
+    context: AuthContext,
+    *,
+    scope: ScopeType | None = None,
+    school_id: int | None = None,
+    status: str | None = None,
+) -> list[ApprovalPolicyRule]:
+    context = _tenant_user(context)
+    access = resolve(session, context)
+    target_school = next(iter(context.school_ids), None) if context.scope is ScopeType.SCHOOL else school_id
+    access.require("policy.view", target_school)
+    if context.scope is ScopeType.SCHOOL and school_id is not None and school_id not in context.school_ids:
+        raise AccessDenied("Workspace context does not match target school.")
+
+    stmt = select(ApprovalPolicyRule).where(
+        ApprovalPolicyRule.organization_id == context.organization_id
+    )
+    if context.scope is ScopeType.SCHOOL:
+        stmt = stmt.where(
+            or_(
+                ApprovalPolicyRule.scope_type == ScopeType.TENANT.value,
+                and_(
+                    ApprovalPolicyRule.scope_type == ScopeType.SCHOOL.value,
+                    ApprovalPolicyRule.school_id == target_school,
+                ),
+            )
+        )
+    else:
+        if scope is not None:
+            stmt = stmt.where(ApprovalPolicyRule.scope_type == scope.value)
+        if school_id is not None:
+            stmt = stmt.where(ApprovalPolicyRule.school_id == school_id)
+    if status is not None:
+        stmt = stmt.where(ApprovalPolicyRule.status == status.strip().upper())
+    return list(session.scalars(stmt.order_by(ApprovalPolicyRule.rule_code, ApprovalPolicyRule.id.desc())).all())
+
+
+def create_approval_policy_rule(
+    session: Session,
+    context: AuthContext,
+    *,
+    scope: ScopeType,
+    school_id: int | None,
+    rule_code: str,
+    target_kind: str,
+    action_code: str,
+    create_permission: str,
+    approve_permission: str,
+    required_steps: int = 1,
+    allow_delegation: bool = False,
+    threshold_json: dict[str, Any] | None = None,
+    validity_hours: int = 72,
+    effective_from: date,
+    effective_to: date | None = None,
+    change_reason: str,
+) -> ApprovalPolicyRule:
+    context = _tenant_user(context)
+    _enforce_approval_rule_context(context, scope, school_id)
+    clean_rule_code = text_value(rule_code, "rule_code", 64)
+    # NR-03: one canonical (upper-case) spelling, so the pinned-permission check below and every
+    # database match agree regardless of how the caller cased the input.
+    clean_kind = canonical_discriminator(target_kind, "target_kind")
+    clean_action = canonical_discriminator(action_code, "action_code")
+    clean_create_perm = text_value(create_permission, "create_permission", 64)
+    clean_approve_perm = text_value(approve_permission, "approve_permission", 64)
+    clean_reason = text_value(change_reason, "change_reason", 500)
+    if clean_create_perm not in PERMISSIONS or clean_approve_perm not in PERMISSIONS:
+        raise InvalidInput("create_permission and approve_permission must be valid institutional permissions.")
+    if clean_approve_perm in RESERVED_GOVERNANCE:
+        raise AccessDenied("Reserved governance permissions cannot be configured via custom approval rules.")
+    pinned = PINNED_APPROVE_PERMISSIONS.get((clean_kind, clean_action))
+    if pinned is not None and clean_approve_perm != pinned:
+        raise AccessDenied(f"{clean_kind} {clean_action} rules must require {pinned}.")
+    if required_steps != 1:
+        raise InvalidInput("Multi-step approval workflows (required_steps > 1) are not supported in this release.")
+    if allow_delegation:
+        raise InvalidInput("Approval delegation (allow_delegation=true) is not supported in this release.")
+    if threshold_json is not None:
+        raise InvalidInput("Threshold-based approval routing (threshold_json) is not supported in this release.")
+    if validity_hours < 1 or validity_hours > 720:
+        raise InvalidInput("validity_hours must be between 1 and 720.")
+    if effective_to is not None and effective_to <= effective_from:
+        raise InvalidInput("effective_to must be after effective_from.")
+
+    with service_transaction(session):
+        org = lock_organization(session, context.organization_id, exclusive=False)
+        access = resolve(session, context)
+        if org is None:
+            raise AccessDenied("Not permitted.")
+        _require_active(org)
+        access.require("approval_policy.manage", school_id)
+        if school_id is not None:
+            school = session.scalar(
+                select(School).where(School.organization_id == org.id, School.id == school_id)
+            )
+            if school is None:
+                raise NotFound("School not found.")
+            if school.status != ACTIVE:
+                raise Conflict("The school is not active.")
+
+        row = ApprovalPolicyRule(
+            organization_id=org.id,
+            scope_type=scope.value,
+            school_id=school_id,
+            rule_code=clean_rule_code,
+            target_kind=clean_kind,
+            action_code=clean_action,
+            create_permission=clean_create_perm,
+            approve_permission=clean_approve_perm,
+            required_steps=required_steps,
+            allow_delegation=allow_delegation,
+            threshold_json=threshold_json,
+            validity_hours=validity_hours,
+            effective_from=effective_from,
+            effective_to=effective_to,
+            status="DRAFT",
+            change_reason=clean_reason,
+            created_by_user_id=context.actor_user_id,
+        )
+        session.add(row)
+        session.flush()
+        tenant_event(
+            session,
+            context,
+            "approval_policy_rule.created",
+            row,
+            changes={"rule_code": clean_rule_code, "scope_type": row.scope_type, "school_id": school_id},
+        )
+        return row
+
+
+def activate_approval_policy_rule(
+    session: Session,
+    context: AuthContext,
+    *,
+    rule_id: int,
+    expected_row_version: int,
+) -> ApprovalPolicyRule:
+    context = _tenant_user(context)
+    with service_transaction(session):
+        lock_organization(session, context.organization_id, exclusive=False)  # F-49: before any read
+        row = session.scalar(
+            select(ApprovalPolicyRule)
+            .where(
+                ApprovalPolicyRule.organization_id == context.organization_id,
+                ApprovalPolicyRule.id == rule_id,
+            )
+            .with_for_update()
+        )
+        if row is None:
+            raise NotFound("Approval policy rule not found.")
+        _enforce_approval_rule_context(context, ScopeType(row.scope_type), row.school_id)
+        access = resolve(session, context)
+        access.require("approval_policy.manage", row.school_id)
+        if row.school_id is not None:
+            school = session.scalar(
+                select(School).where(School.organization_id == context.organization_id, School.id == row.school_id)
+            )
+            if school is None or school.status != ACTIVE:
+                raise Conflict("The school is not active.")
+        if row.row_version != expected_row_version:
+            raise Conflict("Approval policy rule was modified concurrently.")
+        if row.status != "DRAFT":
+            raise Conflict("Only DRAFT approval policy rules can be activated.")
+        pinned = PINNED_APPROVE_PERMISSIONS.get((row.target_kind.upper(), row.action_code.upper()))
+        if pinned is not None and row.approve_permission != pinned:
+            raise AccessDenied(f"{row.target_kind} {row.action_code} rules must require {pinned}.")
+        if row.required_steps != 1 or row.allow_delegation or row.threshold_json is not None:
+            raise InvalidInput("Unsupported multi-step, delegation, or threshold approval policy configuration cannot be activated.")
+
+        peers = session.scalars(
+            select(ApprovalPolicyRule)
+            .where(
+                ApprovalPolicyRule.organization_id == context.organization_id,
+                ApprovalPolicyRule.scope_type == row.scope_type,
+                ApprovalPolicyRule.school_id == row.school_id,
+                ApprovalPolicyRule.rule_code == row.rule_code,
+                ApprovalPolicyRule.status == "ACTIVE",
+                ApprovalPolicyRule.id != row.id,
+            )
+            .with_for_update()
+        ).all()
+        for peer in peers:
+            if _rule_overlaps(peer.effective_from, peer.effective_to, row.effective_from, row.effective_to):
+                raise Conflict("An active approval policy rule already covers an overlapping period at this scope.")
+
+        row.status = "ACTIVE"
+        row.row_version += 1
+        session.flush()
+        tenant_event(
+            session,
+            context,
+            "approval_policy_rule.activated",
+            row,
+            changes={"rule_code": row.rule_code},
+        )
+        return row
+
+
+def retire_approval_policy_rule(
+    session: Session,
+    context: AuthContext,
+    *,
+    rule_id: int,
+    expected_row_version: int,
+    change_reason: str,
+) -> ApprovalPolicyRule:
+    context = _tenant_user(context)
+    clean_reason = text_value(change_reason, "change_reason", 500)
+    with service_transaction(session):
+        lock_organization(session, context.organization_id, exclusive=False)  # F-49: before any read
+        row = session.scalar(
+            select(ApprovalPolicyRule)
+            .where(
+                ApprovalPolicyRule.organization_id == context.organization_id,
+                ApprovalPolicyRule.id == rule_id,
+            )
+            .with_for_update()
+        )
+        if row is None:
+            raise NotFound("Approval policy rule not found.")
+        _enforce_approval_rule_context(context, ScopeType(row.scope_type), row.school_id)
+        access = resolve(session, context)
+        access.require("approval_policy.manage", row.school_id)
+        if row.school_id is not None:
+            school = session.scalar(
+                select(School).where(School.organization_id == context.organization_id, School.id == row.school_id)
+            )
+            if school is None or school.status != ACTIVE:
+                raise Conflict("The school is not active.")
+        if row.row_version != expected_row_version:
+            raise Conflict("Approval policy rule was modified concurrently.")
+        if row.status == "RETIRED":
+            raise Conflict("Approval policy rule is already retired.")
+
+        row.status = "RETIRED"
+        row.change_reason = clean_reason
+        row.row_version += 1
+        session.flush()
+        tenant_event(
+            session,
+            context,
+            "approval_policy_rule.retired",
+            row,
+            changes={"rule_code": row.rule_code},
+        )
+        return row

@@ -2,7 +2,7 @@
 
 > **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
 
-**Original planning baseline:** 2026-12-07. **Status refreshed:** 2026-12-14 (`PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001` — `PLATFORM-AUDIT-REMEDIATION-001` & `FOUNDATION-REGRESSION-REMEDIATION-001` accepted for continued development at `0025`; awaiting Product Owner manual consolidated Git checkpoint, then remaining School Foundation implementation). Statuses are evidence-based; mark complete only after verified execution and Product Owner acceptance. Version updates are part of approved change requests.
+**Original planning baseline:** 2026-12-07. **Status refreshed:** 2026-12-14 (`PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001` — `PLATFORM-AUDIT-REMEDIATION-001` & `FOUNDATION-REGRESSION-REMEDIATION-001` accepted for continued development at `0025`; awaiting Product Owner manual consolidated Git checkpoint, then remaining School Foundation implementation). **Scope and sequence revised:** 2026-12-15 (`PRODUCT-SCOPE-REVISION-001`: expanded Foundation scope, School Foundation first; see [Foundation Development Sequence](#foundation-development-sequence--revised-15-december-2026-product-scope-revision-001)). Statuses are evidence-based; mark complete only after verified execution and Product Owner acceptance. Version updates are part of approved change requests.
 
 
 ## Implementation status
@@ -79,7 +79,55 @@ Technical design must not silently introduce new business policies.
 
 **Still open:** Physical schema and migration library/ORM, detailed API schemas, GR/readmission legal interpretation, fee penalty legality, session implementation (MFA withdrawn by AUTH-SEC-004), job claim and retry mechanics, production hosting, private file storage provider and payment/messaging providers. These items are not silently approved.
 
-## Current Development Sequence (Refreshed 14 December 2026)
+## Foundation Development Sequence — Revised 15 December 2026 (`PRODUCT-SCOPE-REVISION-001`)
+
+**Status:** the sequence is APPROVED (Product Owner decision); its engineering contents are PLANNED. This sequence **supersedes** "Current Development Sequence (Refreshed 14 December 2026)" below, which is kept for traceability. The scope inventory is defined only in [PRODUCT-SCOPE.md — Foundation MVP Scope](PRODUCT-SCOPE.md#foundation-mvp-scope--revised-15-december-2026-product-scope-revision-001), which lists 54 Foundation activities: 19 Trust and 35 School.
+
+**Product Owner decisions on ordering:**
+- Complete School Foundation first, then return to Trust Foundation.
+- Do not alternate between School and Trust feature assignments.
+- Shared services may be designed with both ownership scopes (organization and School) in mind, but School-facing functionality is implemented and accepted first.
+- Frontend work is a **consolidated** pass after the relevant Database and Backend scopes are accepted. It does not follow every Backend batch.
+
+| Stage | Assignment | Activities | Content and boundaries | Status (15 Dec 2026) |
+|---|---|---|---|---|
+| 0 | `SCHOOL-FOUNDATION-005` | `SCH-004`, `SCH-013`, `SCH-014`, `SCH-015`, `SCH-020` | Lifecycle, progression, settings, approval rules, policies | Implementation reported; `R1` closure of `SCH-015` **accepted** by the Technical Architect (privacy-request ownership and permanent closure remain separately deferred); **overall acceptance outstanding** until the capacity and calendar ownership checks are resolved; candidate `0029` **not activated** (held until Stage 6, `MIG-02`) |
+| 1 | `SCHOOL-FOUNDATION-006` | `SCH-021`, `SCH-022`, `SCH-028` | Institutional profile and governance. Establishes the reusable institutional identifier and institutional body/appointment concepts. Full Trust-facing workflows are **not** built here | Planned |
+| 2 | `SCHOOL-FOUNDATION-007` | `SCH-029`, `SCH-030`, `SCH-031` | Documents, branding and numbering. Establishes the shared private document service (the parts of `OPS-006` it needs) and the numbering infrastructure (shared with `STU-018`). Completes School affiliation evidence links | Planned; storage depends on `G-2`, branding on `G-3`, numbering rules on `G-7` |
+| 3 | `SCHOOL-FOUNDATION-008` | `SCH-023`, `SCH-024`, `SCH-027` | Extended academic configuration. Extends the existing configuration, cloning and calendar architecture; no parallel cloning engine | Planned; calendar ownership must be resolved first |
+| 4 | `SCHOOL-FOUNDATION-009` | `SCH-025`, `SCH-035`, `SCH-026` | Physical infrastructure and academic capacity. Facility ownership and academic Campus associations come before authoritative capacity planning | Planned; capacity precedence depends on `G-6` |
+| 5 | `SCHOOL-FOUNDATION-010` | `SCH-032`, `SCH-034`, `SCH-033` | Rollover, bulk configuration and readiness. Brings forward the import framework parts of `OPS-010` it needs. Readiness comes after the masters it checks exist | Planned |
+| 6 | School Foundation independent assessment, acceptance and **consolidated persistent activation** | All 35 `SCH-*`; migration chain `0028 -> 0029 -> …` | Claude Code assesses Database and Backend; Antigravity closes confirmed findings; School Foundation Database and Backend acceptance. Then **one consolidated activation** of the accumulated chain on `school_erp_dev`, after all `MIG-03` preconditions (full populated-chain rehearsal, verified and restored pre-backup, Product Owner approval, sequential execution, integrity checks, verified and restored post-backup) | Planned |
+| 7 | Expanded Trust Foundation | `TRUST-015`–`TRUST-019` | Reuses School Foundation shared infrastructure. No duplicate identifiers, appointments, document services, branding or academic configuration engines | Planned |
+| 8 | Trust Foundation independent assessment | `TRUST-001`–`TRUST-019` and how they interact with School Foundation | Claude Code assesses; Antigravity corrects; acceptance; then consolidated activation of the Trust Foundation candidate chain under `MIG-01`/`MIG-03` | Planned |
+| 9 | Consolidated Foundation Frontend | Trust and School Foundation | Claude Code. Starts by synchronizing the Frontend API contract (`web/tests/contract/openapi.json`) | Planned; starts only after Stages 6 and 8 are accepted |
+| 10 | Final Foundation acceptance | All 54 | Frontend verification, browser journeys, responsive and accessibility testing, institutional permission checks, isolation checks across Schools and Trusts, integrated acceptance | Planned |
+
+**Migration activation strategy (`MIG-01`–`MIG-05`, approved 15 December 2026).**
+- Each stage still creates its own traceable Alembic revision(s) and verifies the complete chain on disposable databases.
+- Persistent activation happens **per accepted milestone**: the School Foundation chain after Stage 6, the Trust Foundation chain after Stage 8. It no longer happens per assignment.
+- `school_erp_dev` stays at `0028` until then.
+- Earlier activation needs explicit Product Owner authorization for a genuine integration requirement.
+- A consolidated clean-installation baseline is to be **evaluated** before the first production release. This is not authorized now.
+
+Procedure: [ENGINEERING-STANDARDS.md §6A](ENGINEERING-STANDARDS.md#6a-database-migration-lifecycle--milestone-based-persistent-activation-product-scope-revision-001-approved-15-december-2026).
+
+**Cross-module dependencies.** Each item below is brought forward only to the extent the named Foundation activities need it. This authorizes no unrelated Operational Foundation or business-module work.
+
+| Dependency | Needed by | Boundary |
+|---|---|---|
+| `OPS-006` private documents and storage | `SCH-029`, `SCH-022` evidence, `SCH-030` logos, `TRUST-017`, `TRUST-019` | Only the common document service. The production storage provider stays deferred (`G-2`, `G12`). The remaining `OPS-006` requirements stay open |
+| `OPS-010` bulk import framework | `SCH-034` | Only the shared import infrastructure. `OPS-010` remains a separate activity with its own remaining requirements |
+| `OPS-003` durable jobs | Expiry or renewal reminders (`SCH-029`, `TRUST-017`); asynchronous imports (`SCH-034`) | **Not implemented in source** (no durable job framework exists as of 15 December 2026). Reminders and imports must be designed to work without it, or bring it forward under separate authorization |
+| `OPS-005` exports | Permission-aware exports in `SCH-034` | Safe spreadsheet export rules; scheduled reports stay with `OPS-005` |
+| `OPS-008` retention | Document retention and lifecycle (`SCH-029`, `TRUST-017`) | Retention schedules are a pending legal/Product Owner input |
+| `STU-018` numbering registries | Generic infrastructure built through `SCH-031` | Student Management numbering business requirements stay separate acceptance scope |
+
+Later consumers, **not started and not authorized**: Admissions documents (`ADM-004`); admission numbering (`STU-004`, `ADM-017`); General Register numbering (`STU-005`); student enrollment (`STU-006`); student Campus placement (`STU-017`, using `SCH-035`); actual student promotion (`STU-010`, using `SCH-013` and `SCH-032`); fee receipt numbering (`FEE-009`); future institutional reporting (`TRUST-020`, `OPS-005`, `STU-015`, `FEE-014`).
+
+**After Stage 10:** Admissions (`feature/admissions`), Student Management (`feature/students`) and Student Fees (`feature/fees`) begin only under separately authorized implementation assignments. Production qualification remains a separate gate.
+
+## Current Development Sequence (Refreshed 14 December 2026) — SUPERSEDED by the 15 December 2026 Foundation sequence above
 
 1. **Existing foundation remediation — ACCEPTED FOR CONTINUED DEVELOPMENT:** Authentication, Trust, Legal/Privacy, Platform Administration (`PLAT-001`–`040`), `0025` database baseline, and all `FOUNDATION-REGRESSION-REMEDIATION-001` fixes are implemented and verified.
 2. **Consolidated Git checkpoint — AWAITING PRODUCT OWNER MANUAL EXECUTION:** Product Owner reviews reconciled permanent documentation and manually creates the consolidated Git checkpoint on `main`.

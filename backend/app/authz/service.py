@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from app.audit.denials import guarded
 from app.audit.events import changes_between, security_change, tenant_event
 from app.authz.access import (
+    assignment_started,
     Access,
     current_school_memberships,
     delegation_sources,
@@ -45,7 +46,7 @@ from app.authz.models import (
     RolePermission,
     UserAccount,
 )
-from app.authz.permissions import ALL, SCHOOL_APPLICABLE, SUPER_ADMIN_ROLE_CODE
+from app.authz.permissions import ALL, RESERVED_GOVERNANCE, SCHOOL_APPLICABLE, SUPER_ADMIN_ROLE_CODE
 from app.db.columns import UTC_NOW
 from app.db.transaction import authority_operation, service_transaction
 from app.errors import (
@@ -110,7 +111,7 @@ def count_administrators(session: Session, organization_id: int) -> int:
             Role.is_system_role,
             RoleAssignment.scope_type == ScopeType.TENANT.value,
             RoleAssignment.status == ACTIVE,
-            RoleAssignment.starts_at <= UTC_NOW,
+            assignment_started(),
             or_(RoleAssignment.ends_at.is_(None), RoleAssignment.ends_at > UTC_NOW),
             OrganizationMembership.membership_status == ACTIVE,
             UserAccount.account_status == ACTIVE,
@@ -162,7 +163,7 @@ def holds_administrator_role(
                 Role.is_system_role,
                 RoleAssignment.scope_type == ScopeType.TENANT.value,
                 RoleAssignment.status == ACTIVE,
-                RoleAssignment.starts_at <= UTC_NOW,
+                assignment_started(),
                 or_(RoleAssignment.ends_at.is_(None), RoleAssignment.ends_at > UTC_NOW),
             )
             .limit(1)
@@ -218,6 +219,35 @@ def _role_codes(session: Session, organization_id: int, role_id: int) -> set[str
             )
         )
     )
+
+
+def _require_governing_permission_grantable(
+    session: Session, context: AuthContext, codes: Iterable[str]
+) -> None:
+    if set(codes) & RESERVED_GOVERNANCE:
+        raise AccessDenied(
+            "Reserved governance permissions cannot be granted through custom roles.",
+            reason="RESERVED_GOVERNANCE",
+        )
+
+
+def _has_governing_principal_assignment(
+    session: Session,
+    organization_id: int,
+    *,
+    role_id: int | None = None,
+    membership_id: int | None = None,
+) -> bool:
+    query = select(RoleAssignment.id).where(
+        RoleAssignment.organization_id == organization_id,
+        RoleAssignment.is_governing_principal.is_(True),
+        RoleAssignment.status == ACTIVE,
+    )
+    if role_id is not None:
+        query = query.where(RoleAssignment.role_id == role_id)
+    if membership_id is not None:
+        query = query.where(RoleAssignment.membership_id == membership_id)
+    return session.scalar(query.limit(1)) is not None
 
 
 def _within_ceiling(access: Access, codes: Iterable[str], school_id: int | None = None) -> None:
@@ -393,6 +423,14 @@ def set_membership_status(
                 )
             )
         )
+        if status != ACTIVE and _has_governing_principal_assignment(
+            session, organization.id, membership_id=membership.id
+        ):
+            if not access.allows("school_principal.manage"):
+                raise AccessDenied(
+                    "Cannot suspend or remove a governing Principal without school_principal.manage.",
+                    reason="GOVERNING_PRINCIPAL",
+                )
         # Suspending or restoring someone changes what they can do, so the actor
         # needs everything that person holds, and lastingly so to restore it.
         restoring = status == ACTIVE and membership.membership_status != ACTIVE
@@ -431,6 +469,57 @@ def set_membership_status(
     return membership
 
 
+@authority_operation
+@guarded("school_staff.remove")
+def remove_school_staff(
+    session: Session,
+    context: AuthContext,
+    *,
+    school_id: int,
+    membership_id: int,
+) -> list[RoleAssignment]:
+    """Revoke a member's active role assignments at one school without touching other schools."""
+    _user_context(context)
+    with _change(session, context) as (organization, access):
+        access.require("membership.manage", school_id)
+        access.require("role.assign", school_id)
+        if organization.status != ACTIVE:
+            raise Conflict("The organization is not active.")
+        _owned(session, School, organization.id, school_id)
+        membership = _owned(session, OrganizationMembership, organization.id, membership_id)
+        assignments = list(
+            session.scalars(
+                select(RoleAssignment).where(
+                    RoleAssignment.organization_id == organization.id,
+                    RoleAssignment.membership_id == membership.id,
+                    RoleAssignment.scope_type == ScopeType.SCHOOL.value,
+                    RoleAssignment.school_id == school_id,
+                    RoleAssignment.status == ACTIVE,
+                )
+            )
+        )
+        if not assignments:
+            raise NotFound("School staff assignment not found.")
+        for item in assignments:
+            if item.is_governing_principal and not access.allows("school_principal.manage"):
+                raise AccessDenied(
+                    "Cannot remove a governing Principal without school_principal.manage.",
+                    reason="GOVERNING_PRINCIPAL",
+                )
+            role = session.get(Role, item.role_id, populate_existing=True)
+            _require_may_handle(session, context, access, role, school_id)
+        for item in assignments:
+            item.status = REVOKED
+            tenant_event(
+                session,
+                context,
+                "school_staff.removed",
+                item,
+                changes={"membership_id": membership.id, "school_id": school_id, "role_id": item.role_id},
+            )
+    return assignments
+
+
 def _require_may_handle(
     session: Session, context: AuthContext, access: Access, role: Role, school_id: int | None
 ) -> None:
@@ -457,21 +546,35 @@ def create_role(
     role_code: str,
     display_name: str,
     permissions: Iterable[str],
+    scope: ScopeType = ScopeType.TENANT,
+    school_id: int | None = None,
 ) -> Role:
     _user_context(context)
+    if not isinstance(scope, ScopeType) or (scope is ScopeType.SCHOOL) != (school_id is not None):
+        raise InvalidInput("SCHOOL role requires school_id; TENANT role takes none.")
     role_code = code_value(role_code, "role_code", 64)
     display_name = text_value(display_name, "display_name", 120)
     codes = _codes(permissions)
     with _change(session, context) as (organization, access):
-        access.require("role.manage")
+        if scope is ScopeType.SCHOOL:
+            access.require("role.manage", school_id)
+            if _owned(session, School, organization.id, school_id).status != ACTIVE:
+                raise Conflict("The school is not active.")
+            if codes - SCHOOL_APPLICABLE:
+                raise Conflict("School-owned roles may only contain school-applicable permissions.")
+        else:
+            access.require("role.manage")
         if organization.status != ACTIVE:
             raise Conflict("The organization is not active.")
-        _within_ceiling(access, codes)
-        _durably(session, context, codes | {"role.manage"})
+        _require_governing_permission_grantable(session, context, codes)
+        _within_ceiling(access, codes, school_id)
+        _durably(session, context, codes | {"role.manage"}, school_id)
         role = Role(
             organization_id=organization.id,
             role_code=role_code,
             display_name=display_name,
+            scope_type=scope.value,
+            school_id=school_id,
             created_by_user_id=context.actor_user_id,
         )
         session.add(role)
@@ -549,19 +652,133 @@ def update_role(
     if status not in (None, ACTIVE, INACTIVE):
         raise InvalidInput("status must be ACTIVE or INACTIVE.")
     with _change(session, context) as (organization, access):
-        access.require("role.manage")
+        access.require_somewhere("role.manage")
         role = _editable_role(session, organization.id, role_id, expected_row_version)
+        if not access.allows("role.manage", role.school_id):
+            raise AccessDenied("Not permitted: role.manage.")
         wanted = {"display_name": display_name, "status": status}
         wanted = {name: value for name, value in wanted.items() if value is not None}
         changes = changes_between(role, wanted)
         if "status" in changes:
             # Switching a role on or off changes its holders' permissions.
             codes = _role_codes(session, organization.id, role.id)
-            _within_ceiling(access, codes)
+            _within_ceiling(access, codes, role.school_id)
+            if status == INACTIVE and _has_governing_principal_assignment(
+                session, organization.id, role_id=role.id
+            ) and not access.allows("school_principal.manage"):
+                raise AccessDenied(
+                    "Cannot deactivate a role held by a governing Principal.",
+                    reason="GOVERNING_PRINCIPAL",
+                )
             if status == ACTIVE:
                 _not_own_role(session, context, role)
-                _durably(session, context, codes | {"role.manage"})
+                _durably(session, context, codes | {"role.manage"}, role.school_id)
         for name, value in wanted.items():
+            setattr(role, name, value)
+        if changes:
+            tenant_event(session, context, "role.updated", role, changes=changes)
+    return role
+
+
+@authority_operation
+@guarded("role.update")
+def update_role_bundle(
+    session: Session,
+    context: AuthContext,
+    *,
+    role_id: int,
+    expected_row_version: int,
+    display_name: str | None = None,
+    status: str | None = None,
+    permissions: Iterable[str] | None = None,
+) -> Role:
+    """Atomically update a role's permissions, display_name, and/or status in one transaction."""
+    _user_context(context)
+    if display_name is not None:
+        display_name = text_value(display_name, "display_name", 120)
+    if status not in (None, ACTIVE, INACTIVE):
+        raise InvalidInput("status must be ACTIVE or INACTIVE.")
+    wanted_perms = _codes(permissions) if permissions is not None else None
+
+    with _change(session, context) as (organization, access):
+        access.require_somewhere("role.manage")
+        role = _editable_role(session, organization.id, role_id, expected_row_version)
+        if not access.allows("role.manage", role.school_id):
+            raise AccessDenied("Not permitted: role.manage.")
+
+        if wanted_perms is not None:
+            current = _role_codes(session, organization.id, role.id)
+            _require_governing_permission_grantable(session, context, wanted_perms - current)
+            _within_ceiling(access, wanted_perms ^ current, role.school_id)
+            if wanted_perms - current:
+                _not_own_role(session, context, role)
+                _durably(session, context, (wanted_perms - current) | {"role.manage"}, role.school_id)
+            if (current - wanted_perms) and _has_governing_principal_assignment(
+                session, organization.id, role_id=role.id
+            ) and not access.allows("school_principal.manage"):
+                raise AccessDenied(
+                    "Cannot remove permissions from a role held by a governing Principal.",
+                    reason="GOVERNING_PRINCIPAL",
+                )
+            if (wanted_perms - SCHOOL_APPLICABLE) and (
+                role.scope_type == ScopeType.SCHOOL.value or _has_school_assignments(session, role)
+            ):
+                raise Conflict(
+                    "This role is school-scoped, so it cannot gain organization-wide"
+                    f" permissions: {sorted(wanted_perms - SCHOOL_APPLICABLE)}."
+                )
+            ids = _permission_ids(session, wanted_perms | current)
+            existing = {
+                row.permission_id: row
+                for row in session.scalars(
+                    select(RolePermission).where(
+                        RolePermission.organization_id == organization.id,
+                        RolePermission.role_id == role.id,
+                    )
+                )
+            }
+            for code, permission_id in ids.items():
+                grant_status = ACTIVE if code in wanted_perms else REVOKED
+                if permission_id in existing:
+                    existing[permission_id].grant_status = grant_status
+                else:
+                    session.add(
+                        RolePermission(
+                            organization_id=organization.id,
+                            role_id=role.id,
+                            permission_id=permission_id,
+                            grant_status=grant_status,
+                            created_by_user_id=context.actor_user_id,
+                        )
+                    )
+            if wanted_perms != current:
+                tenant_event(
+                    session,
+                    context,
+                    "role.permissions_updated",
+                    role,
+                    changes={"permissions": {"from": sorted(current), "to": sorted(wanted_perms)}},
+                )
+
+        wanted_meta = {"display_name": display_name, "status": status}
+        wanted_meta = {name: value for name, value in wanted_meta.items() if value is not None}
+        changes = changes_between(role, wanted_meta)
+        if "status" in changes:
+            effective_codes = wanted_perms if wanted_perms is not None else _role_codes(
+                session, organization.id, role.id
+            )
+            _within_ceiling(access, effective_codes, role.school_id)
+            if status == INACTIVE and _has_governing_principal_assignment(
+                session, organization.id, role_id=role.id
+            ) and not access.allows("school_principal.manage"):
+                raise AccessDenied(
+                    "Cannot deactivate a role held by a governing Principal.",
+                    reason="GOVERNING_PRINCIPAL",
+                )
+            if status == ACTIVE:
+                _not_own_role(session, context, role)
+                _durably(session, context, effective_codes | {"role.manage"}, role.school_id)
+        for name, value in wanted_meta.items():
             setattr(role, name, value)
         if changes:
             tenant_event(session, context, "role.updated", role, changes=changes)
@@ -582,16 +799,28 @@ def set_role_permissions(
     _user_context(context)
     wanted = _codes(permissions)
     with _change(session, context) as (organization, access):
-        access.require("role.manage")
+        access.require_somewhere("role.manage")
         role = _editable_role(session, organization.id, role_id, expected_row_version)
+        if not access.allows("role.manage", role.school_id):
+            raise AccessDenied("Not permitted: role.manage.")
         current = _role_codes(session, organization.id, role.id)
-        _within_ceiling(access, wanted ^ current)
+        _require_governing_permission_grantable(session, context, wanted - current)
+        _within_ceiling(access, wanted ^ current, role.school_id)
         if wanted - current:
             _not_own_role(session, context, role)
-            _durably(session, context, (wanted - current) | {"role.manage"})
-        if wanted - SCHOOL_APPLICABLE and _has_school_assignments(session, role):
+            _durably(session, context, (wanted - current) | {"role.manage"}, role.school_id)
+        if (current - wanted) and _has_governing_principal_assignment(
+            session, organization.id, role_id=role.id
+        ) and not access.allows("school_principal.manage"):
+            raise AccessDenied(
+                "Cannot remove permissions from a role held by a governing Principal.",
+                reason="GOVERNING_PRINCIPAL",
+            )
+        if (wanted - SCHOOL_APPLICABLE) and (
+            role.scope_type == ScopeType.SCHOOL.value or _has_school_assignments(session, role)
+        ):
             raise Conflict(
-                "This role is held at school level, so it cannot gain organization-wide"
+                "This role is school-scoped, so it cannot gain organization-wide"
                 f" permissions: {sorted(wanted - SCHOOL_APPLICABLE)}."
             )
 
@@ -665,6 +894,7 @@ def assign_role(
     ends_at: datetime | None = None,
     refuse_system_role: bool = False,
     require_current_school_membership: bool = False,
+    is_governing_principal: bool = False,
 ) -> RoleAssignment:
     """Give a member a role, organization-wide or at one school.
 
@@ -680,11 +910,16 @@ def assign_role(
     ends_at = None if ends_at is None else instant_value(ends_at, "ends_at")
 
     with _change(session, context) as (organization, access):
-        access.require("role.assign", school_id)
+        if is_governing_principal:
+            if scope is not ScopeType.SCHOOL or school_id is None:
+                raise InvalidInput("A governing Principal appointment must be scoped to a school.")
+            access.require("school_principal.manage")
+        else:
+            access.require("role.assign", school_id)
         if organization.status != ACTIVE:
             raise Conflict("The organization is not active.")
         member = _owned(session, OrganizationMembership, organization.id, membership_id)
-        if require_current_school_membership and school_id is not None and not access.allows("role.assign"):
+        if require_current_school_membership and school_id is not None and not access.allows("role.assign") and not is_governing_principal:
             eligible = current_school_memberships(organization.id, school_id).where(
                 RoleAssignment.membership_id == membership_id,
             )
@@ -707,6 +942,10 @@ def assign_role(
             raise Conflict("Super Administrator assignments must use the super-admins workflow.")
         if role.status != ACTIVE:
             raise Conflict("The role is not active.")
+        if role.scope_type == ScopeType.SCHOOL.value and (
+            scope is not ScopeType.SCHOOL or school_id != role.school_id
+        ):
+            raise Conflict("A school-owned role can only be assigned to its owning school.")
         if school_id is not None:
             if _owned(session, School, organization.id, school_id).status != ACTIVE:
                 raise Conflict("The school is not active.")
@@ -720,11 +959,14 @@ def assign_role(
             raise InvalidInput("The administrator role is held without a start or end date.")
         if ends_at is not None and ends_at <= max(now, starts_at or now):
             raise InvalidInput("ends_at must be in the future and after starts_at.")
+        needed_for_delegation = _role_codes(session, organization.id, role.id) | (
+            {"school_principal.manage"} if is_governing_principal else {"role.assign"}
+        )
         sources, cap = delegation_sources(
             session,
             context,
-            _role_codes(session, organization.id, role.id) | {"role.assign"},
-            school_id,
+            needed_for_delegation,
+            None if is_governing_principal else school_id,
         )
         if cap is not None and (ends_at is None or ends_at > cap):
             raise AccessDenied(
@@ -740,6 +982,7 @@ def assign_role(
             role_id=role.id,
             scope_type=scope.value,
             school_id=school_id,
+            is_governing_principal=is_governing_principal,
             starts_at=starts_at or now,
             ends_at=ends_at,
             created_by_user_id=context.actor_user_id,
@@ -797,14 +1040,30 @@ def revoke_assignment(
     assignment_id: int,
     expected_row_version: int | None = None,
     refuse_system_role: bool = False,
+    refuse_governing_principal: bool = False,
 ) -> RoleAssignment:
     """Withdraw an assignment. Existence and kind are disclosed only after the
     caller's ``role.assign`` authority has been checked."""
     with _change(session, context) as (organization, access):
-        access.require_somewhere("role.assign")
+        if refuse_governing_principal:
+            access.require_somewhere("role.assign")
+        else:
+            if not (
+                access.allows("school_principal.manage")
+                or access.school_filter("role.assign") != frozenset()
+            ):
+                raise AccessDenied("Not permitted: role.assign.")
         assignment = _owned(session, RoleAssignment, organization.id, assignment_id)
         # Outside the actor's schools it does not exist for them.
-        if not access.allows("role.assign", assignment.school_id):
+        if assignment.is_governing_principal:
+            if not access.allows("school_principal.manage") and not access.allows("role.assign", assignment.school_id):
+                raise NotFound("RoleAssignment not found.")
+            if refuse_governing_principal:
+                raise Conflict(
+                    "Governing Principal revocations must use the governing-principals endpoint."
+                )
+            access.require("school_principal.manage")
+        elif not access.allows("role.assign", assignment.school_id):
             raise NotFound("RoleAssignment not found.")
         if refuse_system_role and _owned(
             session, Role, organization.id, assignment.role_id

@@ -191,6 +191,77 @@ The same workflow appears in root [`AGENTS.md`](../AGENTS.md):
    - documentation consistency;
    - unintended files and secrets.
 6. **Stop at the Git boundary.** No staging, committing, pushing, rebasing, resetting, cleaning or force-pushing without explicit Product Owner authorization. Read-only Git inspection is allowed.
+7. **Zero-known-defect closure policy (`INDEPENDENT-AUTHORITY-REMEDIATION-001`):** Every actionable finding (Medium, Low, or actionable Informational) identified in an accepted technical assessment must be resolved in its assigned pass rather than deferred by severity; only explicitly deferred scope, pending Product Owner decisions, and separately scheduled cross-layer integration may remain open, with exact evidence recorded.
+8. **Provider availability versus application failure (`PRODUCT-SCOPE-REVISION-001`, 15 December 2026).**
+   - Repeated HTTP `503` responses from the AI model provider or agent tooling are an availability condition, not an application failure.
+   - Record them separately. Never report them as product defects or as passing evidence.
+   - Check whether a verification process is already running, or has already finished, before launching it again. Never blindly repeat a previously launched verification process.
+   - An interrupted run never counts as verification.
+9. **Shared services, separate acceptance (`PRODUCT-SCOPE-REVISION-001`).** Infrastructure shared by several activities (documents, branding, numbering, institutional appointments, import) is implemented once and reused. Shared infrastructure completion, module-specific adoption and module-specific business acceptance are reported separately. Completing one never marks another activity complete ([PRODUCT-SCOPE.md](PRODUCT-SCOPE.md#shared-services-versus-business-acceptance)).
+
+---
+
+## 6A. Database migration lifecycle — milestone-based persistent activation (`PRODUCT-SCOPE-REVISION-001`, approved 15 December 2026)
+
+**Status: APPROVED by the Product Owner** (decision `MIG-01`, [ARCHITECTURE-DECISIONS.md](ARCHITECTURE-DECISIONS.md#product-scope-revision-001-supplement--milestone-based-persistent-migration-activation-15-december-2026)). It supersedes the earlier practice of activating each assignment's migration on `school_erp_dev` once that assignment was complete (for example `SCHOOL-FOUNDATION-004-R2`). Activations performed under the earlier practice stay valid.
+
+### 6A.1 Four separate stages
+
+| Stage | Meaning | Who and when |
+|---|---|---|
+| 1. Migration creation | An individual Alembic revision is written whenever an actual schema change requires it | Antigravity, within the assignment |
+| 2. Disposable verification | The **complete applicable chain** is applied to fresh disposable databases, with focused Backend tests, `alembic check`, grants, populated upgrade rehearsal where appropriate, and backup, restore, restart and damaged-backup drills | Antigravity, every assignment |
+| 3. Technical acceptance | The Technical Architect accepts the assignment's scope; for milestones, an independent assessment comes first | Technical Architect, then Product Owner |
+| 4. Persistent activation | Accumulated, accepted candidate migrations are applied **together, in sequence**, to `school_erp_dev` after a major accepted milestone | Only with explicit Product Owner approval |
+
+### 6A.2 Rules for candidate migrations
+
+- **One revision per assignment.** Keep candidate migrations individual and traceable. Do not merge several development assignments into one large migration file. Consolidated activation applies to the **chain**, not to how migration files are created.
+- **Stable dependencies.** Once a candidate migration is the parent of later candidate migrations, treat it as a stable dependency. Any correction must consider compatibility with the downstream migrations and be followed by verification of the complete chain.
+- **Immutability.** A migration that has been activated on any persistent database is never rewritten. Corrections go into a new revision.
+- **No incompatible operation.** The application must not run against a persistent database at an incompatible revision. A working tree whose code needs unactivated candidate migrations is exercised only against disposable databases at the matching head, never against persistent `school_erp_dev`.
+- **Earlier activation by exception.** Activating before the milestone is possible only for a genuine integration requirement and with explicit Product Owner authorization.
+
+### 6A.3 Five revision and scope states (report each separately)
+
+| State | Definition |
+|---|---|
+| Repository migration head | The newest revision file in `backend/migrations/versions/`, whether verified or not |
+| Latest verified candidate revision | The newest revision whose complete chain passed disposable verification on the current source |
+| Persistent database revision | `alembic_version` on `school_erp_dev` (and separately on legacy `school_erp_test`) |
+| Accepted implementation scope | Activities whose implementation the Technical Architect or Product Owner has accepted |
+| Persistently activated implementation scope | Accepted scope whose migrations are applied on `school_erp_dev` |
+
+None of these implies another. For example, accepted scope may remain unactivated.
+
+### 6A.4 Preconditions for consolidated persistent activation
+
+1. An independent technical assessment of the milestone has been completed.
+2. Every confirmed actionable defect is closed (zero-known-defect closure, §6 item 7).
+3. The complete accumulated chain has been rehearsed from the current persistent revision to the target head, against representative populated data, on disposable infrastructure, including `alembic check`, grant reconciliation and downgrade-refusal checks.
+4. A verified persistent **pre-migration backup** exists, and that backup has been **restored on disposable infrastructure** and checked.
+5. The Product Owner has explicitly approved the activation.
+6. Migrations are executed **sequentially and under control** (`school_erp_migrator`, one revision at a time or in a monitored chain), recording each revision reached.
+7. Persistent database and authorization integrity are verified afterwards: revision, table, constraint and index counts, permission catalogue, `role_permission`, least-privilege grants, `alembic check`, and focused read checks.
+8. A verified **post-migration backup** exists, and its restoration has been checked.
+
+### 6A.5 Controlled recovery
+
+MariaDB DDL is **not transactional**: each `CREATE`, `ALTER` and `DROP` commits implicitly. A failure partway through a chain can therefore leave the database at an intermediate revision, or with a partly applied revision. **Never assume the whole chain rolls back atomically.** Recovery procedure:
+1. Stop and record the error, the last `alembic_version` reached, and the observed schema state. Do not retry blindly.
+2. Keep the application stopped, or on the last compatible code, while the database is not at a known compatible revision.
+3. Preferred recovery: **restore the verified pre-migration backup** to `school_erp_dev`, after a forensic copy of the failed state where practical. Then confirm the revision, counts and grants match the pre-activation record.
+4. Do not hand-edit `alembic_version` or partially applied objects except as part of a recovery plan the Product Owner has approved.
+5. Downgrades are used only where the revision supports them safely and no customer data would be lost. Downgrade-refusal safeguards stay in force.
+6. Diagnose on disposable infrastructure, correct by **new** revisions (or, for never-activated candidates, a chain-verified correction), repeat the full-chain rehearsal, and request approval again.
+
+### 6A.6 Safeguards that stay in force
+
+Fresh disposable migration verification; focused Backend verification; appropriate populated upgrade rehearsals; least-privilege database grants; Alembic schema consistency checks; historical data preservation; downgrade refusal; immutability of activated migrations; zero-known-defect closure; cleanup of disposable resources.
+
+### 6A.7 Future production baseline (approved evaluation only)
+
+Before the first production release, evaluate whether a consolidated clean-installation database baseline is appropriate. This approves an **evaluation only**: no migration file may be consolidated or removed now. Any future baseline must preserve schema equivalence, constraints, indexes, seed data, the permission catalogue, least-privilege grants, historical migration traceability, applicable upgrade paths and recovery compatibility.
 
 ---
 

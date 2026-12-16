@@ -187,31 +187,18 @@ def get_organization_for_user(
     if support_grant_id is not None:
         raise AccessDenied("Not permitted.")
 
-    org_row = session.execute(
-        select(OrganizationMembership.id, Organization.status)
-        .join(Organization, Organization.id == OrganizationMembership.organization_id)
-        .where(
-            OrganizationMembership.organization_id == organization_id,
-            OrganizationMembership.user_id == user_id,
-            OrganizationMembership.membership_status == ACTIVE,
-        )
-        .limit(1)
-    ).one_or_none()
-    ctx_kwargs = {
-        "actor_user_id": user_id,
-        "organization_id": organization_id,
-        "scope": ScopeType.TENANT,
-    }
-    if correlation_id:
-        ctx_kwargs["correlation_id"] = correlation_id
-    ctx = AuthContext(**ctx_kwargs)
-    if org_row is None:
-        record_refusal(session, ctx, "organization.get", "NOT_PERMITTED")
-        raise AccessDenied("Not permitted.")
-    if org_row[1] != ACTIVE:
-        record_refusal(session, ctx, "organization.get", "ORGANIZATION_INACTIVE")
-        raise AccessDenied("Organization is not active.")
+    if session.in_transaction():
+        session.rollback()
+    from app.organizations._guards import require_active_tenant_user
 
+    ctx = require_active_tenant_user(
+        session,
+        user_id,
+        organization_id,
+        action_code="organization.get",
+        platform_message="Platform operators require an authorized support grant.",
+        correlation_id=correlation_id,
+    )
     return get_organization(session, ctx)
 
 

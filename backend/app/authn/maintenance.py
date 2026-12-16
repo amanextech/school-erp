@@ -87,6 +87,12 @@ def expire_authentication_artifacts(session: Session, *, batch_size: int = 500) 
                 )
                 expired = int(outcome.rowcount or 0)
         result[model.__tablename__] = expired
+    from app.authz.workspaces import cleanup_expired_workspace_contexts
+
+    with service_transaction(session):
+        result["workspace_context"] = cleanup_expired_workspace_contexts(
+            session, batch_size=batch_size
+        )
     return result
 
 

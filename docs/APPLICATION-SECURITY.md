@@ -344,3 +344,71 @@ These are **requirements to be addressed** by the privacy and legal activities. 
 | `pip-audit`, `pnpm audit`, secret scans | No findings | local | — |
 
 **A full regression of the final source has not been run.** By Product Owner direction (11 December 2026), it is deferred to the next consolidated acceptance milestone. Details and superseded runs: [completed-work/MILESTONE-REGISTER.md](completed-work/MILESTONE-REGISTER.md) under `SECURITY-FOUNDATION-001`.
+
+---
+
+## 13. Authority Alignment & Workspace Security (`AUTHORITY-ALIGNMENT-001`, `R1`/`R2`, `INDEPENDENT-AUTHORITY-REMEDIATION-001`, `R1`/`R2`)
+
+- **Workspace context enforcement (`WorkspaceContext`, `0026`/`0027`):**
+  - Multi-School users (`>= 2` active `SCHOOL` scopes) and `CHOICE` users (`>= 1` `SCHOOL` + `>= 1` `TENANT` scope) must send a server-issued `X-Workspace-Context` token (`POST /auth/workspaces/select`); omitting it returns `403 WORKSPACE_CONTEXT_REQUIRED`.
+  - Context tokens are SHA-256 hashed, capped at `32` active contexts per session, bound to `(user_id, session_id)` at the DB level (`fk_workspace_context_user_session` in activated `0027`), validated against active `AuthSession`, active `OrganizationMembership`, active `Organization`, and `expires_at > now`, and revoked on logout, `revoke_session`, `revoke_all_user_sessions`, and `expire_authentication_artifacts`. Invalid/expired/revoked tokens never fall back to broader authority.
+  - A `TENANT` context sets `AuthContext.tenant_only = True` (preventing implicit School data access); a `SCHOOL` context constrains `Access` to that `school_id` (`tenant` cleared).
+- **Approval & support-grant isolation (`F-01`):** All approval (`/approvals*`) and support-grant (`/support-grants*`) HTTP endpoints enforce `require_active_tenant_user`; `_visible_to`, `get_approval_request`, and `cancel_approval_request` constrain requester visibility to the active workspace scope.
+- **Campus delegation & concurrency safeguards (`F-04`, `F-05`):** `grant_campus_administrator` requires `durable_access` (`campus.manage` or `campus.manage_shared`), refuses self-grants (`SELF_ASSIGNMENT`), and `list_campus_administrators_for_user` requires `campus.manage`/`campus.manage_shared` (never `campus.view` alone). `assign_campus` locks `Campus` `FOR UPDATE` before `School`, preventing concurrent cross-School bypasses, and refuses assigning an invisible/unassociated Campus without `campus.manage_shared` or organization-wide authority.
+- **Database integrity (`0027` activated on `school_erp_dev`):** `school_erp_dev` is at `0027` (`0027_workspace_context_integrity.py`, activated 15 December 2026 under `INDEPENDENT-AUTHORITY-REMEDIATION-001-R2`), adding `uq_auth_session_user_id`, `fk_workspace_context_user_session`, and `ix_workspace_context_status_expires`. School-owned role assignment scope is enforced at the application layer in `authz/service.py` (`assign_role`) and `members.py` (`invite_member_for_user` / `accept_invitation`) — not at the DB level — because a MariaDB FK cannot express polymorphic `TENANT`-role-at-`SCHOOL`-scope without redundant columns; all future assignment mutation paths must use these established authorization safeguards.
+- **Remaining Frontend integration dependencies & agent governance:** Single-scope no-header compatibility remains only until Claude Code's consolidated Frontend pass (`web/` + `web/tests/contract/openapi.json` sync). Under the 15 December 2026 operating model (`AGENTS.md`), Antigravity owns Database/Backend/migrations/infrastructure and Claude Code owns Frontend/browser/responsive/a11y/independent assessments, under the zero-known-defect closure policy (`ENGINEERING-STANDARDS.md` §6).
+
+## 14. Security requirements for the expanded Foundation scope (`PRODUCT-SCOPE-REVISION-001`, 15 December 2026)
+
+**Status: FUTURE REQUIREMENTS. Not implemented, not verified.** They apply to `SCH-021`–`SCH-035` and `TRUST-015`–`TRUST-019` ([PRODUCT-SCOPE.md](PRODUCT-SCOPE.md#foundation-mvp-scope--revised-15-december-2026-product-scope-revision-001)). Each implementation assignment must show focused evidence for the requirements it touches. This section claims no control as already in place.
+
+**Ownership and isolation**
+- Every record carries its organization, and its School where School-owned, with tenant-aware composite keys.
+- School routes go through `require_active_tenant_user` and honour `X-Workspace-Context` (see §13). No route builds its own context.
+- Campus and facility writes follow shared-Campus authority (`campus.manage_shared` or an active `CampusAdministrator`).
+- Inactive Schools are `.view`-only.
+
+**Permissions**
+- New capabilities get explicit permissions.
+- New permissions are never added automatically to existing custom roles or ordinary QA accounts. Default treatment for the Principal role is pending decision `G-4`.
+- Delegation ceilings and durable-authority checks apply as they do today.
+- `school_principal.manage` remains reserved.
+
+**Institutional appointments**
+- Trustee, governing body and committee records never grant, change or imply application roles, permissions or governing-Principal status.
+- Appointment changes are audited separately from authorization changes.
+
+**Documents**
+- Private storage outside the web root and outside MariaDB (`004-E-02`).
+- Backend authorization is checked again on every download. No public or guessable links.
+- Integrity hash recorded; MIME type and size allowlists enforced (limits pending `G-2`); malware-scanning arrangement pending `G-2`.
+- Retention classification recorded. Retention schedules are pending (`OPS-008`).
+- Platform support grants never expose document bytes unless separately approved.
+
+**Branding assets**
+- Uploaded logos are treated as untrusted files.
+- SVG or active content is not rendered unsanitized.
+- Colour customization must not break approved contrast and accessibility rules (`G-3`).
+
+**Numbering**
+- Allocation is concurrency-safe and unique within its scope.
+- Issued numbers are never reused (`004-A-05`).
+- Issuance is audited.
+
+**Import and export**
+- Imports apply through service-layer validation and authorization only, never by inserting directly into the database.
+- Imports are idempotent (keyed on the source hash).
+- Row errors do not expose data from other tenants.
+- Exports are permission-aware and neutralise spreadsheet formula injection.
+- Upload limits follow `G-2`.
+
+**Personal data**
+- Governance records hold only necessary names, designations and limited contact details.
+- No individual government identification numbers (pending field-level approval, `G-5`).
+
+**Readiness**
+- Each readiness check is shown only to users holding that area's view permission.
+- Readiness reveals nothing about other Schools.
+
+**Audit**
+- Every change of institutional, document, branding, numbering, configuration, facility and capacity data is recorded through the existing tenant audit framework.

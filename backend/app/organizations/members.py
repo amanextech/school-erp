@@ -275,6 +275,10 @@ def invite_member_for_user(
         raise NotFound("Role not found.")
     if role.is_system_role:
         raise Conflict("Super Administrator invitations must use the super-admins endpoint.")
+    if role.scope_type == ScopeType.SCHOOL.value and (
+        scope_type is not ScopeType.SCHOOL or school_id != role.school_id
+    ):
+        raise Conflict("A school-owned role can only be invited for its owning school.")
     if scope_type is ScopeType.SCHOOL and (role_codes - SCHOOL_APPLICABLE):
         raise Conflict("This role has organization-wide permissions and cannot be assigned at school scope.")
     return authn_service.create_invitation(
@@ -286,6 +290,32 @@ def invite_member_for_user(
         school_id=school_id,
         expires_at=expires_at,
         ordinary_staff=True,
+    )
+
+
+@authority_operation
+def remove_school_staff_for_user(
+    session: Session,
+    *,
+    actor_user_id: int,
+    organization_id: int,
+    school_id: int,
+    membership_id: int,
+    correlation_id: str | None = None,
+) -> list[RoleAssignment]:
+    """Revoke a member's active role assignments at one school without touching other schools."""
+    ctx = _require_tenant_user(
+        session,
+        actor_user_id,
+        organization_id,
+        action_code="school_staff.remove",
+        correlation_id=correlation_id,
+    )
+    return authz_service.remove_school_staff(
+        session,
+        ctx,
+        school_id=school_id,
+        membership_id=membership_id,
     )
 
 
@@ -308,7 +338,6 @@ def revoke_member_invitation_for_user(
     )
     with session.begin():
         access = resolve(session, ctx)
-        allowed = access.allows("membership.manage")
         row = session.execute(
             select(UserInvitation, Role.is_system_role)
             .join(
@@ -323,6 +352,18 @@ def revoke_member_invitation_for_user(
                 UserInvitation.id == invitation_id,
             )
         ).one_or_none()
+        if row is not None:
+            inv_obj = row[0]
+            if inv_obj.scope_type == ScopeType.SCHOOL.value and inv_obj.school_id is not None:
+                allowed = access.allows("membership.manage", inv_obj.school_id) or access.allows(
+                    "membership.invite_school", inv_obj.school_id
+                )
+            else:
+                allowed = access.allows("membership.manage")
+        else:
+            allowed = access.allows("membership.manage") or bool(
+                access.school_filter("membership.invite_school")
+            )
     if not allowed:
         record_refusal(session, ctx, "member.invitation.revoke", "NOT_PERMITTED")
         raise AccessDenied("Not permitted.")

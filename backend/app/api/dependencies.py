@@ -7,6 +7,8 @@ non-suspended ``AuthSession`` fail closed with HTTP 401.
 from __future__ import annotations
 
 import os
+from collections.abc import AsyncIterator
+from contextvars import ContextVar
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
@@ -22,7 +24,21 @@ from app.db.session import get_authority_session
 from app.organizations.models import ACTIVE
 
 SESSION_COOKIE_NAME = "school_erp_session"
+WORKSPACE_HEADER_NAME = "X-Workspace-Context"
 _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+_current_session_id: ContextVar[int | None] = ContextVar("current_session_id", default=None)
+_current_workspace_token: ContextVar[str | None] = ContextVar(
+    "current_workspace_token", default=None
+)
+
+
+def current_session_id() -> int | None:
+    return _current_session_id.get()
+
+
+def current_workspace_token() -> str | None:
+    return _current_workspace_token.get()
 
 
 def cookie_secure_enabled() -> bool:
@@ -69,6 +85,20 @@ def require_authenticated_session(
             detail={"code": "UNAUTHENTICATED", "message": "Authentication is required."},
         )
     return valid
+
+
+async def bind_workspace_context_header(
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    x_workspace_context: str | None = Header(default=None, alias=WORKSPACE_HEADER_NAME),
+) -> AsyncIterator[None]:
+    """Bind session id and optional X-Workspace-Context header in the same async Context."""
+    reset_sess = _current_session_id.set(auth_session.id)
+    reset_ws = _current_workspace_token.set(x_workspace_context)
+    try:
+        yield
+    finally:
+        _current_workspace_token.reset(reset_ws)
+        _current_session_id.reset(reset_sess)
 
 
 def require_csrf(

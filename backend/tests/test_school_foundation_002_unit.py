@@ -21,16 +21,25 @@ from app.organizations import schools as school_service
 
 
 def test_permission_catalogue_school_boundaries() -> None:
-    assert "membership.invite_school" in CATALOGUE
-    assert "membership.invite_school" in SCHOOL_APPLICABLE
-    for trust_only in (
-        "membership.manage",
-        "role.manage",
-        "school.administer",
+    for school_perm in (
+        "membership.invite_school",
         "campus.manage",
         "campus_assignment.manage",
+        "role.manage",
+        "membership.manage",
+        "school.administer",
+    ):
+        assert school_perm in CATALOGUE
+        assert school_perm in SCHOOL_APPLICABLE
+    for trust_only in (
+        "organization.manage",
+        "school.create",
+        "school_principal.manage",
+        "campus.manage_shared",
         "support_grant.view",
+        "support_grant.authorize",
         "privacy_request.view",
+        "privacy_request.manage",
     ):
         assert trust_only in CATALOGUE
         assert trust_only not in SCHOOL_APPLICABLE
@@ -136,7 +145,7 @@ def test_invite_member_rejects_trust_wide_role_at_school_scope() -> None:
         patch.object(member_service, "resolve", return_value=access),
     ):
         session.scalar.side_effect = [role, "2026-12-12T00:00:00Z", None, None]
-        session.scalars.return_value = ["role.manage", "school.view"]
+        session.scalars.return_value = ["organization.manage", "school.view"]
         with pytest.raises(Conflict, match="organization-wide permissions"):
             member_service.invite_member_for_user(
                 session,

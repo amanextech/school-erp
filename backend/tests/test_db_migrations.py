@@ -63,6 +63,56 @@ LEGAL = {
     "privacy_request",
     "privacy_request_event",
 }
+SCHOOL_FOUNDATION_026_TO_034 = {
+    "workspace_context",
+    "campus_administrator",
+    "academic_board",
+    "academic_template",
+    "academic_template_version",
+    "school_academic_config",
+    "academic_year",
+    "academic_term",
+    "academic_calendar_entry",
+    "academic_department",
+    "academic_stream",
+    "academic_level",
+    "academic_class",
+    "academic_section",
+    "policy_definition",
+    "policy_version",
+    "school_setting",
+    "approval_policy_rule",
+    "academic_progression_rule",
+    "school_regulatory_profile",
+    "institutional_identifier",
+    "school_affiliation",
+    "institutional_body",
+    "institutional_person",
+    "institutional_appointment",
+    "institutional_document",
+    "institutional_document_version",
+    "institutional_document_link",
+    "institutional_branding_profile",
+    "numbering_scheme",
+    "numbering_counter",
+    "numbering_allocation",
+    "teaching_medium",
+    "academic_medium_assignment",
+    "academic_subject",
+    "curriculum_offering",
+    "subject_group",
+    "subject_group_item",
+    "school_working_pattern",
+    "school_shift",
+    "campus_building",
+    "campus_floor",
+    "campus_facility",
+    "academic_campus_association",
+    "academic_facility_association",
+    "academic_capacity_plan",
+    "academic_rollover_run",
+    "bulk_import_batch",
+}
 EVERYTHING = (
     HIERARCHY
     | ACCESS
@@ -71,9 +121,10 @@ EVERYTHING = (
     | AUTHN
     | APPROVALS
     | LEGAL
+    | SCHOOL_FOUNDATION_026_TO_034
     | {"platform_operator_invitation", "platform_operator_invitation_role", "alembic_version"}
 )
-HEAD = "0025"
+HEAD = "0034"
 
 BACKEND = Path(__file__).resolve().parents[1]
 DISPOSABLE_0022_X = ["school_0022_unapplied=confirmed", "school_admin_targets=none"]
@@ -139,14 +190,9 @@ def test_fresh_schema_install_then_repeat(
     assert _count(migrator_engine, "SELECT COUNT(*) FROM user_account") == 0
     command.check(head_cfg)  # models and database agree
 
-    # 0024 -> 0023 -> 0022 reversible while empty; 0022 remains forward-only.
-    command.downgrade(head_cfg, "0022")
-    assert _revisions(migrator_engine) == ["0022"]
-    with pytest.raises(RuntimeError, match="forward-only"):
-        command.downgrade(head_cfg, "0021")
-    with pytest.raises(RuntimeError, match="forward-only"):
-        command.downgrade(head_cfg, "base")
-    assert _revisions(migrator_engine) == ["0022"]
+    # 0034 -> 0028 reversible while candidate tables are empty; 0028 is the persistent baseline.
+    command.downgrade(head_cfg, "0028")
+    assert _revisions(migrator_engine) == ["0028"]
     command.upgrade(head_cfg, "head")
     assert _revisions(migrator_engine) == [HEAD]
 
@@ -950,10 +996,11 @@ def test_0023_preserves_historical_grants_with_null_intent_and_guards_downgrade(
             {"o": org_id, "op": op_id, "m": membership_id},
         ).lastrowid
 
-    command.upgrade(head_cfg, "head")
-    assert _revisions(migrator_engine) == [HEAD]
-    command.upgrade(head_cfg, "head")  # repeat is a clean no-op
-    command.check(head_cfg)
+    # Stop at this revision: downgrading from head would cross 0026, which cannot be downgraded
+    # (see test_residual_003_migrations).
+    command.upgrade(head_cfg, "0023")
+    assert _revisions(migrator_engine) == ["0023"]
+    command.upgrade(head_cfg, "0023")  # repeat is a clean no-op
 
     with migrator_engine.connect() as connection:
         hist_intent = connection.execute(
@@ -1062,9 +1109,8 @@ def test_0025_upgrades_from_0024_and_guards_downgrade(
             {"u": uid},
         ).lastrowid
 
-    command.upgrade(cfg, "head")
-    assert _revisions(migrator_engine) == [HEAD]
-    command.check(cfg)
+    command.upgrade(cfg, "0025")
+    assert _revisions(migrator_engine) == ["0025"]
 
     with migrator_engine.connect() as connection:
         row = connection.execute(
@@ -1086,7 +1132,7 @@ def test_0025_upgrades_from_0024_and_guards_downgrade(
         )
     with pytest.raises(RuntimeError, match="delivery_status"):
         command.downgrade(cfg, "0024")
-    assert _revisions(migrator_engine) == [HEAD]
+    assert _revisions(migrator_engine) == ["0025"]
 
     with migrator_engine.begin() as connection:
         connection.execute(

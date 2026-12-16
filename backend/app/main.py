@@ -11,10 +11,19 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.body_limit import RequestBodyLimitMiddleware
 from app.api.auth import auth_router, configure_auth_rate_limiters, invitations_router
 from app.api import legal as legal_api
 from app.api import platform as platform_api
+from app.api.academics import router as academics_router
+from app.api.academic_planning import router as academic_planning_router
+from app.api.extended_academics import router as extended_academics_router
+from app.api.facilities import router as facilities_router
+from app.api.foundation_ops import router as foundation_ops_router
+from app.api.governance import router as governance_router
+from app.api.operations import router as operations_router
 from app.api.organizations import router as organizations_router
+from app.api.policies import router as policies_router
 from app.api.schemas import ErrorResponse
 from app.authn.abuse import (
     InMemorySharedRateLimiterBackend,
@@ -316,6 +325,9 @@ def create_app(
         apply_security_headers(request.url.path, response.headers, strict=strict)
         return response
 
+    # F-23: outermost, so body limits apply before any parsing or dependency runs.
+    app.add_middleware(RequestBodyLimitMiddleware)
+
     @app.get("/api/v1/health", tags=["health"])
     def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -323,6 +335,14 @@ def create_app(
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(invitations_router, prefix="/api/v1")
     app.include_router(organizations_router, prefix="/api/v1")
+    app.include_router(academics_router, prefix="/api/v1")
+    app.include_router(extended_academics_router, prefix="/api/v1")
+    app.include_router(academic_planning_router, prefix="/api/v1")
+    app.include_router(facilities_router, prefix="/api/v1")
+    app.include_router(foundation_ops_router, prefix="/api/v1")
+    app.include_router(policies_router, prefix="/api/v1")
+    app.include_router(governance_router, prefix="/api/v1")
+    app.include_router(operations_router, prefix="/api/v1")
     app.include_router(legal_api.public_router, prefix="/api/v1")
     app.include_router(legal_api.account_router, prefix="/api/v1")
     app.include_router(legal_api.tenant_router, prefix="/api/v1")

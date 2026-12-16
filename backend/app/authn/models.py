@@ -55,6 +55,7 @@ class AuthSession(Tracked, Base):
     __tablename__ = "auth_session"
     __table_args__ = (
         UniqueConstraint("token_hash", name="uq_auth_session_token_hash"),
+        UniqueConstraint("user_id", "id", name="uq_auth_session_user_id"),
         ForeignKeyConstraint(
             ["user_id", "external_identity_id"],
             ["external_identity.user_id", "external_identity.id"],

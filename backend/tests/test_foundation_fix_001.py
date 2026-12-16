@@ -430,7 +430,7 @@ def test_f02_policy_registration_is_validated() -> None:
             register_policy(ApprovalPolicy(**(base | {"approve_permission": "no.such"})))
         with pytest.raises(ValueError):  # school scope needs per-school permissions
             register_policy(ApprovalPolicy(**(base | {
-                "approve_permission": "school.administer", "scopes": frozenset({ScopeType.SCHOOL})})))
+                "approve_permission": "school_principal.manage", "scopes": frozenset({ScopeType.SCHOOL})})))
         register_policy(ApprovalPolicy(**base))
         register_policy(ApprovalPolicy(**base))  # identical: idempotent
         with pytest.raises(ValueError):  # a different policy cannot replace it

@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -73,11 +73,13 @@ def test_current_school_staff_predicate_excludes_expired_future_and_inactive_rol
     connection.exec_driver_sql("create table role (organization_id int, id int, status text)")
     connection.exec_driver_sql(
         "create table role_assignment (organization_id int, role_id int, membership_id int, "
-        "scope_type text, school_id int, status text, starts_at text, ends_at text)"
+        "scope_type text, school_id int, status text, starts_at text, ends_at text, "
+        "created_at text default '2026-12-10')"  # recorded before any start: all scheduled
     )
     connection.exec_driver_sql("insert into role values (1,1,'ACTIVE'), (1,2,'INACTIVE'), (2,1,'ACTIVE')")
     connection.exec_driver_sql(
-        "insert into role_assignment values "
+        "insert into role_assignment (organization_id, role_id, membership_id, scope_type, "
+        "school_id, status, starts_at, ends_at) values "
         "(1,1,10,'SCHOOL',17,'ACTIVE','2026-12-11',NULL), "
         "(1,1,11,'SCHOOL',17,'ACTIVE','2026-12-13',NULL), "
         "(1,1,12,'SCHOOL',17,'ACTIVE','2026-12-11','2026-12-12 08:00:00.000000'), "
@@ -103,8 +105,8 @@ def test_current_campus_predicate_scopes_shared_sites_and_respects_dates(connect
         "(1,18,25,'ACTIVE','2026-12-10',NULL), "
         "(2,17,26,'ACTIVE','2026-12-10',NULL)"
     )
-    assert connection.scalars(_current_campus_ids(1, 17)).all() == [21]
-    assert connection.scalars(_current_campus_ids(1, 18)).all() == [21, 25]
+    assert connection.scalars(_current_campus_ids(1, 17, today=date(2026, 12, 12))).all() == [21]
+    assert connection.scalars(_current_campus_ids(1, 18, today=date(2026, 12, 12))).all() == [21, 25]
 
 
 

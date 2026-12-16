@@ -51,6 +51,8 @@ def _role_payload(role: Role, permissions: list[str]) -> dict[str, Any]:
         "role_code": role.role_code,
         "display_name": role.display_name,
         "is_system_role": role.is_system_role,
+        "scope_type": role.scope_type,
+        "school_id": role.school_id,
         "status": role.status,
         "template_code": role.template_code,
         "permissions": sorted(permissions),
@@ -106,8 +108,13 @@ def list_permissions_for_user(
     ]
 
 
-def _school_role(role: Role, permissions: list[str]) -> bool:
-    return not role.is_system_role and role.status == ACTIVE and set(permissions) <= SCHOOL_APPLICABLE
+def _school_role(role: Role, permissions: list[str], school_id: int) -> bool:
+    return (
+        not role.is_system_role
+        and role.status == ACTIVE
+        and set(permissions) <= SCHOOL_APPLICABLE
+        and (role.scope_type == ScopeType.TENANT.value or role.school_id == school_id)
+    )
 
 
 def list_roles_for_user(
@@ -161,7 +168,7 @@ def list_roles_for_user(
         roles = [
             r
             for r in roles
-            if _school_role(r, by_role.get(r.id, []))
+            if _school_role(r, by_role.get(r.id, []), school_id)
         ]
     total = len(roles)
     page = roles[offset : offset + limit]
@@ -212,7 +219,7 @@ def get_role_for_user(
     if not allowed:
         record_refusal(session, ctx, "role.get", "NOT_PERMITTED")
         raise AccessDenied("Not permitted.")
-    if role is None or (school_id is not None and not _school_role(role, codes)):
+    if role is None or (school_id is not None and not _school_role(role, codes, school_id)):
         raise NotFound("Role not found.")
     return _role_payload(role, codes)
 
@@ -226,9 +233,11 @@ def create_role_for_user(
     role_code: str,
     display_name: str,
     permissions: list[str],
+    scope_type: ScopeType = ScopeType.TENANT,
+    school_id: int | None = None,
     correlation_id: str | None = None,
 ) -> dict[str, Any]:
-    """Create a custom Trust role with delegation-ceiling and durable-authority checks."""
+    """Create a custom Trust or School-owned role with delegation-ceiling checks."""
     ctx = _require_tenant_user(
         session,
         actor_user_id,
@@ -242,12 +251,15 @@ def create_role_for_user(
         role_code=role_code,
         display_name=display_name,
         permissions=permissions,
+        scope=scope_type,
+        school_id=school_id,
     )
     return get_role_for_user(
         session,
         actor_user_id,
         organization_id,
         created.id,
+        school_id=school_id,
         correlation_id=correlation_id,
     )
 
@@ -281,30 +293,27 @@ def update_role_for_user(
         action_code="role.update",
         correlation_id=correlation_id,
     )
-    current_version = expected_row_version
-    if permissions is not None:
-        updated_role = authz_service.set_role_permissions(
-            session,
-            ctx,
-            role_id=role_id,
-            permissions=permissions,
-            expected_row_version=current_version,
-        )
-        current_version = updated_role.row_version
-    if display_name is not None or status is not None:
-        authz_service.update_role(
-            session,
-            ctx,
-            role_id=role_id,
-            expected_row_version=current_version,
-            display_name=display_name,
-            status=status,
+    authz_service.update_role_bundle(
+        session,
+        ctx,
+        role_id=role_id,
+        expected_row_version=expected_row_version,
+        display_name=display_name,
+        status=status,
+        permissions=permissions,
+    )
+    with session.begin():
+        role_school_id = session.scalar(
+            select(Role.school_id).where(
+                Role.organization_id == organization_id, Role.id == role_id
+            )
         )
     return get_role_for_user(
         session,
         actor_user_id,
         organization_id,
         role_id,
+        school_id=role_school_id,
         correlation_id=correlation_id,
     )
 
@@ -433,4 +442,124 @@ def revoke_role_assignment_for_user(
         assignment_id=assignment_id,
         expected_row_version=expected_row_version,
         refuse_system_role=True,
+        refuse_governing_principal=True,
+    )
+
+
+def list_governing_principals_for_user(
+    session: Session,
+    user_id: int,
+    organization_id: int,
+    school_id: int,
+    *,
+    correlation_id: str | None = None,
+) -> list[RoleAssignment]:
+    ctx = _require_tenant_user(
+        session,
+        user_id,
+        organization_id,
+        action_code="governing_principal.list",
+        correlation_id=correlation_id,
+    )
+    with session.begin():
+        access = resolve(session, ctx)
+        if not (access.allows("role.view", school_id) or access.allows("school_principal.manage")):
+            allowed = False
+        else:
+            allowed = True
+            rows = list(
+                session.scalars(
+                    select(RoleAssignment)
+                    .where(
+                        RoleAssignment.organization_id == organization_id,
+                        RoleAssignment.scope_type == ScopeType.SCHOOL.value,
+                        RoleAssignment.school_id == school_id,
+                        RoleAssignment.is_governing_principal.is_(True),
+                    )
+                    .order_by(RoleAssignment.id)
+                )
+            )
+    if not allowed:
+        record_refusal(session, ctx, "governing_principal.list", "NOT_PERMITTED")
+        raise AccessDenied("Not permitted.")
+    return rows
+
+
+@authority_operation
+def appoint_governing_principal_for_user(
+    session: Session,
+    *,
+    actor_user_id: int,
+    organization_id: int,
+    school_id: int,
+    membership_id: int,
+    role_id: int,
+    starts_at: datetime | None = None,
+    ends_at: datetime | None = None,
+    correlation_id: str | None = None,
+) -> RoleAssignment:
+    ctx = _require_tenant_user(
+        session,
+        actor_user_id,
+        organization_id,
+        action_code="governing_principal.appoint",
+        correlation_id=correlation_id,
+    )
+    return authz_service.assign_role(
+        session,
+        ctx,
+        membership_id=membership_id,
+        role_id=role_id,
+        scope=ScopeType.SCHOOL,
+        school_id=school_id,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        refuse_system_role=True,
+        is_governing_principal=True,
+    )
+
+
+@authority_operation
+def revoke_governing_principal_for_user(
+    session: Session,
+    *,
+    actor_user_id: int,
+    organization_id: int,
+    school_id: int,
+    assignment_id: int,
+    expected_row_version: int,
+    correlation_id: str | None = None,
+) -> RoleAssignment:
+    if (
+        not isinstance(expected_row_version, int)
+        or isinstance(expected_row_version, bool)
+        or expected_row_version < 1
+    ):
+        raise InvalidInput("expected_row_version must be a positive integer.")
+    ctx = _require_tenant_user(
+        session,
+        actor_user_id,
+        organization_id,
+        action_code="governing_principal.revoke",
+        correlation_id=correlation_id,
+    )
+    with session.begin():
+        access = resolve(session, ctx)
+        access.require("school_principal.manage")
+        found_school = session.scalar(
+            select(RoleAssignment.school_id).where(
+                RoleAssignment.organization_id == organization_id,
+                RoleAssignment.id == assignment_id,
+                RoleAssignment.is_governing_principal.is_(True),
+            )
+        )
+    if found_school is None or found_school != school_id:
+        raise NotFound("Governing Principal assignment not found.")
+    return authz_service.revoke_assignment(
+        session,
+        ctx,
+        assignment_id=assignment_id,
+        expected_row_version=expected_row_version,
+        refuse_system_role=True,
+        refuse_governing_principal=False,
     )

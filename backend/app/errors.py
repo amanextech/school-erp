@@ -46,6 +46,10 @@ class ConcurrentUpdate(Conflict):
     """Someone else changed the data first. Reload and try again."""
 
 
+class TransientConflict(ConcurrentUpdate):
+    """Transient database concurrency conflict (1020, 1205, 1213) safe for whole-transaction retry."""
+
+
 class LegalRequirement(ServiceError):
     """A legal-document requirement was not met. ``reason`` is the public error code:
     ``LEGAL_ACCEPTANCE_REQUIRED``, ``LEGAL_VERSION_INVALID``, ``LEGAL_VERSION_OUTDATED``

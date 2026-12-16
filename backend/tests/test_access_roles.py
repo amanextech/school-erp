@@ -146,11 +146,16 @@ def test_permissions_not_role_names_decide(sessions: Sessions) -> None:
 
 def test_campus_use_is_an_organization_level_power(sessions: Sessions) -> None:
     tenant = make_tenant(sessions, "A")
-    row = assign(sessions, tenant, 0, 0, "2026-04-01")
-    with pytest.raises(Conflict):  # a school role cannot carry it
+    row_s0 = assign(sessions, tenant, 0, 0, "2026-04-01")
+    row_s1 = assign(sessions, tenant, 1, 0, "2026-04-01")
+    with pytest.raises(Conflict):  # organization-level reserved/shared powers cannot be school-scoped
         make_principal(
-            sessions, tenant, "clerk", 0, permissions=["school.view", "campus_assignment.manage"]
+            sessions, tenant, "bad-shared", 0, permissions=["school.view", "campus.manage_shared"]
         )
+    clerk = make_principal(
+        sessions, tenant, "clerk", 0, permissions=["school.view", "campus_assignment.manage"]
+    )
+    # School-scoped Principal/clerk without campus_assignment.manage is denied.
     principal = make_principal(sessions, tenant, "principal", 0)
     with pytest.raises(AccessDenied):
         run(
@@ -158,8 +163,25 @@ def test_campus_use_is_an_organization_level_power(sessions: Sessions) -> None:
             organization_service.cancel_assignment,
             principal.context,
             school_id=tenant.schools[0].id,
-            assignment_id=row.id,
+            assignment_id=row_s0.id,
         )
+    # Authorized school-scoped clerk can cancel own school's assignment, but not sibling school's.
+    with pytest.raises(AccessDenied):
+        run(
+            sessions,
+            organization_service.cancel_assignment,
+            clerk.context,
+            school_id=tenant.schools[1].id,
+            assignment_id=row_s1.id,
+        )
+    cancelled = run(
+        sessions,
+        organization_service.cancel_assignment,
+        clerk.context,
+        school_id=tenant.schools[0].id,
+        assignment_id=row_s0.id,
+    )
+    assert cancelled.status == "CANCELLED"
 
 
 # --- Assignments ---

@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
+    bind_workspace_context_header,
     require_authenticated_session,
     require_csrf,
     require_session_token,
@@ -61,7 +62,11 @@ public_router = APIRouter(prefix="/legal", tags=["legal"])
 _AUTH = [Depends(require_session_token), Depends(require_csrf)]
 account_router = APIRouter(prefix="/account", tags=["privacy"], dependencies=_AUTH)
 platform_router = APIRouter(prefix="/platform", tags=["platform-legal"], dependencies=_AUTH)
-tenant_router = APIRouter(prefix="/organizations", tags=["privacy"], dependencies=_AUTH)
+tenant_router = APIRouter(
+    prefix="/organizations",
+    tags=["privacy"],
+    dependencies=[*_AUTH, Depends(bind_workspace_context_header)],
+)
 
 
 def _summary(version: LegalDocumentVersion, code: str) -> LegalVersionSummaryOut:

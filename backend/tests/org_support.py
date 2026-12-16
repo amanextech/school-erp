@@ -331,3 +331,28 @@ def assign(sessions: Sessions, tenant: Tenant, school: int, campus: int, start_:
         starts_on=date.fromisoformat(start_),
         ends_on=date.fromisoformat(end) if end else None,
     )
+
+
+# ── Arranging configuration history ──────────────────────────────────────────────────────────
+# Services refuse backdated authority (D-01, F-13), so history that already "exists" is arranged
+# with the migration identity around an ordinary request made as of today.
+
+
+def activate_as_recorded(sessions: Sessions, client, url: str, table: str, row_id: int, *, json, headers=None):
+    """Activate a record whose intended effective_from lies in the past."""
+    original = sql(sessions, f"SELECT effective_from FROM {table} WHERE id = :i", i=row_id)[0][0]
+    move = f"UPDATE {table} SET effective_from = :d WHERE id = :i"
+    if original < date.today():
+        sql(sessions, move, d=date.today(), i=row_id)
+    response = client.post(url, json=json, headers=headers)
+    sql(sessions, move, d=original, i=row_id)
+    return response
+
+
+def create_setting_as_recorded(sessions: Sessions, client, url: str, *, json, headers=None):
+    """Create a setting as of today, then give it the past effective_from it is meant to have."""
+    response = client.post(url, json={**json, "effective_from": date.today().isoformat()}, headers=headers)
+    if response.status_code == 201:
+        sql(sessions, "UPDATE school_setting SET effective_from = :d WHERE id = :i",
+            d=json["effective_from"], i=response.json()["id"])
+    return response

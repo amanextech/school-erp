@@ -9,6 +9,12 @@ from app.db.config import migrator_settings
 from app.db.engine import create_database_engine
 from app.db.safety import validate_migration_target
 # Importing the model modules registers their tables.
+from app.academics import models as _academic_models  # noqa: F401
+from app.academics import extended_models as _academic_extended_models  # noqa: F401
+from app.academics import planning_models as _academic_planning_models  # noqa: F401
+from app.academics import rollover_models as _academic_rollover_models  # noqa: F401
+from app.bulk_data import models as _bulk_data_models  # noqa: F401
+from app.facilities import models as _facility_models  # noqa: F401
 from app.approvals import models as _approval_models  # noqa: F401
 from app.audit import models as _audit_models  # noqa: F401
 from app.authn import models as _authn_models  # noqa: F401
@@ -16,6 +22,11 @@ from app.authz import models as _authz_models  # noqa: F401
 from app.legal import models as _legal_models  # noqa: F401
 from app.organizations import models as _organization_models  # noqa: F401
 from app.platform import models as _platform_models  # noqa: F401
+from app.policies import models as _policy_models  # noqa: F401
+from app.governance import models as _governance_models  # noqa: F401
+from app.documents import models as _document_models  # noqa: F401
+from app.branding import models as _branding_models  # noqa: F401
+from app.numbering import models as _numbering_models  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:

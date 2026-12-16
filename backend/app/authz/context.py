@@ -44,6 +44,7 @@ class AuthContext:
     organization_id: int
     scope: ScopeType
     school_ids: frozenset[int] = frozenset()
+    tenant_only: bool = False
     correlation_id: str = _correlation_field()
 
     def __post_init__(self) -> None:

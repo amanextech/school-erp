@@ -8,6 +8,8 @@ school-scoped permissions. A user only ever sees schools they hold ``school.view
 
 from __future__ import annotations
 
+from datetime import date
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -16,7 +18,8 @@ from app.authz.context import AuthContext
 from app.errors import AccessDenied, NotFound
 from app.organizations import repository, service
 from app.organizations._guards import require_active_tenant_user
-from app.organizations.models import ACTIVE, Campus, School, SchoolCampusAssignment
+from app.organizations.models import ACTIVE, Campus, Organization, School, SchoolCampusAssignment
+from app.organizations.timezones import local_date_for_timezone
 
 
 def _context(session: Session, user_id: int, organization_id: int, action: str, correlation_id):
@@ -104,6 +107,7 @@ def update_school_for_user(
     school_code: str | None = None,
     legal_name: str | None = None,
     display_name: str | None = None,
+    timezone: str | None = None,
     status: str | None = None,
     contact_email: str | None = None,
     contact_phone: str | None = None,
@@ -122,6 +126,8 @@ def update_school_for_user(
         kwargs["legal_name"] = legal_name
     if "display_name" in provided and display_name is not None:
         kwargs["display_name"] = display_name
+    if "timezone" in provided:
+        kwargs["timezone"] = timezone
     if "status" in provided and status is not None:
         kwargs["status"] = status
     if "contact_email" in provided:
@@ -133,8 +139,7 @@ def update_school_for_user(
     return service.update_school(session, ctx, school_id, **kwargs)  # type: ignore[arg-type]
 
 
-def _current_campus_ids(organization_id: int, school_id: int):
-    today = func.utc_date()
+def _current_campus_ids(organization_id: int, school_id: int, *, today: date):
     assignment = SchoolCampusAssignment
     return select(assignment.campus_id).where(
         assignment.organization_id == organization_id,
@@ -160,14 +165,21 @@ def list_school_campuses_for_user(
         access = repository._access(session, ctx, "campus.view")
         if not access.allows("campus.view", school_id):
             raise AccessDenied("Not permitted.")
-        school_exists = session.scalar(
-            select(School.id).where(School.organization_id == organization_id, School.id == school_id)
-        )
-        if school_exists is None:
+        school_row = session.execute(
+            select(School.id, School.timezone).where(
+                School.organization_id == organization_id, School.id == school_id
+            )
+        ).one_or_none()
+        if school_row is None:
             raise NotFound("School not found.")
+        org_tz = session.scalar(
+            select(Organization.timezone).where(Organization.id == organization_id)
+        )
+        effective_tz = school_row[1] or org_tz
+        today = local_date_for_timezone(effective_tz) if effective_tz else func.utc_date()
         query = select(Campus).where(
             Campus.organization_id == organization_id,
-            Campus.id.in_(_current_campus_ids(organization_id, school_id)),
+            Campus.id.in_(_current_campus_ids(organization_id, school_id, today=today)),
         )
         total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
         rows = session.scalars(
@@ -190,11 +202,21 @@ def get_school_campus_for_user(
         access = repository._access(session, ctx, "campus.view")
         if not access.allows("campus.view", school_id):
             raise AccessDenied("Not permitted.")
+        school_tz = session.scalar(
+            select(School.timezone).where(
+                School.organization_id == organization_id, School.id == school_id
+            )
+        )
+        org_tz = session.scalar(
+            select(Organization.timezone).where(Organization.id == organization_id)
+        )
+        effective_tz = school_tz or org_tz
+        today = local_date_for_timezone(effective_tz) if effective_tz else func.utc_date()
         found = session.scalar(
             select(Campus).where(
                 Campus.organization_id == organization_id,
                 Campus.id == campus_id,
-                Campus.id.in_(_current_campus_ids(organization_id, school_id)),
+                Campus.id.in_(_current_campus_ids(organization_id, school_id, today=today)),
             )
         )
         if found is None:

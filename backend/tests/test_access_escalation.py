@@ -18,7 +18,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DatabaseError
 
 from app.authz import repository, service
-from app.authz.permissions import ALL
+from app.authz.permissions import ALL, RESERVED_GOVERNANCE
 from app.errors import AccessDenied, Conflict, InvalidInput, LastAdministrator, NotFound
 from app.platform import service as platform_service
 
@@ -189,7 +189,7 @@ def test_only_an_administrator_handles_the_administrator_role(sessions: Sessions
     tenant, _, _ = world
     # Every permission, but not the administrator role itself.
     almost = make_person(sessions, tenant, "almost")
-    give(sessions, tenant.context, almost, make_role(sessions, tenant, "ALL", sorted(ALL)))
+    give(sessions, tenant.context, almost, make_role(sessions, tenant, "ALL", sorted(ALL - RESERVED_GOVERNANCE)))
     role = administrator_role(sessions, tenant)
     other = make_person(sessions, tenant, "other")
     with pytest.raises(AccessDenied, match="administrator"):

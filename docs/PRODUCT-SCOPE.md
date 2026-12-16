@@ -2,7 +2,7 @@
 
 > **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
 
-**Status:** Living product baseline. **Owner:** Product Owner. **As of:** 2026-12-10. Only changes explicitly approved by the Product Owner are binding.
+**Status:** Living product baseline. **Owner:** Product Owner. **As of:** 2026-12-10; **revised 2026-12-15** (`PRODUCT-SCOPE-REVISION-001`: expanded Foundation MVP scope with 19 Trust Foundation and 35 School Foundation activities, School Foundation first; see [Foundation MVP Scope](#foundation-mvp-scope--revised-15-december-2026-product-scope-revision-001)). Only changes explicitly approved by the Product Owner are binding.
 
 
 ## Implementation status
@@ -268,6 +268,250 @@ Essential shared capabilities include:
 - Secure document handling
 
 A primary module must not be declared completed merely because the supporting architecture has been approved.
+
+## Foundation MVP Scope — revised 15 December 2026 (`PRODUCT-SCOPE-REVISION-001`)
+
+**Status: APPROVED PRODUCT SCOPE** (Product Owner decision `G-1`, following the independent `FOUNDATION-GAP-ASSESSMENT-001` and Technical Architect review). **This section is the single authoritative definition of the Trust Foundation and School Foundation MVP activity inventory.** Other documents cross-reference it and must not restate it in full.
+
+The Product Owner expanded the Trust and School Foundations **before** Admissions, Student Management and Student Fees, and decided that **School Foundation is completed first, then Trust Foundation** (sequence: [IMPLEMENTATION-ROADMAP.md](IMPLEMENTATION-ROADMAP.md#foundation-development-sequence--revised-15-december-2026-product-scope-revision-001)).
+
+Including an activity in scope does **not** approve every proposed implementation detail. Detailed technical choices, legal applicability and configuration defaults remain subject to the Product Owner decisions listed in [ARCHITECTURE-DECISIONS.md](ARCHITECTURE-DECISIONS.md#product-scope-revision-001--expanded-foundation-scope-and-shared-service-direction-15-december-2026). Current implementation status is recorded only in [PROJECT-STATUS.md](completed-work/PROJECT-STATUS.md) and the module records. The Product Owner maintains the Excel MVP Activity Tracker.
+
+### Activity inventory
+
+| Foundation | Original activities | Added activities | MVP total |
+|---|---|---|---|
+| Trust Foundation | `TRUST-001`–`TRUST-014` (14) | `TRUST-015`–`TRUST-019` (5) | **19** |
+| School Foundation | `SCH-001`–`SCH-020` (20) | `SCH-021`–`SCH-035` (15) | **35** |
+| **Combined** | 34 | 20 | **54** |
+
+Existing activity IDs, names, implementation evidence and acceptance records are kept unchanged. No activity is renumbered, merged or deleted.
+
+**Original Trust Foundation (`TRUST-001`–`TRUST-014`):** Trust/Organization records; Trust registration and setup; Trust profile and contact details; Trust activation/deactivation; Trust Super Admin management; Trust staff memberships; Trust roles and permissions; Trust management web journeys; Trust authentication session integration; Trust sign-in and permission-aware UI; shared ERP design system and responsive UI; scoped customer-authorized support access; approval authority and separation of duties; standalone school organization onboarding.
+
+**Original School Foundation (`SCH-001`–`SCH-020`):** Schools under a Trust; School registration and setup; School profile and contact details; School activation/deactivation; School Admin management; Principal management permissions; Campus records; School–Campus assignments; Campus assignment management APIs; academic board selection and templates; academic years and calendars; academic levels, classes, sections and streams; class progression and promotion rules; School-specific approval policies and settings; School data access and administrative workflows; historic School–Campus assignment lifecycle; School departments, streams and editable academic units; academic configuration history and effective dates; School timezone and local calendar settings; School policies and legally scoped precedence.
+
+### Added Trust Foundation activities (MVP)
+
+**`TRUST-015` — Legal Entity & Registration Profile.** Extends the existing Trust or organization profile with:
+- Legal entity classification.
+- Registration number and date, registering authority and jurisdiction.
+- Registered office and correspondence address.
+- Applicable PAN, TAN and GSTIN identifiers.
+- Authorized institutional representatives.
+- History of legal identity changes.
+- Compatibility with standalone-school organizations.
+
+No second, duplicate institutional identity is created. An identifier is never required where it does not apply to the institution's legal classification.
+
+**`TRUST-016` — Trustees & Governing Body Register.** Records trustees, governing body members, office bearers and institutional designations. Each appointment carries:
+- Tenure and effective dates.
+- Status and history.
+- References to supporting documents.
+- An optional link to an ERP user account.
+
+Institutional appointments **never** grant application permissions automatically. This activity reuses the shared institutional appointment architecture that School Foundation (`SCH-028`) introduces.
+
+**`TRUST-017` — Institutional Documents & Compliance Register.** Covers trust deeds, registration certificates, institutional authorizations, resolutions and other supporting records. Each record supports:
+- Configurable categories.
+- Secure attachments and version history.
+- Issuing authority and verification status.
+- Validity period, expiry date and renewal tracking.
+- A responsible officer.
+- Appropriate audit and retention controls.
+
+It reuses the common document infrastructure that `SCH-029` and `OPS-006` also need.
+
+**`TRUST-018` — Trust-Wide Master Configuration & Templates.** Trust-owned reusable:
+- Academic templates.
+- Subject catalogues.
+- Institutional defaults.
+- Applicable operational settings.
+- Policy defaults.
+
+These support controlled versioning, publication, adoption by Schools and authorized School-specific overrides. The activity reuses the existing academic template, cloning, policy and settings infrastructure. Adopting or updating a Trust template must never silently overwrite a School's configuration. The preferred architecture for versioned academic configuration is **copy-on-adoption**.
+
+**`TRUST-019` — Trust Branding & Official Institutional Identity.** Covers:
+- Trust logos and official institutional names.
+- Institutional colours.
+- Letterhead information and document headers and footers.
+- Contact information.
+- References to authorized signatories.
+- Historical branding versions.
+- Controlled inheritance by Schools.
+
+It reuses the common institutional branding architecture introduced through `SCH-030`. It does **not** authorize any change to VEENAKSHARA product branding ([BRAND-GUIDELINES.md](BRAND-GUIDELINES.md)).
+
+### Added School Foundation activities (MVP)
+
+**`SCH-021` — School Statutory & Regulatory Profile.** Extends the existing School profile with:
+- External institutional identifiers, including UDISE+ codes and applicable board-specific identifiers.
+- Establishment details.
+- Management classification and School classification.
+- Grade coverage.
+- Educational authorities.
+- Regulatory verification status.
+
+Internal ERP identifiers (such as `school_code`) are kept distinct from external regulatory identifiers.
+
+**`SCH-022` — Board Affiliation & Recognition History.** Records actual institutional affiliations and recognitions. Each record holds:
+- Educational authority and affiliation or recognition identifier.
+- Applicable educational levels.
+- Effective dates and validity period.
+- Renewal information and conditions.
+- Status and history of changes.
+- Supporting evidence.
+
+A School may hold several affiliations where that is legitimately applicable. **Selecting an academic starter template is never proof of official board affiliation.**
+
+**`SCH-023` — Medium of Instruction & Language Configuration.** Configurable teaching languages, associated with the relevant academic configurations, classes, sections and streams. One School may use several mediums, and past medium associations are kept. Teaching languages are separate from application localization and from language subjects.
+
+**`SCH-024` — Subject Master & Curriculum Configuration.** Covers:
+- Stable subject identities, codes and names.
+- Categories.
+- Mandatory and elective classification.
+- Subject groups and elective combinations.
+- Associations with classes and streams.
+- Associations with academic configuration versions.
+- Historical curriculum structures.
+
+It reuses the existing academic configuration versioning and cloning. **Excluded:** examination processing, teacher allocation, timetabling and actual student subject enrollment.
+
+**`SCH-025` — Campus Buildings, Rooms & Facilities Management.** Extends the Campus foundation with:
+- Buildings, blocks and floors.
+- Classrooms, laboratories, libraries, administrative rooms and halls.
+- Configurable facility types and facility codes.
+- Physical capacity and operational status.
+- Ownership and history of relationships.
+
+Shared-Campus authorization and resource-specific delegation are preserved. Facilities management stays in the Foundation MVP scope. **Excluded:** asset maintenance, depreciation and inventory management. A room of type "library" is a physical facility record, not the excluded library-management module.
+
+**`SCH-026` — Academic Capacity & Seat Planning.** Extends section capacity with:
+- Planned and approved capacity.
+- Capacity specific to an academic year.
+- Class and section capacity, and stream and Campus capacity where they apply.
+- Effective dates, revisions and validation.
+- Preserved history.
+
+This provides the capacity configuration that Admissions will later use. **Excluded:** actual seat allocation, student enrollment, waitlists and admission reservations.
+
+**`SCH-027` — School Working Patterns, Shifts & Calendar Configuration.** Extends the existing calendar and settings infrastructure with:
+- Configurable working weekdays and alternate working patterns.
+- School shifts and operating hours.
+- Exceptional working days, holidays and non-working periods.
+- Campus-specific patterns where applicable.
+- Effective dates, School timezone awareness and preserved history.
+
+**Excluded:** actual attendance and timetable execution.
+
+**`SCH-028` — School Management Committees & Membership Register.** Configurable School Management Committees, Parent-Teacher Associations and other institutional committees. It covers:
+- Committee types, members and office bearers.
+- Designations and appointments.
+- Tenure, effective dates and status.
+- Supporting records.
+
+It is built on a reusable institutional body and appointment architecture that `TRUST-016` later reuses. Committee membership **never** grants application permissions automatically.
+
+**`SCH-029` — School Compliance Documents & Renewal Tracking.** Covers:
+- Recognition certificates and affiliation documents.
+- Building safety, fire safety, sanitation and drinking-water certificates where applicable.
+- Other configurable compliance records.
+
+Each record supports secure attachments, categories, versions, issuing authorities, verification, validity periods, expiry, renewal tracking and a responsible officer. It reuses the common institutional document infrastructure. A document category is never presented as universally legally mandatory unless its applicability has been verified.
+
+**`SCH-030` — School Branding & Official Document Identity.** Covers:
+- School logos and official names.
+- Institutional colours.
+- Letterhead information and document headers and footers.
+- Contact details.
+- References to authorized signatories.
+- Historical branding identity.
+
+It supports later Trust inheritance and authorized School overrides, and uses the common institutional branding architecture.
+
+**`SCH-031` — Configurable Institutional Reference-Number Sequences.** Reusable numbering infrastructure supporting:
+- Document categories.
+- Configurable prefixes, suffixes and number formats.
+- School-specific scope, and academic-year scope where applicable.
+- Configurable reset rules.
+- Concurrency-safe allocation and uniqueness.
+- Audit history and history of numbering configuration.
+
+Future Admissions, General Register, Student Management and Student Fees functionality will reuse it. Foundation implementation does **not** issue actual admission numbers, General Register numbers or financial document numbers. No universal legal rule for gap handling or resets is invented.
+
+**`SCH-032` — Academic Year Rollover & Configuration Cloning.** Extends the existing academic configuration cloning engine. It supports controlled, selective carry-forward of:
+- Academic structures, classes and sections, streams and departments.
+- Subjects and curriculum.
+- Working patterns and capacity settings.
+- Applicable policies and progression mappings.
+- Other approved foundational configurations.
+
+Each rollover includes validation, a preview, controlled execution, idempotency and audit evidence. It **never** copies student records, financial transactions or historical operational data.
+
+**`SCH-033` — School Setup Readiness & Onboarding Checklist.** Readiness is calculated dynamically across the applicable areas:
+- Institutional profile.
+- Governing appointments.
+- Campus configuration.
+- Academic structures, years and calendars.
+- Subject configuration.
+- Capacity planning.
+- Institutional policies.
+- Compliance documentation.
+
+Each requirement is classified as mandatory, recommended or not applicable. Readiness can be shown per module, with actionable configuration guidance. School operations are never blocked because optional configuration is missing or because of unapproved legal requirements.
+
+**`SCH-034` — Bulk Master Data Import & Export.** Foundational master-data import and export. It covers:
+- Spreadsheet templates and field validation.
+- Duplicate detection.
+- Dry-run previews and row-level error reports.
+- Controlled execution and idempotency.
+- Authorization and audit history.
+- Permission-aware export.
+- Spreadsheet security.
+
+It reuses approved shared import, document and job infrastructure where applicable. **Excluded:** student, payroll and financial transaction imports.
+
+**`SCH-035` — Multi-Campus Academic Structure & Facility Associations.** Extends School–Campus relationships with effective-dated associations between academic configurations, levels, classes, sections and streams on one side, and assigned Campuses and applicable physical facilities on the other. Each association is validated for institutional ownership, resource authority and academic compatibility, and past location associations are kept. Campus allocation is **not** mandatory for every School or academic unit unless an approved product requirement says so.
+
+### Shared services versus business acceptance
+
+Several activities rely on the same technical infrastructure. That infrastructure is implemented **once** and reused, but every business activity keeps **its own** functional scope, verification evidence and completion status. The paired activities are:
+
+| Shared infrastructure | Separate business activities |
+|---|---|
+| Institutional body and appointment architecture | `SCH-028`, `TRUST-016` |
+| Private document service (metadata separate from file storage) | `SCH-029`, `TRUST-017`, `SCH-022` evidence, `OPS-006`, later `ADM-004`, `STU-002` |
+| Institutional branding architecture | `SCH-030`, `TRUST-019` |
+| Numbering infrastructure | `SCH-031`, `STU-018` (and later `STU-004`, `STU-005`, `FEE-009`) |
+| Import, validation and preview framework | `SCH-034`, `OPS-010` (and later `STU-008`, `FEE-012`) |
+
+Three statuses are kept apart:
+- **Shared infrastructure completion:** the reusable service exists and is verified.
+- **Module-specific adoption:** a module uses that service.
+- **Module-specific business acceptance:** that module's functional scope is verified and accepted.
+
+One never implies another. For example:
+- Completing School compliance documents does not complete the Trust institutional document workflow.
+- Completing the generic numbering service does not complete Student Management numbering requirements.
+- Completing master-data import adapters does not complete Operational Foundation or Student Management import requirements.
+
+### Foundation exclusions and later Trust Foundation activities
+
+Outside the 54-activity Foundation MVP:
+- Examination processing.
+- Teacher allocation and timetabling.
+- Attendance execution.
+- Student subject enrollment.
+- Actual seat allocation, waitlists and reservations.
+- Asset maintenance, depreciation and inventory.
+- Student, payroll and financial imports.
+- Issuing actual admission, General Register or financial document numbers.
+- Changes to the VEENAKSHARA product brand.
+
+**Later Trust Foundation activities (DEFERRED, not counted in the 19):**
+- **`TRUST-020` — Trust-Level Institutional Overview & Reporting Dashboard.** Consolidated institutional status, governing appointments, academic readiness, approvals, compliance renewals, and future student and financial reporting. It requires explicit Trust-wide reporting authority.
+- **`TRUST-021` — Governance Meetings, Resolutions & Action Tracking.** Governing body meetings, agendas, attendance, minutes, resolutions, supporting documents, action owners, deadlines and completion tracking.
+- **`TRUST-022` — Institutional Ownership & Organizational Restructuring.** History of ownership changes, institutional restructuring, mergers and controlled School transfers. Actual ownership transfers between tenants need separate architectural, legal, authorization and migration approval.
 
 ## Admissions
 
@@ -583,6 +827,13 @@ The approved long-term catalogue above includes MOD-04 through MOD-18 and APP-02
 Library, hostel, CCTV, standalone learning management, virtual classrooms and dedicated driver mobile applications are excluded from the current catalogue. Procurement and supplier management are not separately approved catalogue modules. Additional board extensions, unrestricted workflow builders and sophisticated autonomous AI automation remain outside Release 1. Recording offline admission examination status and marks remains part of Admissions.
 
 No deferred or excluded capability may be implemented without separate authorization.
+
+**Clarification (15 December 2026, `PRODUCT-SCOPE-REVISION-001`):** the expanded Foundation activities are approved MVP scope. They do not authorize the deferred business modules above:
+- `SCH-025` facility records are not inventory, asset or library management.
+- `SCH-024` subjects are not examinations or academic operations.
+- `SCH-027` working patterns are not attendance or timetabling.
+
+`TRUST-020`–`TRUST-022` are deferred (see [Foundation exclusions and later Trust Foundation activities](#foundation-exclusions-and-later-trust-foundation-activities)).
 
 ## Pilot and shared safeguards
 

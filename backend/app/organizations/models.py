@@ -7,7 +7,7 @@ a link across tenants.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -25,7 +25,7 @@ from sqlalchemy.dialects.mysql import TINYINT
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.columns import ID, STATUS, TABLE_OPTIONS, Tracked
+from app.db.columns import ID, INSTANT, STATUS, TABLE_OPTIONS, Tracked
 
 ACTIVE = "ACTIVE"
 INACTIVE = "INACTIVE"
@@ -128,6 +128,7 @@ class School(_Record, Base):
     school_code: Mapped[str] = mapped_column(String(40))
     legal_name: Mapped[str] = mapped_column(String(200))
     display_name: Mapped[str] = mapped_column(String(200))
+    timezone: Mapped[str | None] = mapped_column(String(64))
     contact_email: Mapped[str | None] = mapped_column(String(254))
     contact_phone: Mapped[str | None] = mapped_column(String(32))
     contact_address: Mapped[str | None] = mapped_column(String(500))
@@ -200,4 +201,42 @@ class SchoolCampusAssignment(_Record, Base):
     open_marker: Mapped[int | None] = mapped_column(
         TINYINT,
         Computed("IF(status = 'ACTIVE' AND ends_on IS NULL, 1, NULL)", persisted=True),
+    )
+
+
+class CampusAdministrator(_Record, Base):
+    """Explicit resource-specific delegation for managing a particular shared Campus."""
+
+    __tablename__ = "campus_administrator"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "campus_id"],
+            ["campus.organization_id", "campus.id"],
+            name="fk_campus_administrator_campus",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "membership_id"],
+            ["organization_membership.organization_id", "organization_membership.id"],
+            name="fk_campus_administrator_membership",
+        ),
+        UniqueConstraint(
+            "organization_id",
+            "campus_id",
+            "membership_id",
+            "live_marker",
+            name="uq_campus_admin_live",
+        ),
+        CheckConstraint("status IN ('ACTIVE', 'REVOKED')", name="status"),
+        Index("ix_campus_administrator_member", "organization_id", "membership_id"),
+        TABLE_OPTIONS,
+    )
+
+    organization_id: Mapped[int] = mapped_column(ID)
+    campus_id: Mapped[int] = mapped_column(ID)
+    membership_id: Mapped[int] = mapped_column(ID)
+    created_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    revoked_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    live_marker: Mapped[int | None] = mapped_column(
+        TINYINT,
+        Computed("IF(status = 'ACTIVE', 1, NULL)", persisted=True),
     )

@@ -188,7 +188,7 @@ def test_simultaneous_bootstraps_create_one_owner(
         ]
     )
     assert outcomes.count("saved") == 1, outcomes
-    assert set(outcomes) <= {"saved", "Conflict", "ConcurrentUpdate"}, outcomes
+    assert set(outcomes) <= {"saved", "Conflict", "ConcurrentUpdate", "TransientConflict"}, outcomes
     assert _count(migrator_engine, "platform_operator") == 1
     assert _count(migrator_engine, "user_account") == 1
 

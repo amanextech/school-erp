@@ -93,11 +93,158 @@ APP_WRITES = {
     ),
     "school": (
         "*",
-        {"school_code", "legal_name", "display_name", "status", "contact_email",
+        {"school_code", "legal_name", "display_name", "timezone", "status", "contact_email",
          "contact_phone", "contact_address"} | COMMON,
     ),
     "campus": ("*", {"campus_code", "name", "address_json", "status"} | COMMON),
     "school_campus_assignment": ("*", {"ends_on", "status"} | COMMON),
+    "school_academic_config": (
+        "*",
+        {
+            "config_code", "name", "status", "effective_from", "effective_to",
+            "activated_at", "archived_at", "is_locked_for_history",
+        } | COMMON,
+    ),
+    "academic_year": (
+        "*",
+        {
+            "academic_config_id", "year_code", "name", "starts_on", "ends_on", "status",
+            "calendar_timezone", "calendar_settings_json", "activated_at", "closed_at",
+        } | COMMON,
+    ),
+    "academic_term": ("*", {"term_code", "name", "display_order", "starts_on", "ends_on", "status"} | COMMON),
+    "academic_calendar_entry": (
+        "*",
+        {"academic_term_id", "entry_code", "title", "entry_type", "starts_on", "ends_on", "description", "is_working_day", "status"}
+        | COMMON,
+    ),
+    "academic_progression_rule": (
+        "*",
+        {
+            "rule_name", "source_class_id", "source_stream_id", "outcome_type",
+            "target_class_id", "target_stream_id", "is_default", "requires_approval",
+            "criteria_json", "effective_from", "effective_to", "status",
+        } | COMMON,
+    ),
+    "policy_version": (
+        "*",
+        {
+            "value_json", "is_mandatory", "allow_school_override", "legal_jurisdiction",
+            "legal_applicability", "legal_source_ref", "legal_verification_status",
+            "change_reason", "status", "effective_from", "effective_to",
+            "activated_at", "retired_at",
+        } | COMMON,
+    ),
+    "school_setting": (
+        "*",
+        {
+            "replaces_setting_id", "replaced_effective_to",
+            "value_json", "allow_school_override", "effective_from",
+            "effective_to", "status", "change_reason",
+        } | COMMON,
+    ),
+    "approval_policy_rule": (
+        "*",
+        {"status", "change_reason"} | COMMON,
+    ),
+    "institutional_identifier": (
+        "*",
+        {
+            "issuing_authority", "jurisdiction", "verification_status", "verified_by_user_id",
+            "verified_at", "verification_notes", "effective_from", "effective_to",
+            "status", "change_reason",
+        } | COMMON,
+    ),
+    "school_regulatory_profile": (
+        "*",
+        {
+            "establishment_year", "establishment_date", "establishment_precision",
+            "management_classification", "school_classification", "regulatory_authorities_json",
+            "declared_grade_coverage", "verification_status", "verified_by_user_id",
+            "verified_at", "verification_notes", "change_reason", "updated_by_user_id",
+        } | COMMON,
+    ),
+    "school_affiliation": (
+        "*",
+        {
+            "academic_board_id", "authority_name", "affiliation_number", "category",
+            "applicable_levels_json", "effective_from", "valid_until", "renewal_due_on",
+            "conditions_text", "supporting_doc_ref", "verification_status",
+            "verified_by_user_id", "verified_at", "status", "superseded_by_id", "change_reason",
+        } | COMMON,
+    ),
+    "institutional_body": (
+        "*",
+        {"name", "body_type", "description", "status"} | COMMON,
+    ),
+    "institutional_person": (
+        "*",
+        {"full_name", "contact_email", "contact_phone", "notes", "status"} | COMMON,
+    ),
+    "institutional_appointment": (
+        "*",
+        {
+            "designation", "is_office_bearer", "effective_from", "effective_to",
+            "tenure_label", "supporting_doc_ref", "end_reason", "status",
+        } | COMMON,
+    ),
+    "institutional_document": (
+        "*",
+        {
+            "title", "category", "issuing_authority", "reference_number", "issue_date",
+            "effective_from", "expiry_date", "renewal_due_on", "renewal_reminder_days",
+            "responsible_membership_id", "retention_classification", "current_version_id",
+            "current_version_number", "verification_status", "verified_by_user_id",
+            "verified_at", "verification_notes", "conditions_text", "status",
+        } | COMMON,
+    ),
+    "institutional_document_version": (
+        "*",
+        {"verification_status", "verified_by_user_id", "verified_at"} | COMMON,
+    ),
+    "institutional_document_link": ("*", set()),
+    "institutional_branding_profile": (
+        "*",
+        {
+            "replaces_profile_id", "replaced_effective_to",
+            "profile_name", "official_title_override", "primary_color_hex",
+            "secondary_color_hex", "logo_document_id", "logo_version_id",
+            "letterhead_json", "header_text", "footer_text", "contact_override_json",
+            "signatories_json", "allow_school_override", "effective_from",
+            "effective_to", "status", "change_reason",
+        } | COMMON,
+    ),
+    "numbering_scheme": ("*", {"status", "effective_from", "effective_to"} | COMMON),
+    "numbering_counter": ("*", {"scheme_id", "next_number"} | COMMON),
+    "numbering_allocation": ("*", {"status"} | COMMON),
+    "academic_department": ("*", {"department_code", "name", "description", "display_order", "status"} | COMMON),
+    "academic_stream": ("*", {"department_id", "department_name_snapshot", "stream_code", "name", "display_order", "status"} | COMMON),
+    "academic_level": ("*", {"parent_level_id", "level_code", "name", "display_order", "effective_from", "effective_to", "status"} | COMMON),
+    "academic_class": ("*", {"level_id", "department_id", "department_name_snapshot", "class_code", "name", "display_order", "allows_streams", "effective_from", "effective_to", "status"} | COMMON),
+    "academic_section": ("*", {"stream_id", "section_code", "name", "display_order", "capacity", "effective_from", "effective_to", "status"} | COMMON),
+    "teaching_medium": ("*", {"name", "description", "is_default", "status"} | COMMON),
+    "academic_medium_assignment": ("*", {"is_primary", "status"} | COMMON),
+    "academic_subject": ("*", {"name", "category", "description", "department_id", "status"} | COMMON),
+    "curriculum_offering": ("*", {"offering_type", "display_order", "status"} | COMMON),
+    "subject_group": ("*", {"name", "min_select", "max_select", "display_order", "status"} | COMMON),
+    "subject_group_item": ("*", {"display_order", "status"} | COMMON),
+    "campus_building": ("*", {"building_code", "name", "description", "status"} | COMMON),
+    "campus_floor": ("*", {"floor_code", "label", "display_order", "status"} | COMMON),
+    "campus_facility": ("*", {"building_id", "floor_id", "facility_code", "name", "facility_type", "description", "physical_capacity", "status"} | COMMON),
+    "academic_campus_association": ("*", {"is_primary", "effective_from", "effective_to", "status"} | COMMON),
+    "academic_facility_association": ("*", {"is_primary", "effective_from", "effective_to", "status"} | COMMON),
+    "academic_capacity_plan": ("*", {"planned_capacity", "approved_capacity", "effective_from", "effective_to", "remarks", "status", "approval_request_id", "approved_by_user_id", "approved_at"} | COMMON),
+    "academic_rollover_run": ("*", {"status"} | COMMON),
+    "bulk_import_batch": ("*", {"status"} | COMMON),
+    "school_working_pattern": (
+        "*",
+        {
+            "name", "pattern_type", "campus_id", "academic_year_id", "weekdays_json",
+            "anchor_date", "alternate_weekdays_json", "week_of_month_rules_json",
+            "effective_from", "effective_to", "status",
+        } | COMMON,
+    ),
+    "school_shift": ("*", {"name", "campus_id", "start_time_local", "end_time_local", "effective_from", "effective_to", "status"} | COMMON),
     "approval_request": (
         "*",
         {
@@ -136,6 +283,8 @@ AUTHORITY_WRITES = {
     "role": ("*", {"display_name", "status"} | COMMON),
     "role_permission": ("*", {"grant_status"} | COMMON),
     "role_assignment": ("*", {"status"} | COMMON),
+    "campus_administrator": ("*", {"status", "revoked_at"} | COMMON),
+    "workspace_context": ("*", {"status", "revoked_at"} | COMMON),
     "support_access_grant": (
         "*",
         {"status", "revoked_at", "revoked_by_membership_id"} | COMMON,
@@ -244,6 +393,10 @@ READ_ONLY = {
     "platform_bootstrap",
     "legal_document",
     "processing_purpose",
+    "academic_board",
+    "academic_template",
+    "academic_template_version",
+    "policy_definition",
 }
 EVERY_TABLE = sorted(APP_WRITES.keys() | AUTHORITY_WRITES.keys() | READ_ONLY)
 DATABASES = [DEV_DATABASE, TEST_DATABASE]

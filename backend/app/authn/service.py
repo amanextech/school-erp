@@ -507,6 +507,9 @@ def revoke_session(
         found.status = REVOKED
         found.revoked_at = now
         found.revocation_reason = reason
+        from app.authz.workspaces import revoke_session_workspace_contexts
+
+        revoke_session_workspace_contexts(session, session_id=found.id)
         platform_event(
             session,
             None,
@@ -532,10 +535,13 @@ def revoke_all_user_sessions(
                 .with_for_update()
             )
         )
+        from app.authz.workspaces import revoke_session_workspace_contexts
+
         for item in active:
             item.status = REVOKED
             item.revoked_at = now
             item.revocation_reason = reason
+            revoke_session_workspace_contexts(session, session_id=item.id)
         if active:
             platform_event(
                 session,

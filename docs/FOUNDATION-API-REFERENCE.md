@@ -6,10 +6,10 @@
 
 > **FOUNDATION-CLOSURE-002 — 10 December 2026 (Claude).** Adds `POST /auth/login/password` (unified password sign-in), `GET /auth/me` → `platform_activation_pending`, capture-only non-production email/SMS delivery, the `activate-owner` CLI, platform-authority gating on a verified owner email, and session revocation on operator deactivation / role revocation. No migration (head remains `0020`). Details in Part I §2, §2a and §9a below.
 
-**Current status (`FOUNDATION-REGRESSION-REMEDIATION-001`, 14 December 2026 — accepted by Technical Architect for continued development):** Database revision is **`0025`** (`0025_delivery_state_and_recovery_exec.py`). All Auth, Trust, Legal/Privacy, and Platform Administration HTTP endpoints (`/api/v1/auth/*`, `/api/v1/organizations/*`, `/api/v1/legal/*`, `/api/v1/account/*`, `/api/v1/platform/*`) are implemented and verified against [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json) (`465/465` Vitest including contract tests; `test_org_boundaries.py` updated for all `25` newer `/api/v1/platform/*` routes and passing).
-- **Implemented HTTP endpoints:** Auth/session/profile (`PATCH /auth/me/profile`), Trust/School CRUD (`GET/PATCH /organizations/{id}/schools/{school_id}`), read-only Campus endpoints (`GET /organizations/{id}/schools/{school_id}/campuses` and `.../campuses/{campus_id}`), Legal/Privacy (`/legal/*`, `/account/*`, `/organizations/{id}/privacy-requests*`, `/platform/legal/*`, `/platform/privacy-requests*`), and Platform Administration (`/platform/*`).
-- **Internal service-only functions (no HTTP API or UI exposed):** `create_campus`, `assign_campus` (`backend/app/organizations/service.py`), and `add_member`/`new_member`.
-- **Unimplemented HTTP/UI capabilities:** Campus creation HTTP APIs/UI, School–Campus assignment HTTP APIs/UI, Principal operational Campus updates, remaining School settings, and academic structure configuration (`SCHOOL-FOUNDATION.md`).
+**Current status (`INDEPENDENT-AUTHORITY-REMEDIATION-001`, 15 December 2026 — DB & Backend focused-verified; persistent `school_erp_dev` at `0026`; repository candidate head `0027`; `web/` untouched):** Persistent `school_erp_dev` is at **`0026`** (`0026_authority_alignment_001.py`, activated 15 December 2026); repository Alembic head is **`0027`** (`0027_workspace_context_integrity.py`, rehearsed on disposable MariaDB). `INDEPENDENT-AUTHORITY-REMEDIATION-001` closed all 13 independent assessment findings (`F-01`–`F-13`), enforcing `X-Workspace-Context` across approval and support-grant routes (`F-01`), `CHOICE` + multi-school context isolation (`F-03`), durable/non-self `CampusAdministrator` delegation (`F-04`), `FOR UPDATE` Campus locking in `assign_campus` (`F-05`), `revoke_assignment` filter (`F-06`), `set_membership_status` TENANT-only enforcement (`F-09`), DB `UTC_NOW` timezone consistency (`F-10`), `WorkspaceContext` user-session FK & expiry index (`0027`, `F-11`), atomic `update_role_bundle` & strict `revoke_governing_principal_for_user` (`F-12`), and active-only `PlatformOperator` workspace entry (`F-13`). **Deferred Frontend Contract Sync (`F-07`/`F-08`):** [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json) was intentionally **not** updated (Frontend excluded); the live Backend OpenAPI schema is the authoritative contract, and Claude Code will regenerate `web/tests/contract/openapi.json` at the start of its consolidated Frontend assignment.
+- **Implemented HTTP endpoints:** Auth/session/workspaces/profile (`GET /auth/workspaces`, `POST /auth/workspaces/select`, `PATCH /auth/me/profile`), Trust/School CRUD (`GET/PATCH /organizations/{id}/schools/{school_id}` with `timezone` override), Campus, Shared-Campus Delegation & Assignment APIs (`/organizations/{id}/campuses*`, `/organizations/{id}/campuses/{campus_id}/administrators*`, `/organizations/{id}/campus-assignments*`, `/organizations/{id}/schools/{school_id}/campuses*`, `/organizations/{id}/schools/{school_id}/campus-assignments*`), School-owned Roles & Governing Principals (`/organizations/{id}/roles*`, `/organizations/{id}/schools/{school_id}/governing-principals*`), School Staff Removal (`/organizations/{id}/schools/{school_id}/members/{id}/remove`), Legal/Privacy (`/legal/*`, `/account/*`, `/organizations/{id}/privacy-requests*`, `/platform/legal/*`, `/platform/privacy-requests*`), and Platform Administration (`/platform/*`).
+- **Internal service-only functions (no HTTP API or UI exposed):** `add_member`/`new_member`.
+- **Unimplemented HTTP/UI capabilities:** Remaining School settings, academic structure configuration, and Frontend UI/contract sync for `SCHOOL-FOUNDATION-003` & `AUTHORITY-ALIGNMENT-001` APIs ([SCHOOL-FOUNDATION.md](completed-work/SCHOOL-FOUNDATION.md)).
 - **Historical API descriptions:** Original AUTH and TRUST API sections (Parts I–III) are preserved below; any historical status notes are subordinate to this `0025` summary and [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json).
 
 > **PRIVACY-LEGAL-001-BE — 11 December 2026 (Claude).** Adds Part III (26 paths), optional `legal_acceptances` on the three registration requests, permissions `privacy_request.view` / `privacy_request.manage`, platform roles `PLATFORM_LEGAL_EDITOR`, `PLATFORM_LEGAL_PUBLISHER`, `PLATFORM_PRIVACY`, and migration `0021`. Role-assignment routes check permission before revealing the Super Administrator role (§15). Frontend integration completed in `PRIVACY-001-FE-03-FE-04` and verified in `FOUNDATION-REGRESSION-REMEDIATION-001`.
@@ -187,6 +187,25 @@ Guarantees:
 
 **Single-school invariant.** A `STANDALONE_SCHOOL` organization owns **exactly one** school; creating another returns `409`. Enforced in the database (composite foreign key copying the organization type to the school plus a unique key on a generated slot), so no application path can bypass it. Trusts are unlimited.
 
+### 5a. Campuses and School–Campus Assignments (`SCHOOL-FOUNDATION-003`)
+
+| Method / path | Notes |
+|---|---|
+| `GET /organizations/{id}/campuses` | `?status=ACTIVE\|INACTIVE&limit=&offset=`. Requires `campus.view`. Org-wide viewers see all campuses; school-scoped viewers see only campuses associated with their permitted school(s) (`SchoolCampusAssignment.status == ACTIVE`). |
+| `POST /organizations/{id}/campuses` | Body `{name, campus_code?, address?}` -> `201 CampusOut`. Requires org-wide `campus.manage`. Duplicate `campus_code` -> `409`. |
+| `GET /organizations/{id}/campuses/{campus_id}` | Requires `campus.view` (404 if not found or not visible). |
+| `PATCH /organizations/{id}/campuses/{campus_id}` | Body `{expected_row_version, campus_code?, name?, address?, status?}`. Requires org-wide `campus.manage`. Stale `expected_row_version` -> `409`. Setting `INACTIVE` preserves historical assignments. |
+| `GET /organizations/{id}/schools/{school_id}/campuses`, `.../{campus_id}` | Currently active campuses for `school_id` as of the school's effective timezone (`school.timezone or organization.timezone`). Requires `campus.view` for `school_id`. |
+| `POST /organizations/{id}/schools/{school_id}/campuses` | Body `{name, campus_code?, address?, starts_on?, ends_on?}` -> `201 CampusOut`. Atomically creates Campus and initial `SchoolCampusAssignment` for `school_id` (`campus.manage` + `campus_assignment.manage`). |
+| `POST /organizations/{id}/schools/{school_id}/members/{membership_id}/remove` | Revokes active `SCHOOL`-scoped role assignments for `school_id` only (`membership.manage` + `role.assign`), preserving other Schools' assignments and `OrganizationMembership`. Refuses Governing Principals without `school_principal.manage`. |
+| `GET/POST /organizations/{id}/schools/{school_id}/governing-principals`, `POST .../{assignment_id}/revoke` | Protected Governing Principal appointment/revocation (`school_principal.manage` required). |
+| `GET /auth/workspaces`, `POST /auth/workspaces/select` | Workspace discovery and server-issued, session-bound `WorkspaceContext` (`X-Workspace-Context` header). |
+| `GET /organizations/{id}/campus-assignments`, `GET /organizations/{id}/schools/{school_id}/campus-assignments` | `?school_id=&campus_id=&status=ACTIVE\|CANCELLED&timeframe=CURRENT\|FUTURE\|HISTORICAL\|ALL&as_of=YYYY-MM-DD&limit=&offset=`. Requires `campus.view`; school-scoped callers see only their permitted school(s). Half-open `[starts_on, ends_on)` semantics; `CURRENT`/`FUTURE`/`HISTORICAL` without `as_of` use `organization.timezone` local date. |
+| `GET /organizations/{id}/campus-assignments/{assignment_id}` | Requires `campus.view` for the assignment's school (404 otherwise). |
+| `POST /organizations/{id}/schools/{school_id}/campus-assignments` | Body `{campus_id, starts_on, ends_on?}` -> `201 SchoolCampusAssignmentOut`. Requires org-wide `campus_assignment.manage`. Locks `school` row; refuses overlap (`409`), inactive school/campus (`409`), or `ends_on <= starts_on` (`422`). |
+| `POST /organizations/{id}/schools/{school_id}/campus-assignments/{assignment_id}/end` | Body `{ends_on, expected_row_version}` -> `200`. Requires org-wide `campus_assignment.manage`. Moves `ends_on` earlier while preserving historical record. |
+| `POST /organizations/{id}/schools/{school_id}/campus-assignments/{assignment_id}/cancel` | Body `{expected_row_version}` -> `200`. Requires org-wide `campus_assignment.manage`. Sets `status = CANCELLED` without physical deletion. |
+
 ### 6. Support grants (F-08)
 
 Customer-authorized, time-boxed, scoped, revocable, audited access for platform staff.
@@ -305,3 +324,84 @@ Dedicated `/platform/...` reads for Platform Administration. Every route needs a
 **Organization lifecycle** is unchanged: `POST /organizations/{id}/activate|deactivate` `{expected_row_version, reason}`, owner-only, audited; the UI takes `expected_row_version` from the registry read and re-reads after `409`.
 
 **Administrative CLI additions:** `bootstrap` and `add-operator` accept `--first-name` / `--last-name`; `set-operator-name --user-id N --first-name F --last-name L` corrects an operator's name (audit `platform.operator_name_set`, migrator identity, the same validation).
+
+---
+
+## Part V — Authority Alignment & School Foundation APIs (`SCHOOL-FOUNDATION-003`, `AUTHORITY-ALIGNMENT-001`, `R1`)
+
+All endpoints below require an authenticated session (`school_erp_session`), and all mutating `POST`/`PATCH` routes require `X-CSRF-Token`. [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json) is not yet synchronized (Frontend excluded until the consolidated School Foundation UI pass).
+
+### 1. Workspace Discovery & Context Selection (`AUTHORITY-ALIGNMENT-001` + `R1` + `IAR-001`)
+- `GET /auth/workspaces` → `{workspaces[{organization_id, organization_name, organization_type, workspace_type ("TRUST"|"SCHOOL"), school_id?, school_name?, school_code?, permissions[]}], recommended_entry ("EMPTY"|"DIRECT_SCHOOL"|"SCHOOL_PICKER"|"TRUST"|"CHOICE"|"PLATFORM")}`. Inactive `PlatformOperator` accounts do not receive `recommended_entry = "PLATFORM"`.
+- `POST /auth/workspaces/select` `{organization_id, scope_type ("TENANT"|"SCHOOL"), school_id?}` → `200 {context_token, organization_id, scope_type, school_id?, expires_at, permissions[]}` (persisted in `workspace_context`, max `32` active contexts per session, bound to `(user_id, session_id)` via `fk_workspace_context_user_session`, revoked on logout, `revoke_session`, `revoke_all_user_sessions`, and cleaned up by `expire_authentication_artifacts`).
+- **Context Header (`X-Workspace-Context`):**
+  - Multi-school users (`>= 2` active `SCHOOL` scopes) **and** `CHOICE` users (`>= 1` active `SCHOOL` scope alongside `>= 1` active `TENANT` scope) MUST supply `X-Workspace-Context` on organization/school endpoints (including `/approvals*` and `/support-grants*`); omitting it returns `403 WORKSPACE_CONTEXT_REQUIRED`. Single-workspace no-header compatibility remains temporarily only for single-scope users until Claude Code's consolidated Frontend pass removes it.
+  - A `TENANT` workspace context sets `AuthContext.tenant_only = True` (clearing `school_ids` so Trust administrative permissions never grant implicit School-operational data access).
+  - A `SCHOOL` workspace context constrains `Access` to `school_id` (`tenant` permissions cleared, inheriting only `SCHOOL_APPLICABLE` `TENANT` permissions for `school_id`), preventing School A from accessing School B or Trust-only mutations (`403` / `404`). Invalid/revoked/expired tokens never fall back to broader authority (`403 WORKSPACE_CONTEXT_INVALID`).
+
+### 2. School CRUD & Timezone (`SCH-019`)
+- `GET /organizations/{id}/schools`, `POST /organizations/{id}/schools` (`{school_code, legal_name, display_name, timezone?}`), `GET /organizations/{id}/schools/{school_id}`, `PATCH /organizations/{id}/schools/{school_id}` (`{expected_row_version, school_code?, legal_name?, display_name?, status?, timezone?}`).
+- `timezone` is a nullable IANA identifier (e.g., `Asia/Kolkata`, `Asia/Dubai`, `America/New_York`; `None` clears the override and inherits `organization.timezone`). Historical timestamps and stored calendar dates are never rewritten when changing `timezone`.
+
+### 3. Campus CRUD & Shared-Campus Delegation (`SCH-007`, `AA-02`)
+- `GET/POST /organizations/{id}/campuses`, `GET/PATCH /organizations/{id}/campuses/{campus_id}` (`{expected_row_version, campus_code?, name?, address_json?, status?}`).
+- `GET/POST /organizations/{id}/schools/{school_id}/campuses` (atomic Campus creation + immediate `SchoolCampusAssignment` for `school_id`), `GET /organizations/{id}/schools/{school_id}/campuses/{campus_id}`.
+- **Authorization:** Principals with `campus.manage` may create Campuses and update/deactivate Campuses used exclusively by their authorized School. Shared Campuses (actively/future assigned to `> 1` School) require either Organization-wide `campus.manage_shared` (`TENANT`) or an active resource-specific `CampusAdministrator` delegation on that `campus_id`.
+- `GET /organizations/{id}/campuses/{campus_id}/administrators` → `{items[{id, organization_id, campus_id, membership_id, status, revoked_at?, created_at, updated_at, row_version}], total}` (requires `campus.manage` or `campus.manage_shared`; `campus.view` alone is `403`).
+- `POST /organizations/{id}/campuses/{campus_id}/administrators` `{membership_id}` → `201` (requires durable `campus.manage` or `campus.manage_shared` at `TENANT` scope; self-grant refused with `403 SELF_ASSIGNMENT`).
+- `POST /organizations/{id}/campuses/{campus_id}/administrators/{admin_id}/revoke` `{expected_row_version}` → `200`.
+
+### 4. School–Campus Assignments & Historical Lifecycle (`SCH-008`, `SCH-009`, `SCH-016`)
+- `GET /organizations/{id}/campus-assignments?school_id&campus_id&timeframe&as_of&include_cancelled&limit&offset` (`timeframe`: `CURRENT|FUTURE|HISTORICAL|ALL`), `GET /organizations/{id}/campus-assignments/{assignment_id}`.
+- `GET/POST /organizations/{id}/schools/{school_id}/campus-assignments` (`{campus_id, starts_on, ends_on?}` — half-open `[starts_on, ends_on)` period, School-row locked against overlaps).
+- `POST /organizations/{id}/schools/{school_id}/campus-assignments/{assignment_id}/end` `{ends_on, expected_row_version}` (preserves historical period).
+- `POST /organizations/{id}/schools/{school_id}/campus-assignments/{assignment_id}/cancel` `{expected_row_version, reason}` (marks `CANCELLED` with audit trail).
+- **Authorization:** Principals with `campus_assignment.manage` at `SCHOOL` scope may create, end, and cancel assignments for their own authorized School only.
+
+### 5. School-Owned Roles, Governing Principals & School Staff Removal (`AA-03`)
+- `GET/POST /organizations/{id}/roles` (supports `scope_type: "TENANT"|"SCHOOL"` and `school_id`; School-owned roles can only be assigned at that `school_id`).
+- `school_principal.manage` (`RESERVED_GOVERNANCE`) is **strictly non-delegable** in custom roles (`403` on `create_role` / `set_role_permissions`).
+- `GET /organizations/{id}/schools/{school_id}/governing-principals`, `POST /organizations/{id}/schools/{school_id}/governing-principals` `{membership_id, role_id, starts_on?, ends_on?}`, `POST /organizations/{id}/schools/{school_id}/governing-principals/{assignment_id}/revoke` `{expected_row_version}`.
+- `POST /organizations/{id}/schools/{school_id}/members/{membership_id}/remove` `{}` (no required body fields; revokes only that School's non-governing assignments without suspending organization-wide membership; refuses removing governing Principals without `school_principal.manage`).
+
+### 6. Configurable Academic Foundation (`SCHOOL-FOUNDATION-004` — `SCH-010`, `SCH-011`, `SCH-012`, `SCH-017`, `SCH-018`)
+All routes are under `/organizations/{organization_id}/schools/{school_id}`, require an authenticated session + CSRF + active School `WorkspaceContext` (when ambiguous), and enforce School-scoped `academic.view`, `academic.manage`, or `academic_calendar.manage`:
+- **Boards & Starter Templates (`SCH-010`):**
+  - `GET /academic-boards` (`academic.view`) → `{items[{id, board_code, name, short_name, description, is_system, status, templates[]}]}`
+  - `GET /academic-templates/{template_id}/versions` (`academic.view`) → `{items[{id, template_id, version_number, version_label, structure_json, disclaimer, status, ...}]}`
+  - `POST /academic-configs/from-template` (`academic.manage`) `{template_version_id, config_code, name, effective_from, effective_to?, activate?}` → `201 SchoolAcademicConfigOut` (atomically clones levels, departments, streams, classes, sections for that School only).
+- **Versioned School Academic Configs & History (`SCH-010`, `SCH-018`):**
+  - `GET /academic-configs?status&as_of&limit&offset` (`academic.view`), `POST /academic-configs` (`academic.manage`, supports `source_config_id` cloning), `GET /academic-configs/{config_id}?as_of` (`academic.view`, returns `{config, levels, streams, classes, sections}`), `PATCH /academic-configs/{config_id}` (`academic.manage`, `expected_row_version`), `POST /academic-configs/{config_id}/activate` (`academic.manage`), `POST /academic-configs/{config_id}/archive` (`academic.manage`).
+- **Academic Years, Terms & Calendars (`SCH-011`):**
+  - `GET /academic-years?status&as_of&limit&offset` (`academic.view`), `POST /academic-years` (`academic_calendar.manage`), `GET /academic-years/{year_id}` (`academic.view` — includes `effective_timezone`, `timezone_inherited`), `PATCH /academic-years/{year_id}` (`academic_calendar.manage`), `POST /academic-years/{year_id}/lifecycle` (`academic_calendar.manage`, `action: ACTIVATE|CLOSE|ARCHIVE`).
+  - `GET/POST /academic-years/{year_id}/terms`, `PATCH /academic-years/{year_id}/terms/{term_id}` (validated within academic year bounds).
+  - `GET/POST /academic-years/{year_id}/calendar-entries`, `PATCH /academic-years/{year_id}/calendar-entries/{entry_id}` (`entry_type: HOLIDAY|VACATION|ACADEMIC_EVENT|TERM_BOUNDARY|OTHER`).
+- **Departments & Configurable Hierarchy (`SCH-012`, `SCH-017`):**
+  - `GET/POST /academic-departments`, `PATCH /academic-departments/{department_id}` (School-scoped, independent of class hierarchy).
+  - `GET/POST /academic-configs/{config_id}/streams`, `PATCH /academic-configs/{config_id}/streams/{stream_id}` (`AcademicStreamOut` includes `department_name_snapshot` for historical preservation).
+  - `GET/POST /academic-configs/{config_id}/levels?as_of`, `PATCH /academic-configs/{config_id}/levels/{level_id}` (cycle-checked parent chain).
+  - `GET/POST /academic-configs/{config_id}/classes?as_of`, `PATCH /academic-configs/{config_id}/classes/{class_id}` (`AcademicClassOut` includes `department_name_snapshot` for historical preservation).
+  - `GET/POST /academic-configs/{config_id}/sections?class_id&as_of`, `PATCH /academic-configs/{config_id}/sections/{section_id}`.
+
+### 7. Deferred Frontend Integration Backlog (`F-08` — Claude Code Consolidated Frontend Pass)
+Pending Frontend work (not implemented in Backend-only passes): workspace discovery after sign-in; `DIRECT_SCHOOL`, `SCHOOL_PICKER`, `TRUST`, `CHOICE`, `PLATFORM`, and `EMPTY` routing; per-tab `X-Workspace-Context` token handling; context-aware API requests; removal of merged-permission navigation assumptions; School-specific cache keys and stale-response rejection; Switch School UI; School identity in the application bar; Campus management UI; School-owned role administration; Governing Principal administration; School staff administration; School timezone settings UI; Academic Foundation & Progression UI; Policy, School Settings & Approval Policy Rule UI; School lifecycle UI; Approval & Support-Grant workspace integration; and `web/tests/contract/openapi.json` regeneration.
+
+---
+
+## Part VI — School Foundation Completion APIs (`SCHOOL-FOUNDATION-005`, candidate `0029`)
+
+### School Lifecycle (`SCH-004`)
+- `POST /api/v1/organizations/{organization_id}/schools/{school_id}/lifecycle` — explicit `ACTIVE` / `INACTIVE` transition (`school.administer`, `reason`, `expected_row_version`, records `school.deactivated` / `school.reactivated` audit events).
+
+### Academic Progression & Promotion Rules (`SCH-013`)
+- `GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-progression-rules` (`academic.view`)
+- `POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-progression-rules` (`academic_progression.manage`, `PROMOTE` / `GRADUATE` / `RETAIN` / `ALTERNATIVE_PATHWAY`)
+- `POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-progression-rules/{rule_id}/activate` (`academic_progression.manage`)
+- `POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-progression-rules/{rule_id}/retire` (`academic_progression.manage`)
+- `GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-progression-rules/preview` (`academic.view`, read-only `as_of` pathway resolution)
+
+### Typed Institutional Policies, School Settings & Approval Policy Rules (`SCH-020`, `SCH-014`)
+- `GET /api/v1/organizations/{organization_id}/policy-definitions` (`policy.view`)
+- `GET /api/v1/organizations/{organization_id}/policies`, `POST .../policies`, `PATCH .../policies/{version_id}`, `POST .../policies/{version_id}/activate`, `POST .../policies/{version_id}/retire`, `GET .../policies/resolve` (`policy.view` / `policy.manage`, 6-tier precedence)
+- `GET /api/v1/organizations/{organization_id}/school-settings`, `POST .../school-settings`, `POST .../school-settings/{setting_id}/retire`, `GET .../school-settings/resolve` (`policy.view` / `policy.manage`)
+- `GET /api/v1/organizations/{organization_id}/approval-policy-rules`, `POST .../approval-policy-rules`, `POST .../approval-policy-rules/{rule_id}/activate`, `POST .../approval-policy-rules/{rule_id}/retire` (`policy.view` / `approval_policy.manage`)

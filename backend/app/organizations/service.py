@@ -19,7 +19,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
 from typing import Any, TypeVar
-from zoneinfo import available_timezones
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -43,11 +42,13 @@ from app.organizations.models import (
     STANDALONE_SCHOOL_ORGANIZATION,
     TRUST_ORGANIZATION,
     Campus,
+    CampusAdministrator,
     Organization,
     School,
     SchoolCampusAssignment,
 )
 from app.platform.service import require_platform_owner
+from app.organizations.timezones import local_date_for_timezone, validate_iana_timezone
 from app.validation import code_value, date_value, email_value, text_value
 
 _UNCHANGED: Any = object()
@@ -88,10 +89,7 @@ class _Gate:
 
 
 def _timezone(value: object) -> str:
-    name = text_value(value, "timezone", 64)
-    if name not in available_timezones():
-        raise InvalidInput("timezone is not a known IANA time zone.")
-    return name
+    return validate_iana_timezone(value)
 
 
 def _campus_code(value: object) -> str | None:
@@ -661,44 +659,16 @@ def update_organization_for_user(
     correlation_id: str | None = None,
 ) -> Organization:
     """Authorize a tenant user and apply a partial profile/contact update."""
-    from app.audit.denials import record_refusal
-    from app.authz.models import OrganizationMembership
-    from app.platform.models import PlatformOperator
+    from app.organizations._guards import require_active_tenant_user
 
-    with session.begin():
-        is_operator = (
-            session.scalar(select(PlatformOperator.id).where(PlatformOperator.user_id == user_id))
-            is not None
-        )
-        org_row = session.execute(
-            select(OrganizationMembership.id, Organization.status)
-            .join(Organization, Organization.id == OrganizationMembership.organization_id)
-            .where(
-                OrganizationMembership.organization_id == organization_id,
-                OrganizationMembership.user_id == user_id,
-                OrganizationMembership.membership_status == ACTIVE,
-            )
-            .limit(1)
-        ).one_or_none()
-
-    if is_operator:
-        record_refusal(session, None, "organization.update", "PLATFORM_FORBIDDEN")
-        raise AccessDenied("Platform operators cannot edit customer Trust profiles.")
-
-    ctx_kwargs: dict[str, Any] = {
-        "actor_user_id": user_id,
-        "organization_id": organization_id,
-        "scope": ScopeType.TENANT,
-    }
-    if correlation_id:
-        ctx_kwargs["correlation_id"] = correlation_id
-    ctx = AuthContext(**ctx_kwargs)
-    if org_row is None:
-        record_refusal(session, ctx, "organization.update", "NOT_PERMITTED")
-        raise AccessDenied("Not permitted.")
-    if org_row[1] != ACTIVE:
-        record_refusal(session, ctx, "organization.update", "ORGANIZATION_INACTIVE")
-        raise AccessDenied("Organization is not active.")
+    ctx = require_active_tenant_user(
+        session,
+        user_id,
+        organization_id,
+        action_code="organization.update",
+        platform_message="Platform operators cannot edit customer Trust profiles.",
+        correlation_id=correlation_id,
+    )
 
     return update_organization(
         session,
@@ -765,13 +735,14 @@ def update_school(
     school_code: str = _UNCHANGED,
     legal_name: str = _UNCHANGED,
     display_name: str = _UNCHANGED,
+    timezone: str | None = _UNCHANGED,
     status: str = _UNCHANGED,
     contact_email: str | None = _UNCHANGED,
     contact_phone: str | None = _UNCHANGED,
     contact_address: str | None = _UNCHANGED,
 ) -> School:
-    """Names and contact details need ``school.manage`` for that school; code and
-    status are organization-level (``school.administer``)."""
+    """Names, contact details and timezone need ``school.manage`` for that school; code and
+    status need ``school.administer`` (organization-level or for that school)."""
     _tenant(context)
     details: dict[str, str | None] = {}
     structure: dict[str, str] = {}
@@ -779,6 +750,11 @@ def update_school(
         details["legal_name"] = text_value(legal_name, "legal_name", 200)
     if display_name is not _UNCHANGED:
         details["display_name"] = text_value(display_name, "display_name", 200)
+    if timezone is not _UNCHANGED:
+        if timezone is None or (isinstance(timezone, str) and not timezone.strip()):
+            details["timezone"] = None
+        else:
+            details["timezone"] = _timezone(timezone)
     for name, value in (
         ("contact_email", contact_email),
         ("contact_phone", contact_phone),
@@ -795,19 +771,62 @@ def update_school(
         record = _find(session, School, organization.id, school_id)
         # A school the actor cannot see does not exist for them.
         if not (access.allows("school.view", school_id) or access.allows("school.manage", school_id)
-                or access.allows("school.administer")):
+                or access.allows("school.administer", school_id)):
             record = None
         record = _found(record, School)
         if details or not structure:
             access.require("school.manage", school_id)
         if structure:
-            access.require("school.administer")
+            access.require("school.administer", school_id)
         _check_version(record, expected_row_version)
+        if record.status != ACTIVE and structure.get("status") != ACTIVE:
+            raise Conflict("Inactive schools cannot be modified until reactivated.")
         changed = changes_between(record, details | structure)
         for name, value in (details | structure).items():
             setattr(record, name, value)
         if changed:
             tenant_event(session, context, "school.updated", record, changes=changed)
+    return record
+
+
+def transition_school_lifecycle(
+    session: Session,
+    context: AuthContext,
+    school_id: int,
+    *,
+    target_status: str,
+    reason: str,
+    expected_row_version: int,
+) -> School:
+    """Explicitly deactivate or reactivate a School with reason and optimistic locking (SCH-004)."""
+    _tenant(context)
+    clean_status = _status(target_status)
+    clean_reason = text_value(reason, "reason", 500)
+    with _tenant_change(session, context) as (organization, gate):
+        access = gate()
+        record = _find(session, School, organization.id, school_id, lock="update")
+        if not (
+            access.allows("school.view", school_id)
+            or access.allows("school.manage", school_id)
+            or access.allows("school.administer", school_id)
+        ):
+            record = None
+        record = _found(record, School)
+        access.require("school.administer", school_id)
+        _require_active(organization)
+        _check_version(record, expected_row_version)
+        if record.status == clean_status:
+            raise Conflict(f"School is already {clean_status}.")
+        previous = record.status
+        record.status = clean_status
+        action = "school.deactivated" if clean_status == INACTIVE else "school.reactivated"
+        tenant_event(
+            session,
+            context,
+            action,
+            record,
+            changes={"status": {"from": previous, "to": clean_status}, "reason": clean_reason},
+        )
     return record
 
 
@@ -819,6 +838,9 @@ def create_campus(
     name: str,
     campus_code: str | None = None,
     address: dict[str, Any] | None = None,
+    school_id: int | None = None,
+    starts_on: date | None = None,
+    ends_on: date | None = None,
 ) -> Campus:
     _tenant(context)
     values = {
@@ -826,17 +848,198 @@ def create_campus(
         "name": text_value(name, "name", 180),
         "address_json": _address(address),
     }
+    if starts_on is not None:
+        starts_on = date_value(starts_on, "starts_on")
+    if ends_on is not None:
+        ends_on = date_value(ends_on, "ends_on")
+    if starts_on is not None and ends_on is not None and ends_on <= starts_on:
+        raise InvalidInput("ends_on must be after starts_on.")
+
     with _tenant_change(session, context) as (organization, gate):
-        gate().require("campus.manage")
+        if school_id is not None:
+            school = _find(session, School, organization.id, school_id, lock="update")
+            access = gate()
+            access.require("campus.manage", school_id)
+            access.require("campus_assignment.manage", school_id)
+            _require_active(organization)
+            school = _found(school, School)
+            if school.status != ACTIVE:
+                raise Conflict("The school must be active.")
+            assign_start = (
+                starts_on
+                if starts_on is not None
+                else local_date_for_timezone(school.timezone or organization.timezone)
+            )
+            if ends_on is not None and ends_on <= assign_start:
+                raise InvalidInput("ends_on must be after starts_on.")
+            record = Campus(organization_id=organization.id, **values)
+            session.add(record)
+            session.flush()
+            assignment = SchoolCampusAssignment(
+                organization_id=organization.id,
+                school_id=school_id,
+                campus_id=record.id,
+                starts_on=assign_start,
+                ends_on=ends_on,
+            )
+            session.add(assignment)
+            tenant_event(
+                session,
+                context,
+                "campus.created",
+                record,
+                changes={"campus_code": record.campus_code, "name": record.name, "school_id": school_id},
+            )
+            tenant_event(
+                session,
+                context,
+                "school_campus_assignment.created",
+                assignment,
+                changes={"campus_id": record.id, "starts_on": assign_start, "ends_on": ends_on},
+            )
+        else:
+            gate().require("campus.manage")
+            _require_active(organization)
+            record = Campus(organization_id=organization.id, **values)
+            session.add(record)
+            tenant_event(
+                session,
+                context,
+                "campus.created",
+                record,
+                changes={"campus_code": record.campus_code, "name": record.name},
+            )
+    return record
+
+
+def _is_campus_administrator(
+    session: Session, organization_id: int, campus_id: int, user_id: int
+) -> bool:
+    from app.authz.models import OrganizationMembership
+
+    return (
+        session.scalar(
+            select(CampusAdministrator.id)
+            .join(
+                OrganizationMembership,
+                (OrganizationMembership.organization_id == CampusAdministrator.organization_id)
+                & (OrganizationMembership.id == CampusAdministrator.membership_id),
+            )
+            .where(
+                CampusAdministrator.organization_id == organization_id,
+                CampusAdministrator.campus_id == campus_id,
+                CampusAdministrator.status == ACTIVE,
+                OrganizationMembership.user_id == user_id,
+                OrganizationMembership.membership_status == ACTIVE,
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
+@authority_operation
+@guarded("campus_administrator.grant")
+def grant_campus_administrator(
+    session: Session,
+    context: AuthContext,
+    *,
+    campus_id: int,
+    membership_id: int,
+) -> CampusAdministrator:
+    from app.authz.access import durable_access
+    from app.authz.models import OrganizationMembership
+
+    _tenant(context)
+    with _tenant_change(session, context, exclusive=True) as (organization, gate):
+        access = gate()
+        if not (access.allows("campus.manage") or access.allows("campus.manage_shared")):
+            raise AccessDenied("Not permitted: campus.manage or campus.manage_shared.")
+        needed = {"campus.manage"} if access.allows("campus.manage") else {"campus.manage_shared"}
+        if not durable_access(session, context).allows(next(iter(needed))):
+            raise AccessDenied("Temporary authority cannot grant permanent campus administrator delegation.")
         _require_active(organization)
-        record = Campus(organization_id=organization.id, **values)
+        _found(_find(session, Campus, organization.id, campus_id), Campus)
+        member = session.scalar(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == organization.id,
+                OrganizationMembership.id == membership_id,
+            )
+        )
+        if member is None:
+            raise NotFound("OrganizationMembership not found.")
+        if member.user_id == context.actor_user_id:
+            raise AccessDenied(
+                "Cannot grant campus administrator delegation to yourself.",
+                reason="SELF_ASSIGNMENT",
+            )
+        if member.membership_status != ACTIVE:
+            raise Conflict("The member is not active.")
+        existing = session.scalar(
+            select(CampusAdministrator.id).where(
+                CampusAdministrator.organization_id == organization.id,
+                CampusAdministrator.campus_id == campus_id,
+                CampusAdministrator.membership_id == membership_id,
+                CampusAdministrator.status == ACTIVE,
+            )
+        )
+        if existing is not None:
+            raise Conflict("Member is already a campus administrator for this campus.")
+        record = CampusAdministrator(
+            organization_id=organization.id,
+            campus_id=campus_id,
+            membership_id=membership_id,
+            created_by_user_id=context.actor_user_id,
+        )
         session.add(record)
         tenant_event(
             session,
             context,
-            "campus.created",
+            "campus_administrator.granted",
             record,
-            changes={"campus_code": record.campus_code, "name": record.name},
+            changes={"campus_id": campus_id, "membership_id": membership_id},
+        )
+    return record
+
+
+@authority_operation
+@guarded("campus_administrator.revoke")
+def revoke_campus_administrator(
+    session: Session,
+    context: AuthContext,
+    *,
+    campus_id: int,
+    admin_id: int,
+    expected_row_version: int,
+) -> CampusAdministrator:
+    from app.db.columns import UTC_NOW
+
+    _tenant(context)
+    with _tenant_change(session, context, exclusive=True) as (organization, gate):
+        access = gate()
+        if not (access.allows("campus.manage") or access.allows("campus.manage_shared")):
+            raise AccessDenied("Not permitted: campus.manage or campus.manage_shared.")
+        _require_active(organization)
+        record = session.scalar(
+            select(CampusAdministrator).where(
+                CampusAdministrator.organization_id == organization.id,
+                CampusAdministrator.campus_id == campus_id,
+                CampusAdministrator.id == admin_id,
+            )
+        )
+        if record is None:
+            raise NotFound("CampusAdministrator not found.")
+        _check_version(record, expected_row_version)
+        if record.status != ACTIVE:
+            raise Conflict("Campus administrator delegation is already revoked.")
+        record.status = "REVOKED"
+        record.revoked_at = session.scalar(select(UTC_NOW))
+        tenant_event(
+            session,
+            context,
+            "campus_administrator.revoked",
+            record,
+            changes={"campus_id": campus_id, "membership_id": record.membership_id},
         )
     return record
 
@@ -864,8 +1067,43 @@ def update_campus(
     if status is not _UNCHANGED:
         changes["status"] = _status(status)
     with _tenant_change(session, context) as (organization, gate):
-        gate().require("campus.manage")
-        record = _found(_find(session, Campus, organization.id, campus_id), Campus)
+        record = _find(session, Campus, organization.id, campus_id, lock="update")
+        access = gate()
+        record = _found(record, Campus)
+        _require_active(organization)
+        if not access.allows("campus.manage"):
+            rows = session.execute(
+                select(
+                    SchoolCampusAssignment.school_id,
+                    SchoolCampusAssignment.ends_on,
+                    School.timezone,
+                )
+                .join(
+                    School,
+                    (School.organization_id == SchoolCampusAssignment.organization_id)
+                    & (School.id == SchoolCampusAssignment.school_id),
+                )
+                .where(
+                    SchoolCampusAssignment.organization_id == organization.id,
+                    SchoolCampusAssignment.campus_id == campus_id,
+                    SchoolCampusAssignment.status == ACTIVE,
+                )
+            ).all()
+            active_schools = {
+                sid
+                for sid, ends_on, sch_tz in rows
+                if ends_on is None or ends_on > local_date_for_timezone(sch_tz or organization.timezone)
+            }
+            if len(active_schools) > 1:
+                if not access.allows("campus.manage_shared") and not (
+                    _is_campus_administrator(session, organization.id, campus_id, context.actor_user_id)
+                    and any(access.allows("campus.manage", sid) for sid in active_schools)
+                ):
+                    access.require("campus.manage_shared")
+            elif len(active_schools) == 1:
+                access.require("campus.manage", next(iter(active_schools)))
+            else:
+                access.require("campus.manage")
         _check_version(record, expected_row_version)
         changed = changes_between(record, changes)
         for field, value in changes.items():
@@ -898,15 +1136,63 @@ def assign_campus(
         raise InvalidInput("ends_on must be after starts_on.")
     model = SchoolCampusAssignment
 
+    from app.db.columns import UTC_NOW
+
     with _tenant_change(session, context) as (organization, gate):
         organization_id = context.organization_id
+        # Lock Campus first in UPDATE mode so concurrent assignments from different Schools
+        # to the same Campus serialize and cannot bypass the shared-Campus check.
+        campus = _find(session, Campus, organization_id, campus_id, lock="update")
         school = _find(session, School, organization_id, school_id, lock="update")
-        campus = _find(session, Campus, organization_id, campus_id, lock="share")
-        gate().require("campus_assignment.manage", school_id)
+        access = gate()
+        access.require("campus_assignment.manage", school_id)
         school, campus = _found(school, School), _found(campus, Campus)
         _require_active(organization)
         if school.status != ACTIVE or campus.status != ACTIVE:
             raise Conflict("The school and the campus must both be active.")
+        now_utc = session.scalar(select(UTC_NOW))
+        if (
+            not access.allows("campus_assignment.manage")
+            and not access.allows("campus.manage_shared")
+            and not _is_campus_administrator(session, organization_id, campus_id, context.actor_user_id)
+        ):
+            visible_to_school = session.scalar(
+                select(SchoolCampusAssignment.id)
+                .where(
+                    SchoolCampusAssignment.organization_id == organization_id,
+                    SchoolCampusAssignment.school_id == school_id,
+                    SchoolCampusAssignment.campus_id == campus_id,
+                    SchoolCampusAssignment.status == ACTIVE,
+                )
+                .limit(1)
+            )
+            if visible_to_school is None:
+                raise AccessDenied(
+                    "Assigning an unassociated or invisible campus requires campus.manage_shared "
+                    "or organization-wide authority."
+                )
+            other_rows = session.execute(
+                select(SchoolCampusAssignment.ends_on, School.timezone)
+                .join(
+                    School,
+                    (School.organization_id == SchoolCampusAssignment.organization_id)
+                    & (School.id == SchoolCampusAssignment.school_id),
+                )
+                .where(
+                    SchoolCampusAssignment.organization_id == organization_id,
+                    SchoolCampusAssignment.campus_id == campus_id,
+                    SchoolCampusAssignment.school_id != school_id,
+                    SchoolCampusAssignment.status == ACTIVE,
+                )
+            ).all()
+            if any(
+                e is None or e > local_date_for_timezone(tz or organization.timezone, at=now_utc)
+                for e, tz in other_rows
+            ):
+                raise AccessDenied(
+                    "Assigning a campus used by another school requires campus.manage_shared "
+                    "or organization-wide authority."
+                )
 
         # Half-open periods overlap when each starts before the other ends.
         overlap = select(model.id).where(
@@ -943,10 +1229,11 @@ def assign_campus(
 def _assignment_change(
     session: Session, context: object, school_id: int, assignment_id: int
 ) -> Iterator[SchoolCampusAssignment]:
-    with _tenant_change(session, context) as (_, gate):
+    with _tenant_change(session, context) as (organization, gate):
         organization_id = context.organization_id
         school = _find(session, School, organization_id, school_id, lock="update")
         gate().require("campus_assignment.manage", school_id)
+        _require_active(organization)
         _found(school, School)
         record = _found(
             _find(session, SchoolCampusAssignment, organization_id, assignment_id),
@@ -959,6 +1246,24 @@ def _assignment_change(
         yield record
 
 
+def _assignment_dates(session: Session, record: SchoolCampusAssignment) -> tuple[date, bool]:
+    """The School's local today, and whether the row was only recorded today (F-12).
+
+    A row recorded today is still a data-entry correction: nothing before today relied on it.
+    """
+    from app.db.columns import UTC_NOW
+
+    zone = session.execute(
+        select(School.timezone, Organization.timezone)
+        .join(Organization, Organization.id == School.organization_id)
+        .where(School.organization_id == record.organization_id, School.id == record.school_id)
+    ).one()
+    timezone_name = zone[0] or zone[1]
+    today = local_date_for_timezone(timezone_name, at=session.scalar(select(UTC_NOW)))
+    recorded = local_date_for_timezone(timezone_name, at=record.created_at)
+    return today, recorded >= today
+
+
 @guarded("school_campus_assignment.end")
 def end_assignment(
     session: Session,
@@ -967,6 +1272,7 @@ def end_assignment(
     school_id: int,
     assignment_id: int,
     ends_on: date,
+    expected_row_version: int | None = None,
 ) -> SchoolCampusAssignment:
     """Set the first day the school no longer uses the campus.
 
@@ -975,10 +1281,34 @@ def end_assignment(
     _tenant(context)
     ends_on = date_value(ends_on, "ends_on")
     with _assignment_change(session, context, school_id, assignment_id) as record:
+        if expected_row_version is not None:
+            _check_version(record, expected_row_version)
         if ends_on <= record.starts_on:
             raise InvalidInput("ends_on must be after starts_on.")
         if record.ends_on is not None and ends_on >= record.ends_on:
             raise Conflict("An end date can only be moved earlier.")
+        today, recorded_today = _assignment_dates(session, record)
+        if ends_on < today and not recorded_today:
+            raise Conflict(
+                "An assignment cannot be ended in the past; coverage already in effect is preserved."
+            )
+        from app.academics.planning_models import AcademicCampusAssociation, AcademicFacilityAssociation
+
+        for model in (AcademicCampusAssociation, AcademicFacilityAssociation):
+            dangling = session.scalar(
+                select(model.id).where(
+                    model.organization_id == record.organization_id,
+                    model.school_id == school_id,
+                    model.campus_id == record.campus_id,
+                    model.status == ACTIVE,
+                    (model.effective_to.is_(None)) | (model.effective_to > ends_on),
+                )
+                # F-22: locking read sees associations committed while this end waited
+                # on the School row lock (association creation shares that lock).
+                .with_for_update(read=True)
+            )
+            if dangling is not None:
+                raise Conflict("Retire or shorten dependent academic associations before ending this Campus assignment.")
         changed = changes_between(record, {"ends_on": ends_on})
         record.ends_on = ends_on
         tenant_event(
@@ -989,10 +1319,36 @@ def end_assignment(
 
 @guarded("school_campus_assignment.cancel")
 def cancel_assignment(
-    session: Session, context: AuthContext, *, school_id: int, assignment_id: int
+    session: Session,
+    context: AuthContext,
+    *,
+    school_id: int,
+    assignment_id: int,
+    expected_row_version: int | None = None,
 ) -> SchoolCampusAssignment:
     """Void a row recorded in error. It stays in the history."""
     with _assignment_change(session, context, school_id, assignment_id) as record:
+        if expected_row_version is not None:
+            _check_version(record, expected_row_version)
+        today, recorded_today = _assignment_dates(session, record)
+        if record.starts_on < today and not recorded_today:
+            raise Conflict(
+                "This assignment has already been in effect; end it instead of cancelling it."
+            )
+        from app.academics.planning_models import AcademicCampusAssociation, AcademicFacilityAssociation
+
+        for model in (AcademicCampusAssociation, AcademicFacilityAssociation):
+            dangling = session.scalar(
+                select(model.id).where(
+                    model.organization_id == record.organization_id,
+                    model.school_id == school_id,
+                    model.campus_id == record.campus_id,
+                    model.status == ACTIVE,
+                )
+                .with_for_update(read=True)
+            )
+            if dangling is not None:
+                raise Conflict("Retire dependent academic associations before cancelling this Campus assignment.")
         record.status = CANCELLED
         tenant_event(session, context, "school_campus_assignment.cancelled", record)
     return record

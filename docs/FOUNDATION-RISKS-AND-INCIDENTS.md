@@ -158,6 +158,27 @@ Nothing here is an approved product decision.
 - Do not weaken or skip the tests involved to obtain a green run.
 - Any entry changes to *resolved* only with a reproduction, a stated cause and evidence.
 
+### `INDEPENDENT-AUTHORITY-REMEDIATION-001` (`R1`/`R2`) — Assessment Disposition (15 December 2026)
+
+- **Closed in DB & Backend (`322/322` + `33/33` overlapping disposable MariaDB `0027` runs; persistent `school_erp_dev` activated at `0027` under `R2`):** `F-01` (approval & support-grant workspace isolation), `F-02` (workspace docstring), `F-03` (`CHOICE` mandatory context selection), `F-04` (`CampusAdministrator` durable/non-self/admin-list safeguards), `F-05` (`assign_campus` `FOR UPDATE` Campus locking + invisible-Campus refusal), `F-06` (`revoke_assignment` `school_filter` `None` vs `frozenset()`), `F-07` (`FOUNDATION-API-REFERENCE.md` schema alignment), `F-09` (`set_membership_status` TENANT-only), `F-10` (DB `UTC_NOW` timezone consistency), `F-11` (`0027` `uq_auth_session_user_id`, `fk_workspace_context_user_session`, `ix_workspace_context_status_expires`; School-owned role assignment scope remains application-enforced in `authz/service.py` & `members.py` without a DB constraint, and all future assignment mutation paths must use those safeguards), `F-12` (atomic `update_role_bundle` + strict `revoke_governing_principal_for_user`), and `F-13` (active-only `PlatformOperator` workspace entry).
+- **Deferred by approved scope:** `F-08` (Frontend workspace/UI integration & `web/tests/contract/openapi.json` sync — assigned to Claude Code), School-level privacy design, permanent School closure, and future module permissions.
+- **Pending Product Owner decision:** Governing Principal cardinality (`F-11` — whether to enforce one active governing Principal per School).
+
+### `PRODUCT-SCOPE-REVISION-001` — Open acceptance concerns for the expanded Foundation (15 December 2026)
+
+These are **OPEN technical acceptance concerns** raised by the independent `FOUNDATION-GAP-ASSESSMENT-001`. They are not defects confirmed in accepted code. They must be resolved before final acceptance of the affected implementation.
+
+- **`RISK-SF-001` — Capacity source-of-truth overlap (OPEN).** The candidate `0029` `school_setting` key `default_section_capacity`, the accepted `0028` `academic_section.capacity`, and future annual capacity plans (`SCH-026`) could become competing capacity authorities. Recommended separation is recorded in [ARCHITECTURE-DECISIONS.md](ARCHITECTURE-DECISIONS.md#school-foundation-005--candidate-school-foundation-completion-15-december-2026). Precedence depends on Product Owner decision `G-6`.
+- **`RISK-SF-002` — Working-pattern and calendar source-of-truth overlap (OPEN).** The candidate `0029` settings `working_days`, `day_start_time` and `day_end_time`, the unvalidated free-form `academic_year.calendar_settings_json` (`0028`), future working patterns and shifts (`SCH-027`), and calendar entries could become competing authorities. Free-form calendar settings must not become an independent authority.
+- **`RISK-SF-003` — `SCH-015` partial scope: RESOLVED (15 December 2026, `SCHOOL-FOUNDATION-005-R1`).**
+  - **Cause:** previously issued School workspace contexts kept inherited mutating permissions after their School became inactive.
+  - **Fix:** corrected in `backend/app/authz/access.py`, with tests in `backend/tests/test_school_foundation_005.py`.
+  - **Evidence:** focused disposable `4/0/0` (`school-erp-verify-68c65d3d`); the Technical Architect accepted the `SCH-015` technical closure.
+  - **Still open:** School-level privacy-request ownership and permanent School closure remain separately deferred capabilities, with open product and legal design. `RISK-SF-001` and `RISK-SF-002` stay open.
+- **`RISK-SF-004` — No durable job infrastructure (OPEN dependency).** No durable job framework exists in source (`OPS-003` pending). Document expiry and renewal reminders and asynchronous imports (`SCH-029`, `TRUST-017`, `SCH-034`) must either work without it or bring `OPS-003` forward under separate authorization. Do not assume it exists.
+- **`RISK-SF-005` — Accumulated candidate migration chain (OPEN, managed by `MIG-01`–`MIG-05`).** Holding `0029` and later School Foundation candidates until Stage 6 increases the size of the eventual persistent activation. MariaDB DDL is not transactional, so a mid-chain failure can leave an intermediate state. Mitigations: individual traceable revisions; complete-chain disposable verification for every batch; full populated-chain rehearsal; verified and restored pre-migration backup; sequential controlled execution; backup-based recovery ([ENGINEERING-STANDARDS.md §6A.5](ENGINEERING-STANDARDS.md#6a5-controlled-recovery)). The application must never run against `school_erp_dev` at an incompatible revision.
+- **Verification-environment observation (process).** Repeated HTTP `503` responses from the AI model provider during agent sessions are a provider or tooling availability condition. They are not application test failures and must never be recorded as product defects or passing evidence. They must not trigger a blind relaunch of verification processes that are already running (see [ENGINEERING-STANDARDS.md](ENGINEERING-STANDARDS.md) §6).
+
 ---
 
 ## Part II — Incident register (preserved source)
