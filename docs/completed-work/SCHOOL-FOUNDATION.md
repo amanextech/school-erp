@@ -14,13 +14,13 @@ Four states are reported separately and none implies another.
 
 | State | School Foundation today |
 |---|---|
-| **Implemented** | Database and Backend for `SCH-001`–`SCH-035` (tracker: `SCH-014`, `SCH-024`, `SCH-027` Backend still marked Pending). Migrations `0029`–`0035` are candidates. |
+| **Implemented** | Database and Backend for `SCH-001`–`SCH-035` (tracker: `SCH-014`, `SCH-024`, `SCH-027` Backend still marked Pending). Migrations `0029`–`0035` are activated on the development database. |
 | **Verified** | On disposable MariaDB only. The last full Backend suite (`2,041` passed) predates later changes; later changes were verified by focused selections (§H). |
-| **Persistently activated** | Through `0028` only. `0029`–`0035` are **not** activated. |
+| **Persistently activated** | Through **`0035`** on `school_erp_dev` (16 December 2026, `MIG-EXCEPTION-0035`), ahead of acceptance. |
 | **Accepted** | As before (`SCH-015` `R1` technical closure). The residual remediation, the `SCH-015`/`024`/`027` corrections, the authorization clock and the two `0035` corrections await acceptance. The Stage 6 milestone is **not** accepted. |
 | **Production ready** | **No.** See §I. |
 
-Git: `HEAD` `61138fc` contains the School Foundation work up to `0034` and the residual remediation. The `SCH-015`/`024`/`027` corrections, the authorization clock, `0035`, the later corrections and this documentation pass are **uncommitted**.
+Git: `d30d033` (committed and pushed, 16 December) contains this work. The `Migration state` column below names the revision that introduced each capability; all are now applied to `school_erp_dev`.
 
 ## A2. Tracker status of the 35 activities (read-only, 16 December 2026)
 
@@ -67,14 +67,14 @@ Git: `HEAD` `61138fc` contains the School Foundation work up to `0034` and the r
 ## B. Current Implementation Summary
 - **Implemented & Verified (`SCHOOL-FOUNDATION-003` + `AUTHORITY-ALIGNMENT-001` + `R1`):** `School` (including nullable `timezone` override inheriting `organization.timezone`), `Campus`, `CampusAdministrator` (resource-specific shared-Campus delegation), `SchoolCampusAssignment`, `Organization.organization_type` (`TRUST` vs. `STANDALONE_SCHOOL`), `onboarding_status` (`0018`, `0019`), `WorkspaceContext` (`0026`, activated, session-bound with `AuthContext.tenant_only` & mixed-authority isolation), School-owned `Role` (`scope_type`/`school_id`), Governing Principal protection (`is_governing_principal`, strictly non-delegable `school_principal.manage`), `campus.manage_shared`, `GET /api/v1/auth/workspaces`, `POST /api/v1/auth/workspaces/select`, `POST /api/v1/organizations/standalone-school`, `GET/POST /api/v1/organizations/{id}/schools`, `GET/PATCH /api/v1/organizations/{id}/schools/{school_id}`, `GET/POST /api/v1/organizations/{id}/schools/{school_id}/campuses`, `.../campuses/{campus_id}`, `GET/POST /api/v1/organizations/{id}/campuses`, `GET/PATCH /api/v1/organizations/{id}/campuses/{campus_id}`, `GET/POST /api/v1/organizations/{id}/campuses/{campus_id}/administrators`, `POST .../administrators/{admin_id}/revoke`, `GET /api/v1/organizations/{id}/campus-assignments[/{assignment_id}]`, `GET/POST /api/v1/organizations/{id}/schools/{school_id}/campus-assignments`, `POST .../end`, `POST .../cancel`, `POST .../schools/{school_id}/members/{membership_id}/remove`, `GET/POST .../schools/{school_id}/governing-principals[/{assignment_id}/revoke]`, school-scoped `Access` filtering, least-privilege `TrustShell` (`DEF-P3-001`), permission-aware School `<Select>` (`OBS-P3-001`), and Next.js `/trusts/onboard-school` + `/trusts/[trustId]/schools` UI.
 - **Implemented & Verified (`SCHOOL-FOUNDATION-004`, DB & Backend, `0028`, persistently activated 15 December 2026):** Configurable Academic Foundation (`app/academics/`, `api/academics.py`, `api/academic_schemas.py`): `AcademicBoard`, `AcademicTemplate`, `AcademicTemplateVersion` (`CBSE`, `CISCE`, `GSEB` starter templates), versioned/effective-dated `SchoolAcademicConfig` (with `from-template` cloning, `source_config_id` cloning, `ACTIVATE`/`ARCHIVE`, and `is_locked_for_history` immutability), `AcademicYear` (`DRAFT`/`ACTIVE`/`CLOSED`/`ARCHIVED`, dynamic School timezone inheritance/override), `AcademicTerm`, `AcademicCalendarEntry`, `AcademicDepartment` (School-owned, independent of class hierarchy), `AcademicStream`, `AcademicLevel` (cycle-checked parent hierarchy), `AcademicClass`, and `AcademicSection` (optional stream, capacity), plus `academic.view`, `academic.manage`, and `academic_calendar.manage` permissions.
-- **CANDIDATE — implemented and verified as reported by the implementation agent, awaiting Technical Architect acceptance (`SCHOOL-FOUNDATION-005`, DB & Backend, `0029` not activated):** *(The design details below are proposed engineering choices until accepted. Agent-reported evidence: `259/259` unit and structural tests and `686/686` focused disposable MariaDB tests. The runs may overlap and are not a unique-test count.)*
+- **CANDIDATE — implemented and verified as reported by the implementation agent, awaiting Technical Architect acceptance (`SCHOOL-FOUNDATION-005`, DB & Backend; `0029` activated 16 December by exception):** *(The design details below are proposed engineering choices until accepted. Agent-reported evidence: `259/259` unit and structural tests and `686/686` focused disposable MariaDB tests. The runs may overlap and are not a unique-test count.)*
   - `SCH-020` (`app/policies/`): `PolicyDefinition` (6 starter definitions, including `SYSTEM_ONLY` `security.audit_trail_required` and non-mandatory `legal.student_record_retention_years`), `PolicyVersion` (versioned, effective-dated, `scope_key` computed uniqueness, `VERIFIED` guard for mandatory `LEGAL` rules, 6-tier deterministic precedence `SYSTEM_MANDATORY -> MANDATORY_LEGAL -> TRUST_MANDATORY -> SCHOOL_OVERRIDE -> TRUST_DEFAULT -> SYSTEM_DEFAULT`).
   - `SCH-014` (`app/policies/`, `app/approvals/`): typed `SchoolSetting` (effective-dated, Trust inheritance/non-overridable guard) and configurable `ApprovalPolicyRule` (`0` seeded by default, `DRAFT -> ACTIVE -> RETIRED`, integrated into `create_approval_request` with separation-of-duties and workspace isolation).
   - `SCH-013` (`app/academics/`): `AcademicProgressionRule` (`PROMOTE`, `GRADUATE`, `RETAIN`, `ALTERNATIVE_PATHWAY`, contradiction guard on active default `PROMOTE`, cross-config/inactive-target refusal, read-only `resolve_progression_for_user` preview).
   - `SCH-004` & `SCH-015` (`app/organizations/service.py`, `app/authz/workspaces.py`, `app/academics/service.py`): explicit `transition_school_lifecycle` (`POST /schools/{school_id}/lifecycle` with `reason`, `expected_row_version`, `school.deactivated`/`school.reactivated` audit events), `INACTIVE` School workspace permission stripping to `.view` only (`select_workspace_context`), and active-School guards on School operational mutations while preserving historical `.view` reads.
   - Candidate migration `0029_school_foundation_completion.py` (`5` new tables, `4` new permissions `academic_progression.manage`, `policy.view`, `policy.manage`, `approval_policy.manage` granted only to `TENANT_SUPER_ADMIN`, downgrade refusal on customer data/custom grants; `65` total tables, `29` permissions).
 - **Persistent Migrations (`0026`, `0027`, `0028`):** `0026`, `0027`, and `0028` (`0028_academic_foundation.py`, activated 15 December 2026 under `SCHOOL-FOUNDATION-004-R2`) are activated on `school_erp_dev` (`60` tables, `25` permissions, `56` `school_erp_dev` grants, `3` starter boards/templates/versions, `alembic check` clean, pre/post backups & disposable restores verified; legacy `school_erp_test` untouched at `0019`). Candidate migration `0029` awaits Product Owner activation. Note: existing ordinary QA School Administrators require explicit permission grants when ready; School-owned role assignment scope is enforced at the application layer (`authz/service.py`, `members.py`); Governing Principal cardinality remains a pending Product Owner decision.
-- **Remaining Development** (position of 16 December 2026): milestone acceptance and controlled activation of `0029`–`0035`; consolidated Frontend integration and `web/tests/contract/openapi.json` synchronization; deferred School-level privacy-request ownership and permanent School closure; School context in the application bar for Schools inside a Trust. See §A1, §I and §J.
+- **Remaining Development** (position of 16 December 2026): milestone acceptance; consolidated Frontend integration and `web/tests/contract/openapi.json` synchronization; deferred School-level privacy-request ownership and permanent School closure; School context in the application bar for Schools inside a Trust. See §A1, §I and §J.
 
 ### 16 December 2026 — work since the last documentation checkpoint
 
@@ -115,6 +115,8 @@ The assessor found no other material defect in what it reviewed, and states its 
 
 **Corrections (`WITNESS-DOWNGRADE-CORRECTION-0035`).** (1) Witness writes are locked across threads and processes; a failed write suspends time-limited assignments; the last-administrator guard refuses when it cannot judge. (2) `0035` refuses to downgrade once the clock holds history.
 
+**Activation update (16 December 2026, later the same day):** candidate labels in the dated entries above and below describe the position before `MIG-EXCEPTION-0035`. Activation does not make any of this accepted.
+
 ## C. Capability-Level Status Matrix
 
 | Capability | Database | Backend | Frontend | Unit Tests | Integration Tests | Browser Acceptance | Runtime Readiness | Owner Acceptance | Overall Status |
@@ -126,7 +128,7 @@ The assessor found no other material defect in what it reviewed, and states its 
 | School Timezone & Local Calendar (`SCH-019`) | IMPLEMENTED (`0026`, activated: nullable `school.timezone`) | IMPLEMENTED (dynamic inheritance, set/clear override, per-School `local_date_for_timezone`) | NOT STARTED | VERIFIED (`test_school_foundation_003_unit.py`) | VERIFIED (`test_authority_alignment_001.py`) | N/A | VERIFIED (disposable `0026`) | Pending milestone acceptance (`0026` activated) | **IMPLEMENTED (DB & Backend)** |
 | School-Scoped Permissions & Least-Privilege Shell | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED (`DEF-P3-001` `TrustShell` + `OBS-P3-001` selector) | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE | VERIFIED (`phase3-regression`, `phase4-security`, `closure-verification`) | VERIFIED (disposable) | Accepted for dev (`FOUNDATION-REGRESSION-REMEDIATION-001`) | **IMPLEMENTED** |
 | Academic Structure, Board Templates, Years/Terms/Calendars, Departments/Streams, Configuration History (`SCH-010`, `SCH-011`, `SCH-012`, `SCH-017`, `SCH-018`) | IMPLEMENTED (`0028`, activated) | IMPLEMENTED | NOT STARTED (Stage 9) | VERIFIED FOR TESTED SCOPE | VERIFIED (`SCHOOL-FOUNDATION-004` `R1` `646/646` disposable) | N/A | VERIFIED (persistent `0028` activation) | Pending milestone acceptance | **IMPLEMENTED (DB & Backend)** |
-| School Lifecycle (`SCH-004`), Progression (`SCH-013`), Settings & Approval Rules (`SCH-014`), Policies & Precedence (`SCH-020`) | CANDIDATE (`0029`, not activated; held until Stage 6, `MIG-02`) | CANDIDATE | NOT STARTED | Reported `259/259` | Reported `686/686` | N/A | Rehearsal reported PASS | **Pending** (capacity and calendar ownership checks) | **CANDIDATE** |
+| School Lifecycle (`SCH-004`), Progression (`SCH-013`), Settings & Approval Rules (`SCH-014`), Policies & Precedence (`SCH-020`) | CANDIDATE (`0029`; activated 16 December by exception) | CANDIDATE | NOT STARTED | Reported `259/259` | Reported `686/686` | N/A | Rehearsal reported PASS | **Pending** (capacity and calendar ownership checks) | **CANDIDATE** |
 | School Data Access & Administrative Workflows (`SCH-015`) | IMPLEMENTED (candidate `0029`) | IMPLEMENTED (`R1` inactive-School context correction) | NOT STARTED | Reported | `R1` `4/4` (`school-erp-verify-68c65d3d`) | N/A | Not activated (`MIG-02`) | **Technical closure ACCEPTED** (Technical Architect, `R1`) | **IMPLEMENTED (DB & Backend, approved administrative scope)**. School-level privacy-request ownership and permanent School closure are separately deferred |
 | Expanded scope `SCH-021`–`SCH-035` | CANDIDATE (`0030`–`0034`) | IMPLEMENTED (tracker: `SCH-024`, `SCH-027` Pending) | NOT STARTED | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE (disposable; §H) | N/A | Not activated (`MIG-02`) | **Pending** | **CANDIDATE** |
 
@@ -173,12 +175,11 @@ Evidence root: `D:\School-ERP-Verification-Evidence\`. Counts overlap and must n
 
 ## I. Outstanding Gaps and Limitations
 
-**Before persistent activation** (procedure: [ENGINEERING-STANDARDS.md](../ENGINEERING-STANDARDS.md) §6A.8)
-- Independent acceptance of the two `0035` corrections; acceptance of the other 16 December passes.
-- Closure or classification of confirmed actionable defects under the zero-known-defect rule.
-- Acceptance of the expanded School Foundation milestone (`MIG-02`); `RISK-SF-001` and `RISK-SF-002` are still open in the records.
-- Explicit Product Owner approval; a fresh backup if `school_erp_dev` has changed since 16 December 19:26.
-- Recommended: commit the uncommitted work first, because an activated migration must not change.
+**Deferred by `MIG-EXCEPTION-0035` to milestone acceptance** (activation already performed, 16 December 2026)
+- Independent re-check of the two `0035` corrections; acceptance of the other 16 December passes.
+- Assessment finding F4 and the known limitations below.
+- `RISK-SF-001` and `RISK-SF-002` remain open.
+- Application sign-in and permission checks on `0035` have not been run.
 
 **Product Owner decisions open** (none approved)
 
@@ -210,7 +211,7 @@ Earlier open decisions stand: `G-2`–`G-7`, Governing Principal cardinality, Sc
 ## J. Dependencies and Next Work
 1. Independent re-check of the two `0035` corrections.
 2. Product Owner decisions above, at least those that could change the schema (L-3).
-3. Acceptance of the School Foundation Database and Backend milestone (Stage 6), then consolidated activation of `0029`–`0035` (§6A.8).
+3. Acceptance of the School Foundation Database and Backend milestone (Stage 6). Activation of `0029`–`0035` was done ahead of it by exception.
 4. Expanded Trust Foundation (`TRUST-015`–`019`, Stages 7–8), then the consolidated Foundation Frontend (Stage 9, starting with `web/tests/contract/openapi.json` synchronization) and final acceptance (Stage 10).
 - **Cross-module dependencies:** `OPS-003` durable jobs are not implemented. Admissions, Student Management and Fees are not started.
 
@@ -218,4 +219,4 @@ Earlier open decisions stand: `G-2`–`G-7`, Governing Principal cardinality, Sc
 See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md) (`FOUNDATION-FIX-001`, `DB-MIGRATION-001`, `FOUNDATION-REGRESSION-REMEDIATION-001`).
 
 ## L. Maintenance Metadata
-- **Last Updated:** 2026-12-16 | **Last Activity:** documentation reconciliation of the 16 December Database and Backend work | **Baseline:** `61138fc` + uncommitted | **Workstream:** School Foundation
+- **Last Updated:** 2026-12-16 | **Last Activity:** activation of `0029`–`0035` recorded | **Baseline:** `d30d033` | **Workstream:** School Foundation

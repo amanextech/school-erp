@@ -1,6 +1,6 @@
 # VEENAKSHARA — Current Project Status
 
-**Last Updated:** 2026-12-16 — documentation reconciliation: School Foundation Database and Backend implemented for all 35 activities (candidate migrations `0029`–`0035`, **not activated**), residual remediation, `SCH-015`/`024`/`027` corrections, authorization clock, independent assessment and two corrections. Acceptance, activation and production readiness are **outstanding**. Earlier history: [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md).
+**Last Updated:** 2026-12-16 — `0029`–`0035` **activated on `school_erp_dev`** under a development-only exception (`MIG-EXCEPTION-0035`). School Foundation is implemented for all 35 activities in Database and Backend; **acceptance and production readiness are outstanding**. Earlier history: [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md).
 
 This is the single authoritative status entry point. "Implemented" describes code; "verified" describes executed tests; "accepted" describes Product Owner acceptance. They are not interchangeable.
 
@@ -13,11 +13,11 @@ This is the single authoritative status entry point. "Implemented" describes cod
 | **Product** | **VEENAKSHARA** (वीणाक्षर; Gujarati વીણાક્ષર) — School Management ERP, AMANEX Tech Services LLP. Identity rules: [BRAND-GUIDELINES.md](../BRAND-GUIDELINES.md). Technical identifiers (repository, packages, API paths, databases) keep their "School ERP" names. |
 | **Release 1 scope** | Admissions, Student Management and Student Fee Management, plus the shared Authentication, Trust, School and Platform foundations ([PRODUCT-SCOPE.md](../PRODUCT-SCOPE.md)). **Foundation MVP scope revised 15 December 2026 (`PRODUCT-SCOPE-REVISION-001`):** 19 Trust Foundation activities (`TRUST-001`–`019`) and 35 School Foundation activities (`SCH-001`–`035`), 54 in total; `TRUST-020`–`022` deferred. Authoritative inventory: [PRODUCT-SCOPE.md — Foundation MVP Scope](../PRODUCT-SCOPE.md#foundation-mvp-scope--revised-15-december-2026-product-scope-revision-001). |
 | **Long-term catalogue** | Approved Master Product Module Catalogue — 4 core foundation modules, 18 business modules in 5 business catalogues, 1 internal Platform Administration module (23 modules), 15 shared capabilities, 3 application interfaces. Authoritative list only in [PRODUCT-SCOPE.md](../PRODUCT-SCOPE.md#master-product-module-catalogue--approved-10-december-2026). Catalogue inclusion is not implementation authorization. |
-| **Current development priority** | **School Foundation Stage 6: acceptance, then consolidated activation.** Implemented and verified on disposable databases; **not accepted, not activated, not production ready**. Next: independent re-check of the two `0035` corrections, Product Owner decisions, milestone acceptance, then activation of `0029`–`0035` (`MIG-02`, `MIG-03`). Admissions, Student Management and Student Fees are not authorized. |
+| **Current development priority** | **School Foundation Stage 6 acceptance.** Activated on the development database ahead of acceptance by exception; **not accepted, not production ready**. Next: application sign-in check on `0035`, independent re-check of the `0035` corrections, Product Owner decisions, milestone acceptance. Admissions, Student Management and Student Fees are not authorized. |
 | **Technology stack** | Python `3.13.18`, FastAPI `0.165.2`, SQLAlchemy, Alembic; Next.js `16.5.0`, React `19.3.1`, TypeScript `5.9.3`; MariaDB `11.8.10` (Docker); `uv` + `pnpm`; Playwright `1.65.2` with installed Microsoft Edge for browser acceptance. |
-| **Repository** | `D:\School-ERP`, branch `main`, `HEAD` `61138fc` (16 December 2026), with uncommitted `SCH-015`/`024`/`027` corrections, authorization clock, migration `0035`, `0035` corrections and documentation. |
-| **Alembic migration head** | Revision states (`MIG-04`): repository head **`0035`** (`0035_authorization_clock.py`, candidate); latest verified candidate **`0035`**; persistent `school_erp_dev` **`0028`**; accepted implementation scope through `SCHOOL-FOUNDATION-004` plus the `SCH-015` closure; persistently activated scope through `0028`. |
-| **Persistent `school_erp_dev`** | Revision **`0028`**, **`60`** tables (`CHECK:211, FOREIGN KEY:130, PRIMARY KEY:60, UNIQUE:76`), **`25`** institutional permissions, **`59`** `role_permission` rows, **`56`** `school_erp_dev` table grants (`school_erp_app` `18`, `school_erp_authority` `38`), `alembic check` clean (`SCHOOL-FOUNDATION-004-R2`, 15 December 2026). Verified pre- and post-`0028` backups in `%LOCALAPPDATA%\SchoolERP\backups\SCHOOL-FOUNDATION-004-R2\`. **Demonstration legal documents published (`LEGAL-DEMO-001`, 2026-12-11):** 7 public documents, version `1.0-demo`, enforcement off ([PRIVACY-AND-DATA-PROTECTION.md](../PRIVACY-AND-DATA-PROTECTION.md) §11). **`PLATFORM-ACCOUNT-001` / `QA-SETUP-001` (2026-12-11, authorized):** 5 synthetic development identities, VEENAKSHARA QA Education Trust and VEENAKSHARA QA School. |
+| **Repository** | `D:\School-ERP`, branch `main`, `d30d033` committed and pushed (16 December 2026). Documentation of the activation is uncommitted. |
+| **Alembic migration head** | Revision states (`MIG-04`): repository head **`0035`**; latest verified **`0035`**; persistent `school_erp_dev` **`0035`**; accepted implementation scope through `SCHOOL-FOUNDATION-004` plus the `SCH-015` closure; persistently activated scope through `0035`, partly ahead of acceptance. |
+| **Persistent `school_erp_dev`** | Revision **`0035`** (activated 16 December 2026), **`95`** tables, **`43`** permissions, **`95`** `role_permission` rows, 2 clock triggers, `alembic check` clean. Pre and post backups restore-verified ([INFRASTRUCTURE-AND-DATABASE.md](INFRASTRUCTURE-AND-DATABASE.md)). Application sign-in not yet checked on `0035`. |
 | **Legacy `school_erp_test`** | Revision `0019`, `38` tables (`INC-001` historical state); untouched; retirement deferred. |
 
 ## B. Latest Verification Evidence
@@ -53,6 +53,7 @@ This is the single authoritative status entry point. "Implemented" describes cod
 | `SCH-015`/`024`/`027` (2026-12-16) | **`1,219` passed / 0** (28-file selection) | disposable | `SCH-015-024-027-CLOSURE-001` | Not a full suite. |
 | `0028 -> 0035` rehearsal and grants (2026-12-16) | Restore of the verified `school_erp_dev` backup, upgrade, `alembic check`, data and permission checks, grant verification: PASS | disposable | `DB-REHEARSAL-0035`, `DB-GRANTS-0035` | No persistent database changed. |
 | `0035` corrections (2026-12-16) | `870` run, `867` passed, `3` test-side failures; `11` rerun passed; rehearsal repeated, `26`/`26` checks, downgrade refused, `0` fresh-install schema differences | disposable | `WITNESS-DOWNGRADE-CORRECTION-0035` | Not independently re-checked. |
+| `0028 -> 0035` persistent activation (2026-12-16) | Schema, data preservation, privileges, clock and triggers, `alembic check`: PASS; post backup restored identically | **persistent `school_erp_dev`** | `DB-ACTIVATION-0035` | Application sign-in not checked. |
 | Hosted CI (GitHub Actions) | **Not established** | — | — | Fast/Full CI have not yet qualified the foundation; record results only from actual hosted runs. |
 
 ## C. Workstream Status
@@ -109,7 +110,7 @@ From [FOUNDATION-RISKS-AND-INCIDENTS.md](../FOUNDATION-RISKS-AND-INCIDENTS.md); 
 - **`RISK-001`** — OPEN — MONITORING (intermittent sole-admin recovery conflict).
 - **`RISK-002-B`** — OPEN — MONITORING (intermittent authorization fixture failures); parent `RISK-002` stays OPEN / MONITORING.
 - **`RISK-002-A`** — EXPLAINED — not an active database corruption defect (MariaDB error 123 / SQL 1020 snapshot-isolation contention).
-- **`RISK-004`** — authorization depended on the database clock; CORRECTED by the authorization clock (candidate `0035`), production time source not qualified.
+- **`RISK-004`** — authorization depended on the database clock; CORRECTED and active on `school_erp_dev` (`0035`); production time source not qualified.
 - **`RISK-005`** — assessment finding F1 (clock witness) and `0035` downgrade; CORRECTED, independent re-check outstanding.
 - **`RISK-006`** — migration recovery relies on backups (`0026`, `0029`–`0035`).
 - **`RISK-SF-001`**, **`RISK-SF-002`** — OPEN.
@@ -137,7 +138,7 @@ From [FOUNDATION-RISKS-AND-INCIDENTS.md](../FOUNDATION-RISKS-AND-INCIDENTS.md); 
 - **Native mobile applications** (APP-02, APP-03).
 - **Remaining School Foundation:** see [SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md) §I. *The list below is the superseded 15 December position:*
   - Final acceptance of `SCHOOL-FOUNDATION-005`, which needs `RISK-SF-001` and `RISK-SF-002` resolved. The `SCH-015` closure is already accepted (`R1`). School-level privacy ownership and permanent School closure remain separately deferred.
-  - Consolidated persistent activation of the School Foundation migration chain (`0029` onward) only after the Stage 6 milestone is accepted (`MIG-02`, `MIG-03`).
+  - *(Done 16 December 2026 by exception.)* Consolidated persistent activation of the School Foundation migration chain.
   - `SCH-021`–`SCH-035` (Stages 1–5).
   - The School Foundation independent assessment (Stage 6).
   - The consolidated Frontend for all School capabilities (Stage 9). Campus, assignment, academic, policy and settings capabilities exist in the Backend but have no Frontend yet.
@@ -147,13 +148,14 @@ From [FOUNDATION-RISKS-AND-INCIDENTS.md](../FOUNDATION-RISKS-AND-INCIDENTS.md); 
 
 ## H. Next Activity
 
-1. **Independent re-check** of the two `0035` corrections.
-2. **Product Owner decisions** L-1 to L-5 and the other open questions ([SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md) §I).
-3. **Stage 6 acceptance**, then **consolidated activation** of `0029`–`0035` under [ENGINEERING-STANDARDS.md](../ENGINEERING-STANDARDS.md) §6A.8, with explicit approval.
-4. **Expanded Trust Foundation** (Stages 7–8), **consolidated Frontend** (Stage 9), **final Foundation acceptance** (Stage 10).
-5. **Git checkpoints** at the Product Owner's discretion; agents perform no Git writes without authorization.
+1. **Start the application on `school_erp_dev`** and check administrator sign-in and permissions (not done at activation).
+2. **Independent re-check** of the two `0035` corrections.
+3. **Product Owner decisions** L-1 to L-5 and the other open questions ([SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md) §I).
+4. **Stage 6 acceptance**, including the items deferred by `MIG-EXCEPTION-0035`.
+5. **Expanded Trust Foundation** (Stages 7–8), **consolidated Frontend** (Stage 9), **final Foundation acceptance** (Stage 10).
+6. **Git checkpoints** at the Product Owner's discretion; agents perform no Git writes without authorization.
 
-> **Do not point the application at `school_erp_dev` (`0028`) with the current working tree:** it needs `0035`, and without it every permission check is refused.
+> `school_erp_dev` is at `0035`. Do not run code older than `d30d033` against it.
 
 ## I. Continuation Instructions for New Sessions
 

@@ -360,7 +360,7 @@ These are **requirements to be addressed** by the privacy and legal activities. 
 
 ## 14. Security requirements for the expanded Foundation scope (`PRODUCT-SCOPE-REVISION-001`, 15 December 2026)
 
-**Status (16 December 2026):** these are requirements. `SCH-021`–`SCH-035` are now implemented as **candidates** (not activated); a requirement-by-requirement evidence matrix has **not** been compiled and the production arrangements (storage, scanner, retention) are not selected, so this section still claims no control as qualified. `TRUST-015`–`TRUST-019` are not started. The requirements apply to `SCH-021`–`SCH-035` and `TRUST-015`–`TRUST-019` ([PRODUCT-SCOPE.md](PRODUCT-SCOPE.md#foundation-mvp-scope--revised-15-december-2026-product-scope-revision-001)). Each implementation assignment must show focused evidence for the requirements it touches.
+**Status (16 December 2026):** these are requirements. `SCH-021`–`SCH-035` are now implemented and applied to the development database (16 December, ahead of acceptance); a requirement-by-requirement evidence matrix has **not** been compiled and the production arrangements (storage, scanner, retention) are not selected, so this section still claims no control as qualified. `TRUST-015`–`TRUST-019` are not started. The requirements apply to `SCH-021`–`SCH-035` and `TRUST-015`–`TRUST-019` ([PRODUCT-SCOPE.md](PRODUCT-SCOPE.md#foundation-mvp-scope--revised-15-december-2026-product-scope-revision-001)). Each implementation assignment must show focused evidence for the requirements it touches.
 
 **Ownership and isolation**
 - Every record carries its organization, and its School where School-owned, with tenant-aware composite keys.
@@ -413,9 +413,9 @@ These are **requirements to be addressed** by the privacy and legal activities. 
 **Audit**
 - Every change of institutional, document, branding, numbering, configuration, facility and capacity data is recorded through the existing tenant audit framework.
 
-## 15. Authorization clock and administrator protection (16 December 2026, candidate `0035`)
+## 15. Authorization clock and administrator protection (16 December 2026, `0035`)
 
-**Status:** implemented and verified on disposable MariaDB; design approved by the Product Owner; **not accepted, activated or production qualified.**
+**Status:** implemented and verified on disposable MariaDB; design approved by the Product Owner; activated on `school_erp_dev`; **not accepted or production qualified.**
 
 **Problem.** Assignment periods were judged by the database clock. A backward step refused new grants, or revived ended ones.
 

@@ -1,7 +1,7 @@
 # VEENAKSHARA — Current Project Handover & Continuation Guide
 
-**Prepared:** 2026-12-16 (documentation reconciliation: School Foundation Database and Backend implemented with candidate migrations `0029`–`0035`; **not accepted, not activated, not production ready**)
-**Repository:** `D:\School-ERP` (branch `main`, `HEAD` `61138fc` + uncommitted `SCH-015`/`024`/`027` corrections, authorization clock, `0035` and documentation)
+**Prepared:** 2026-12-16 (`0029`–`0035` activated on `school_erp_dev` by development-only exception; School Foundation **not accepted, not production ready**)
+**Repository:** `D:\School-ERP` (branch `main`, `d30d033` pushed; activation documentation uncommitted)
 **Authority:** Self-contained continuation document for a new Solution Architect (ChatGPT) conversation or implementation agent. **Do not reopen accepted milestones or repeat completed codebase audits without new evidence of a regression.**
 
 ---
@@ -19,8 +19,8 @@
 
 ## 2. Current Database Revision & Schema Status
 
-- **Repository Alembic Head (candidate):** **`0035`** (`95` tables, `43` permissions on an upgraded copy). `0029`–`0035` are **not activated**; they are activated together after Stage 6 acceptance (`MIG-02`, `MIG-03`) by the runbook in [ENGINEERING-STANDARDS.md](ENGINEERING-STANDARDS.md) §6A.8. The current working tree **must not** run against `school_erp_dev`: every permission check would be refused.
-- **Persistent `school_erp_dev` (`school-erp-mariadb`, healthy):** **`0028`** (`0028_academic_foundation.py`, activated `0027 -> 0028` on 15 December 2026 under `SCHOOL-FOUNDATION-004-R2`), **`60`** tables (`CHECK:211, FOREIGN KEY:130, PRIMARY KEY:60, UNIQUE:76`), **`25`** permissions, **`59`** `role_permission` rows, **`56`** `school_erp_dev` table grants (`school_erp_app` `18`, `school_erp_authority` `38`), `academic_board=3`, `academic_template=3`, `academic_template_version=3`, `0` School academic sample rows, `alembic check` clean. Verified pre/post `0028` backups in `%LOCALAPPDATA%\SchoolERP\backups\SCHOOL-FOUNDATION-004-R2\`. Note: existing QA School Administrators require explicit permission grants when ready.
+- **Repository Alembic Head:** **`0035`**, activated on `school_erp_dev` on 16 December 2026 (`MIG-EXCEPTION-0035`). Never rewrite `0029`–`0035`.
+- **Persistent `school_erp_dev` (`school-erp-mariadb`):** **`0035`**, `95` tables, `43` permissions, `95` `role_permission` rows, authorization clock with 2 triggers, `alembic check` clean; pre and post backups restore-verified ([INFRASTRUCTURE-AND-DATABASE.md](completed-work/INFRASTRUCTURE-AND-DATABASE.md)). Application sign-in is not yet checked on `0035`. Do not run code older than `d30d033` against it.
 - **Legacy `school_erp_test`:** Untouched at `0019` (`38` tables, `25` table grants); retirement deferred.
 
 ---
@@ -63,8 +63,8 @@
 
 ## 5. Recommended Next Milestone & Pending Qualification
 
-- **Current position (16 December 2026):** Stage 6 (acceptance and activation) has not passed. All 35 School activities have Database work (tracker: DB 35, Backend 32, Frontend 4). An independent assessment returned **BLOCKED — CORRECTION REQUIRED**; its High finding and the destructive `0035` downgrade are corrected and self-verified, not yet re-checked. Details, open decisions and limitations: [SCHOOL-FOUNDATION.md](completed-work/SCHOOL-FOUNDATION.md).
-- **Next:** re-check of the corrections → Product Owner decisions → milestone acceptance → approved activation → Trust Foundation (`TRUST-015`–`019`) → consolidated Frontend → final acceptance.
+- **Current position (16 December 2026):** Stage 6 acceptance has not passed. Migrations were activated ahead of it by exception. All 35 School activities have Database work (tracker: DB 35, Backend 32, Frontend 4). The independent assessment's High finding and the destructive `0035` downgrade are corrected and self-verified, not yet re-checked. Details: [SCHOOL-FOUNDATION.md](completed-work/SCHOOL-FOUNDATION.md).
+- **Next:** application sign-in check → re-check of the corrections → Product Owner decisions → milestone acceptance → Trust Foundation (`TRUST-015`–`019`) → consolidated Frontend → final acceptance.
 
   No Admissions, Student Management or Student Fees implementation is authorized.
 - **Operating model (`AGENTS.md`):**

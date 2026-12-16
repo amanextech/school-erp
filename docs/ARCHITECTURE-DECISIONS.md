@@ -685,3 +685,14 @@ The code behaves as below. **None of it is an approved product decision.**
 | L-4 | Backdated settings, policies, patterns and shifts are refused | Keep, or an audited initial-load path |
 | L-5 | `0026` cannot be downgraded | Accept restore-from-backup |
 | — | Draft-year calendar entries affect real dates; open-ended Campus patterns apply again after reassignment; retired subjects keep offerings | Confirm or change |
+
+## MIG-EXCEPTION-0035 — Early activation of `0029`–`0035` on `school_erp_dev` (16 December 2026)
+
+**Approved by the Product Owner, 16 December 2026** ("Approve with exception"), to this wording:
+
+> Development-only exception: activate 0029–0035 on school_erp_dev before School Foundation acceptance. The unrechecked F1 correction, finding F4 and the known limitations are deferred to that acceptance. This is not acceptance or production approval.
+
+- **Basis:** [ENGINEERING-STANDARDS.md](ENGINEERING-STANDARDS.md) §6A.2, genuine integration requirement: the committed code (`d30d033`) needs `0035`.
+- **Departs from:** `MIG-02` (activation after the expanded School Foundation milestone) and §6A.4 items 1–2, for this activation only. `MIG-02` and `MIG-03` otherwise stand.
+- **Deferred to acceptance:** independent re-check of the F1 correction, finding F4, and the known limitations in [SCHOOL-FOUNDATION.md](completed-work/SCHOOL-FOUNDATION.md) §I. The open decisions L-1 to L-5 are **not** decided by this exception.
+- **Consequence:** `0029`–`0035` are now activated migrations and are never rewritten; corrections need new revisions.

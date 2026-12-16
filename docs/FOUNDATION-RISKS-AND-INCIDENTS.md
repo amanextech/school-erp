@@ -13,7 +13,7 @@
 | RISK-002-A | EXPLAINED — NOT AN ACTIVE DATABASE CORRUPTION DEFECT | MariaDB 11.8 handler error 123 (`HA_ERR_RECORD_CHANGED`) / SQL 1020 is expected snapshot-isolation contention, mapped to `ConcurrentUpdate`; no corruption was identified. |
 | RISK-002-B | OPEN — MONITORING | Intermittent authorization fixture failures: historical `AccessDenied campus.manage`, plus `AccessDenied support_grant.view` with empty tenant access in run `school-erp-verify-3c8e95da` (recorded by GIT-RECON-001). Root cause unconfirmed; no cross-tenant bypass demonstrated. |
 | RISK-003 | RESOLVED for exposed invitation flow | First-admin appointment uses verified-email invitation; placeholder helpers remain internal only. |
-| RISK-004 | CORRECTED IN CANDIDATE — NOT ACTIVATED | Authorization depended on the database clock (grants refused or revived after a step). Authorization clock, `0035`. Persistent `school_erp_dev` still has the old behaviour. |
+| RISK-004 | CORRECTED — ACTIVE IN DEVELOPMENT | Authorization depended on the database clock (grants refused or revived after a step). Authorization clock, `0035`, activated on `school_erp_dev` 16 December 2026. Production time source not qualified. |
 | RISK-005 | CORRECTED — INDEPENDENT RE-CHECK OUTSTANDING | Assessment finding F1 (unsynchronised witness, guard could fail open) and destructive `0035` downgrade. |
 | RISK-006 | OPEN — LIMITATION | Recovery from activation failure relies on backups. |
 | RISK-SF-001 / 002 | OPEN | Capacity and calendar source-of-truth overlap (below). |
@@ -198,6 +198,10 @@ These are **OPEN technical acceptance concerns** raised by the independent `FOUN
 **RISK-SF-001 / 002 / 005.** Still OPEN. Candidate implementations of capacity plans, patterns and shifts exist; the ownership and precedence decisions (`G-6`) are not recorded. The accumulated chain is now `0029`–`0035`.
 
 **Verification limit.** No full Backend suite has run on the final source (last: `2,041` passed before later changes).
+
+---
+
+**Activation (16 December 2026).** `0029`–`0035` were applied to `school_erp_dev` under `MIG-EXCEPTION-0035`; earlier "candidate" wording in this section predates it. `RISK-005` stays open for re-check, `RISK-SF-001`/`002` stay open, and `RISK-006` now applies to the development database: `0035` refuses downgrade, so recovery is restore from backup.
 
 ---
 

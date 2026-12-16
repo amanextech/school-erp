@@ -92,6 +92,7 @@ Technical design must not silently introduce new business policies.
 **Status update, 16 December 2026** (the sequence itself is unchanged; the table's last column is the 15 December position):
 - Stages 0–5: School Foundation Database and Backend **implemented and verified on disposable databases**; acceptance not recorded.
 - Stage 6: **in progress**. Independent assessment returned BLOCKED — CORRECTION REQUIRED; corrections made, re-check, Product Owner decisions, acceptance and consolidated activation (`0029`–`0035`) outstanding.
+- Later on 16 December, `0029`–`0035` were activated on `school_erp_dev` by development-only exception (`MIG-EXCEPTION-0035`); Stage 6 **acceptance** is still outstanding.
 - Stages 7–10: not started.
 
 | Stage | Assignment | Activities | Content and boundaries | Status (15 Dec 2026) |

@@ -18,7 +18,7 @@
 >
 > **PLATFORM-BACKEND-004 & PLATFORM-COMPLETION-001 & PLATFORM-AUDIT-REMEDIATION-001 — 14 December 2026.** Completes Platform Administration APIs under `/api/v1/platform`: `GET /security-events` (`PLAT-032`), `/emergency-suspensions` & paginated `/emergency-suspensions/overdue` (`PLAT-034`, `A02-08`), `/operators/{id}/recovery-{status,reset}` & `/recovery-cases` (including `POST /recovery-cases/{id}/execute`, `PLAT-030`, `A02-11`), `POST /operator-invitations/{id}/retry-delivery` (`A02-01`), `GET /support-grants?state=` (`A02-06`), `GET /approvals` with derived `EXPIRED` status (`PLAT-035`, `A02-04`), and shared `_date_range` `date.max` validation (`A02-09`). Authoritative consolidated OpenAPI contract is synchronized at [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json).
 
-> **16 December 2026 — candidate Backend (`0029`–`0035`, not activated).** Part VII records the `SCH-021`–`SCH-035` routes and the behaviour changes made since Part VI. This supersedes the revision figures in the status paragraph above: repository head `0035`, persistent `school_erp_dev` `0028`. [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json) is **not** synchronized with these routes; the live Backend OpenAPI schema is authoritative until the Frontend pass regenerates it.
+> **16 December 2026 — Backend `0029`–`0035` (activated on `school_erp_dev`, not accepted).** Part VII records the `SCH-021`–`SCH-035` routes and the behaviour changes made since Part VI. This supersedes the revision figures in the status paragraph above: repository head and persistent `school_erp_dev` both `0035`. [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json) is **not** synchronized with these routes; the live Backend OpenAPI schema is authoritative until the Frontend pass regenerates it.
 
 ## Navigation
 
@@ -410,9 +410,9 @@ Pending Frontend work (not implemented in Backend-only passes): workspace discov
 
 ---
 
-## Part VII — Expanded School Foundation APIs (`SCH-021`–`SCH-035`, candidate `0029`–`0035`)
+## Part VII — Expanded School Foundation APIs (`SCH-021`–`SCH-035`, `0029`–`0035`)
 
-**Status:** implemented, verified on disposable databases, **not activated, not accepted, not production ready.** This is a route inventory, not a field-level contract; request and response schemas come from the live OpenAPI schema. All paths are under `/api/v1`. **S** = `/organizations/{organization_id}/schools/{school_id}`.
+**Status:** implemented, verified on disposable databases, activated on `school_erp_dev`, **not accepted, not production ready.** This is a route inventory, not a field-level contract; request and response schemas come from the live OpenAPI schema. All paths are under `/api/v1`. **S** = `/organizations/{organization_id}/schools/{school_id}`.
 
 ### Regulatory profile, affiliations and committees (`SCH-021`, `022`, `028`)
 Permissions: `school_regulatory.view` / `manage` / `verify`, `committee.view` / `manage`.

@@ -269,7 +269,9 @@ Before the first production release, evaluate whether a consolidated clean-insta
 
 ---
 
-### 6A.8 Activation and recovery runbook for `0028` → `0035` (prepared 16 December 2026; **not authorized**)
+### 6A.8 Activation and recovery runbook for `0028` → `0035` (executed on `school_erp_dev` 16 December 2026 under `MIG-EXCEPTION-0035`)
+
+The execution record is in [INFRASTRUCTURE-AND-DATABASE.md](completed-work/INFRASTRUCTURE-AND-DATABASE.md). Keep the steps for recovery and for any other environment; each new activation needs its own approval.
 
 **Before**
 1. All §6A.4 preconditions met and recorded.

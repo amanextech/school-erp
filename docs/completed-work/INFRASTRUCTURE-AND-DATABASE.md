@@ -166,6 +166,30 @@ On an upgraded copy of `school_erp_dev`: `95` tables, permissions `25` → `43`,
 - **`0035` corrections:** rehearsal repeated from the same backup: downgrade to `0034` and `0028` refused with nothing changed; `26`/`26` checks; `0` application-schema differences from a fresh install; reload returned an identical `0028` copy. Only `0035` differs from the previously rehearsed migration files. Evidence: `WITNESS-DOWNGRADE-CORRECTION-0035\`.
 - **Activation:** technically rehearsed; **blocked** on the §6A.4 preconditions. Runbook: [ENGINEERING-STANDARDS.md](../ENGINEERING-STANDARDS.md) §6A.8.
 
+### 16 December 2026 — `0029`–`0035` activated on `school_erp_dev`
+
+This supersedes the earlier revision-state tables and the "blocked" activation entry above. Authority: `MIG-EXCEPTION-0035` ([ARCHITECTURE-DECISIONS.md](../ARCHITECTURE-DECISIONS.md)). Baseline `d30d033`.
+
+| Item | Result |
+|---|---|
+| Persistent `school_erp_dev` | **`0035`** |
+| Preflight | Revision `0028`; migration files match the rehearsal; no other connection; `436` privilege rows equal to the baseline; data identical to the rehearsal source |
+| Execution | Grant step A, then `0029` to `0035` one revision at a time, then grant step B (`313` privilege rows added, none revoked, equal to the rehearsed result) |
+| Schema | `95` tables, `43` permissions, `95` `role_permission` rows; structure identical to the rehearsed `0035`; `alembic check` clean |
+| Data | Every `0028` row in `59` tables present column for column (`alembic_version` excluded); `36` new grants, all Tenant Super Admin |
+| Clock | One row, both marks equal to the newest role assignment's creation; both triggers present; lowering either mark and deleting the row refused |
+| Legacy `school_erp_test`, application code, services | Not touched |
+| Not performed | Application sign-in and permission checks (no application was started) |
+
+Backups (restricted folder `D:\School-ERP-Verification-Evidence\DB-ACTIVATION-0035\backup\`):
+
+| File | Bytes | SHA-256 | Restore check |
+|---|---:|---|---|
+| `school_erp_dev_pre_0029_20261216_215645.sql` (`0028`) | `316949` | `5B32CEB7C6DCE88EB892AD17F76A52A8D67C104A52384053FD7BD71E99870490` | Identical to source |
+| `school_erp_dev_post_0035_20261216_215953.sql` (`0035`) | `440450` | `72545B533AD2B4817F95656BE294AF3C7797D25B53E6371373F2179D89D49D89` | Identical to source |
+
+Logs: `DB-ACTIVATION-0035\preflight\` and `\execute\`. After restoring the `0035` backup, run `python -m app.authz.clock_admin recover` before serving.
+
 ## I. Outstanding Gaps and Limitations
 - **Design Gap:** FastAPI does not check `alembic_version` against head at startup (`DB-ARCH-001`).
 - **Design Gap:** `SCHOOL_ERP_PERSISTENT_BACKUP_VERIFIED=1` is a boolean env flag rather than a verified dump-file check.
@@ -181,4 +205,4 @@ On an upgraded copy of `school_erp_dev`: `95` tables, permissions `25` → `43`,
 See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md) (`Checkpoint 001`, `Checkpoint 002`, `INC-001`, `FOUNDATION-RCA-002`, `DB-ARCH-001`, `DB-MIGRATION-001`, `FOUNDATION-CLOSURE-002`, `DB-MIGRATION-002`).
 
 ## L. Maintenance Metadata
-- **Last Updated:** 2026-12-16 | **Last Activity:** documentation reconciliation (candidate chain `0029`–`0035`; earlier sections are dated history) | **Baseline:** `61138fc` + uncommitted | **Workstream:** Infrastructure & Database
+- **Last Updated:** 2026-12-16 | **Last Activity:** `0029`–`0035` activated on `school_erp_dev` under `MIG-EXCEPTION-0035` (earlier sections are dated history) | **Baseline:** `d30d033` | **Workstream:** Infrastructure & Database
