@@ -21,13 +21,12 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 
-from sqlalchemy import and_, func, or_, select, true
+from sqlalchemy import and_, func, select, true
 from sqlalchemy.orm import Session
 
 from app.audit.denials import guarded
 from app.audit.events import changes_between, security_change, tenant_event
 from app.authz.access import (
-    assignment_started,
     Access,
     current_school_memberships,
     delegation_sources,
@@ -35,6 +34,15 @@ from app.authz.access import (
     lock_organization,
     not_suspended,
     resolve,
+)
+from app.authz.clock import (
+    Marks,
+    TimeUnverified,
+    assignment_in_force,
+    assignment_lapsed,
+    assignment_not_ended,
+    assignment_started,
+    current_marks,
 )
 from app.authz.context import AuthContext, ScopeType
 from app.authz.models import (
@@ -86,8 +94,32 @@ def _change(session: Session, context: object) -> Iterator[tuple[Organization, A
         yield organization, access
 
 
+def _administrator_marks(session: Session) -> Marks:
+    """The marks, or a refusal. Unknown marks must never read as "no administrators"."""
+    marks = current_marks(session)
+    if marks.started_through is None:
+        raise TimeUnverified("Administrators cannot be checked right now.")
+    return marks
+
+
 def count_administrators(session: Session, organization_id: int) -> int:
     """People who currently hold the protected role and can actually use it."""
+    return _count_administrators(
+        session, organization_id, assignment_in_force(_administrator_marks(session))
+    )
+
+
+def _may_be_administered(session: Session, organization_id: int) -> bool:
+    """Without a verified time: someone holds the role who may or may not still be in date."""
+    marks = _administrator_marks(session)
+    return not marks.verified and bool(
+        _count_administrators(
+            session, organization_id, (assignment_started(marks), assignment_not_ended(marks))
+        )
+    )
+
+
+def _count_administrators(session: Session, organization_id: int, conditions: tuple) -> int:
     return session.scalar(
         select(func.count(func.distinct(OrganizationMembership.user_id)))
         .select_from(RoleAssignment)
@@ -111,8 +143,7 @@ def count_administrators(session: Session, organization_id: int) -> int:
             Role.is_system_role,
             RoleAssignment.scope_type == ScopeType.TENANT.value,
             RoleAssignment.status == ACTIVE,
-            assignment_started(),
-            or_(RoleAssignment.ends_at.is_(None), RoleAssignment.ends_at > UTC_NOW),
+            *conditions,
             OrganizationMembership.membership_status == ACTIVE,
             UserAccount.account_status == ACTIVE,
             not_suspended(UserAccount.id),
@@ -124,9 +155,17 @@ def count_administrators(session: Session, organization_id: int) -> int:
 def keeping_an_administrator(session: Session, organization_ids: Iterable[int]) -> Iterator[None]:
     """Roll back a change that removes an organization's last administrator.
 
-    The caller already holds each organization's exclusive lock.
+    The caller already holds each organization's exclusive lock. A state that cannot be
+    judged refuses the change.
     """
-    covered = [i for i in organization_ids if count_administrators(session, i)]
+    covered = []
+    for organization_id in organization_ids:
+        if count_administrators(session, organization_id):
+            covered.append(organization_id)
+        elif _may_be_administered(session, organization_id):
+            raise TimeUnverified(
+                "The time is not verified, so it cannot be told who administers this organization."
+            )
     yield
     session.flush()
     for organization_id in covered:
@@ -163,8 +202,7 @@ def holds_administrator_role(
                 Role.is_system_role,
                 RoleAssignment.scope_type == ScopeType.TENANT.value,
                 RoleAssignment.status == ACTIVE,
-                assignment_started(),
-                or_(RoleAssignment.ends_at.is_(None), RoleAssignment.ends_at > UTC_NOW),
+                *assignment_in_force(current_marks(session)),
             )
             .limit(1)
         )
@@ -174,9 +212,13 @@ def holds_administrator_role(
 
 def lacks_administrator_without(session: Session, organization_id: int, user_id: int) -> bool:
     """Whether this person's suspension leaves the organization with no administrator."""
-    return holds_administrator_role(
-        session, organization_id, user_id, even_if_suspended=True
-    ) and not count_administrators(session, organization_id)
+    if count_administrators(session, organization_id):
+        return False
+    if _may_be_administered(session, organization_id):
+        raise TimeUnverified(
+            "The time is not verified, so it cannot be told who administers this organization."
+        )
+    return holds_administrator_role(session, organization_id, user_id, even_if_suspended=True)
 
 
 def _permission_ids(session: Session, codes: Iterable[str]) -> dict[str, int]:
@@ -920,7 +962,7 @@ def assign_role(
             raise Conflict("The organization is not active.")
         member = _owned(session, OrganizationMembership, organization.id, membership_id)
         if require_current_school_membership and school_id is not None and not access.allows("role.assign") and not is_governing_principal:
-            eligible = current_school_memberships(organization.id, school_id).where(
+            eligible = current_school_memberships(current_marks(session), organization.id, school_id).where(
                 RoleAssignment.membership_id == membership_id,
             )
             if not session.scalar(select(eligible.exists())):
@@ -953,11 +995,19 @@ def assign_role(
                 raise Conflict("This role has organization-wide permissions.")
         _require_may_handle(session, context, access, role, school_id)
 
-        now = session.scalar(select(UTC_NOW))
+        marks = current_marks(session)
+        if marks.started_through is None or (
+            not marks.verified
+            and (ends_at is not None or (starts_at is not None and starts_at > marks.started_through))
+        ):
+            raise TimeUnverified(
+                "The time cannot be verified, so a time-limited or scheduled assignment"
+                " cannot be made."
+            )
         if role.is_system_role and (starts_at is not None or ends_at is not None):
             # A dated administrator could silently leave the organization with none.
             raise InvalidInput("The administrator role is held without a start or end date.")
-        if ends_at is not None and ends_at <= max(now, starts_at or now):
+        if ends_at is not None and ends_at <= max(marks.ended_through, starts_at or marks.started_through):
             raise InvalidInput("ends_at must be in the future and after starts_at.")
         needed_for_delegation = _role_codes(session, organization.id, role.id) | (
             {"school_principal.manage"} if is_governing_principal else {"role.assign"}
@@ -975,7 +1025,7 @@ def assign_role(
                 reason="TEMPORARY_AUTHORITY",
             )
 
-        _close_lapsed(session, context, member.id, role.id, school_id, now)
+        _close_lapsed(session, context, member.id, role.id, school_id, marks.ended_through)
         assignment = RoleAssignment(
             organization_id=organization.id,
             membership_id=member.id,
@@ -983,7 +1033,8 @@ def assign_role(
             scope_type=scope.value,
             school_id=school_id,
             is_governing_principal=is_governing_principal,
-            starts_at=starts_at or now,
+            # Immediate grants take the verified lower mark, so they work at once everywhere.
+            starts_at=starts_at or marks.started_through,
             ends_at=ends_at,
             created_by_user_id=context.actor_user_id,
         )
@@ -1012,7 +1063,7 @@ def assign_role(
     return assignment
 
 
-def _close_lapsed(session, context, membership_id, role_id, school_id, now) -> None:
+def _close_lapsed(session, context, membership_id, role_id, school_id, ended_through) -> None:
     """An assignment whose end has passed no longer blocks granting the role again."""
     model = RoleAssignment
     lapsed = session.scalars(
@@ -1022,7 +1073,7 @@ def _close_lapsed(session, context, membership_id, role_id, school_id, now) -> N
             model.role_id == role_id,
             model.school_id == school_id,
             model.status == ACTIVE,
-            model.ends_at <= now,
+            assignment_lapsed(ended_through),
         )
     )
     for item in lapsed.all():

@@ -189,6 +189,25 @@ def canonical_entity_type(entity_type: str) -> str:
     return key
 
 
+def require_catalogue_access(
+    session: Session,
+    ctx: AuthContext,
+    organization_id: int,
+    school_id: int,
+    entity_type: str | None = None,
+) -> None:
+    """The entity catalogue and templates belong to a School: the caller needs the same
+    read access there as for the data itself."""
+    _enforce_school_ctx(ctx, school_id)
+    access = resolve(session, ctx)
+    spec = TEMPLATES.get(entity_type.strip().upper()) if entity_type else None
+    if spec is not None:
+        access.require(spec["export_permission"], school_id)
+    elif not (access.allows("academic.view", school_id) or access.allows("campus.view", school_id)):
+        access.require("academic.view", school_id)
+    _require_school(session, organization_id, school_id, require_active=False)
+
+
 def list_supported_entities() -> dict[str, Any]:
     return {
         "supported": [

@@ -143,7 +143,8 @@ def list_bulk_entities(
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> BulkEntityInventoryOut:
-    _ctx(session, auth_session, organization_id, "bulk_master_data.entities")
+    ctx = _ctx(session, auth_session, organization_id, "bulk_master_data.entities")
+    bulk_svc.require_catalogue_access(session, ctx, organization_id, school_id)
     return BulkEntityInventoryOut(**bulk_svc.list_supported_entities())
 
 
@@ -155,7 +156,8 @@ def get_bulk_template(
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> BulkTemplateOut:
-    _ctx(session, auth_session, organization_id, "bulk_master_data.template")
+    ctx = _ctx(session, auth_session, organization_id, "bulk_master_data.template")
+    bulk_svc.require_catalogue_access(session, ctx, organization_id, school_id, entity_type)
     return BulkTemplateOut(**bulk_svc.get_template(entity_type))
 
 

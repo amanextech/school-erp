@@ -5,8 +5,10 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -39,6 +41,7 @@ from app.authn.delivery_capture import build_capture_adapters_from_env
 from app.authn.otp import EmailDeliveryError, OtpCooldownError, SmsDeliveryError
 from app.authn.proxy import TrustedProxyConfig
 from app.authn.turnstile import TurnstileConfig, Transport, configure_turnstile
+from app.authz import clock as authz_clock
 from app.legal import activation as legal_activation
 from app.security_headers import apply_security_headers
 from app.errors import (
@@ -155,7 +158,17 @@ def create_app(
         effective_backend = InMemorySharedRateLimiterBackend()
 
     strict = is_production_env()
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        clock = authz_clock.get_clock()  # refuses an unsafe production configuration
+        await run_in_threadpool(clock.start)
+        try:
+            yield
+        finally:
+            clock.stop()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="School Management ERP API",
         version="0.1.0",
         openapi_url="/api/v1/openapi.json",
@@ -330,6 +343,8 @@ def create_app(
 
     @app.get("/api/v1/health", tags=["health"])
     def health() -> dict[str, str]:
+        if authz_clock.is_degraded():
+            return {"status": "degraded", "authorization_time": "unverified"}
         return {"status": "ok"}
 
     app.include_router(auth_router, prefix="/api/v1")

@@ -138,6 +138,34 @@
 
 - **Future schema (`PRODUCT-SCOPE-REVISION-001`):** the expanded Foundation (`SCH-021`–`035`, `TRUST-015`–`019`) will add further individual candidate revisions, one or more per assignment, each verified on the complete disposable chain. They are activated together per milestone (`MIG-01`). MariaDB DDL is not transactional, so recovery relies on the verified pre-migration backup ([ENGINEERING-STANDARDS.md §6A.5](../ENGINEERING-STANDARDS.md#6a5-controlled-recovery)). Conceptual entities: [CP004-INTEGRATED-DATA-DESIGN.md](../CP004-INTEGRATED-DATA-DESIGN.md#expanded-foundation-conceptual-capabilities-15-december-2026-product-scope-revision-001) (proposed, not approved schemas).
 
+### 16 December 2026 — candidate chain `0029`–`0035`
+
+This subsection supersedes the 15 December revision-state table above.
+
+| State | Value |
+|---|---|
+| Repository migration head / latest verified candidate | `0035` |
+| Persistent `school_erp_dev` | `0028` (unchanged) |
+| Legacy `school_erp_test` | Recorded at `0019`; not queried on 16 December |
+
+| Revision | Adds | New tables | Permissions after |
+|---|---|---:|---:|
+| `0029` | Policies, settings, approval rules, progression | 5 | 29 |
+| `0030` | Regulatory profile, affiliations, committees | 6 | 34 |
+| `0031` | Private documents, branding, numbering | 7 | 42 |
+| `0032` | Mediums, subjects, curriculum, patterns, shifts | 8 | 42 |
+| `0033` | Facilities, associations, capacity | 6 | 43 |
+| `0034` | Rollover and import history | 2 | 43 |
+| `0035` | `authorization_clock` with triggers refusing lower values and deletion | 1 | 43 |
+
+On an upgraded copy of `school_erp_dev`: `95` tables, permissions `25` → `43`, `role_permission` `59` → `95` (Trust Super Administrator roles only).
+
+- **`DB-REHEARSAL-0035`:** backup `school_erp_dev_pre_0029_20261216_192637.sql` (`316,949` bytes, SHA-256 `1E63AE30D97D1D64042DAB6808F42D12E836FA4CBD6B314F1F7DE7077B8A4773`), held in `D:\School-ERP-Verification-Evidence\DB-REHEARSAL-0035\backup\` (restricted; contains development account data). Source unchanged; restored copy identical; `0029`–`0035` applied; upgraded and fresh schemas matched (`3,009` structural lines); `alembic check` clean; post-upgrade backup restored. Limits: `33` of `60` source tables were empty; restore onto a server without the migrator account was not tested.
+- **`DB-GRANTS-0035`:** `activation-dev-only-grants.sql` (`92` statements, SHA-256 `A68A7BDBF51620B278BE664D8A2FCBF84E406506BDA569AFE28CB50C25D86E94`). Step A: `CREATE, TRIGGER` on `authorization_clock` for the migrator. Step B: `91` application/authority grants. Additive, `school_erp_dev` only, idempotent, no grant option, matches `provision-database.ps1`. The baseline came from a `0028` copy, not the live server.
+- **Downgrade safety:** `0029`–`0034` refuse to drop tables holding data or custom-role grants (existing test); starter policy definitions are dropped unguarded; a multi-step downgrade can stop part-way. `0035` now refuses once the clock holds history, which on `school_erp_dev` is immediately after activation. **Recovery from a failed or unwanted activation is restore from backup.**
+- **`0035` corrections:** rehearsal repeated from the same backup: downgrade to `0034` and `0028` refused with nothing changed; `26`/`26` checks; `0` application-schema differences from a fresh install; reload returned an identical `0028` copy. Only `0035` differs from the previously rehearsed migration files. Evidence: `WITNESS-DOWNGRADE-CORRECTION-0035\`.
+- **Activation:** technically rehearsed; **blocked** on the §6A.4 preconditions. Runbook: [ENGINEERING-STANDARDS.md](../ENGINEERING-STANDARDS.md) §6A.8.
+
 ## I. Outstanding Gaps and Limitations
 - **Design Gap:** FastAPI does not check `alembic_version` against head at startup (`DB-ARCH-001`).
 - **Design Gap:** `SCHOOL_ERP_PERSISTENT_BACKUP_VERIFIED=1` is a boolean env flag rather than a verified dump-file check.
@@ -153,4 +181,4 @@
 See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md) (`Checkpoint 001`, `Checkpoint 002`, `INC-001`, `FOUNDATION-RCA-002`, `DB-ARCH-001`, `DB-MIGRATION-001`, `FOUNDATION-CLOSURE-002`, `DB-MIGRATION-002`).
 
 ## L. Maintenance Metadata
-- **Last Updated:** 2026-12-14 | **Last Activity:** `PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001` (`FOUNDATION-REGRESSION-REMEDIATION-001`: `0025` unchanged, `FakeEmailDeliveryAdapter` + 4 backend test files aligned, `337/337` focused pass, `0` leftover disposable Docker resources) | **Baseline:** `db02d1fd` + uncommitted | **Workstream:** Infrastructure & Database
+- **Last Updated:** 2026-12-16 | **Last Activity:** documentation reconciliation (candidate chain `0029`–`0035`; earlier sections are dated history) | **Baseline:** `61138fc` + uncommitted | **Workstream:** Infrastructure & Database

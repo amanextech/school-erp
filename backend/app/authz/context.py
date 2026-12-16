@@ -20,6 +20,8 @@ import uuid
 from dataclasses import dataclass, field
 from enum import Enum
 
+from app.errors import AccessDenied
+
 
 class ScopeType(Enum):
     """Release 1 grants are organization-wide or per school (004-F-01)."""
@@ -89,6 +91,16 @@ class SupportContext:
     def __post_init__(self) -> None:
         _require_ids(self, "actor_user_id", "organization_id", "grant_id")
         _require_uuid(self.correlation_id)
+
+    # A support grant is not a workspace. Services that decide by workspace are not
+    # open to support, so asking one for these is a refusal rather than a crash.
+    @property
+    def scope(self) -> ScopeType:
+        raise AccessDenied("Support access does not include this operation.")
+
+    @property
+    def school_ids(self) -> frozenset[int]:
+        raise AccessDenied("Support access does not include this operation.")
 
 
 def _require_ids(instance: object, *names: str) -> None:

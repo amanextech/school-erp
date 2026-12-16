@@ -47,6 +47,7 @@ from app.organizations.models import ACTIVE as ORG_ACTIVE, Campus, Organization,
 from app.audit.events import tenant_event
 from app.authz.access import lock_organization, resolve
 from app.authz.context import AuthContext
+from app.academics.curriculum_lineage import lineage_problems, require_no_new_problems
 from app.errors import Conflict, InvalidInput, NotFound
 from app.organizations.school_scope import enforce_school_context as _enforce_school_ctx, require_school as _require_school
 
@@ -321,6 +322,7 @@ def create_medium_assignment(
 
     cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
     _assert_config_mutable(cfg, structural=True)
+    lineage = lineage_problems(session, cfg)
 
     kind = target_kind.strip().upper()
     if kind not in MEDIUM_TARGET_KINDS:
@@ -414,6 +416,7 @@ def create_medium_assignment(
             prior,
             changes={"config_id": config_id, "target_kind": kind, "medium_id": medium_id},
         )
+        require_no_new_problems(session, cfg, lineage)
         return prior
 
     row = AcademicMediumAssignment(
@@ -439,6 +442,7 @@ def create_medium_assignment(
         row,
         changes={"config_id": config_id, "target_kind": kind, "medium_id": medium_id},
     )
+    require_no_new_problems(session, cfg, lineage)
     return row
 
 
@@ -846,6 +850,7 @@ def create_curriculum_offering(
 
     cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
     _assert_config_mutable(cfg, structural=True)
+    lineage = lineage_problems(session, cfg)
 
     clean_type = offering_type.strip().upper()
     if clean_type not in OFFERING_TYPES:
@@ -951,6 +956,7 @@ def create_curriculum_offering(
             prior,
             changes={"config_id": config_id, "subject_id": subj.id, "offering_type": clean_type},
         )
+        require_no_new_problems(session, cfg, lineage)
         return prior
 
     row = CurriculumOffering(
@@ -977,6 +983,7 @@ def create_curriculum_offering(
         row,
         changes={"config_id": config_id, "subject_id": subj.id, "offering_type": clean_type},
     )
+    require_no_new_problems(session, cfg, lineage)
     return row
 
 
@@ -1171,6 +1178,7 @@ def create_subject_group(
 
     cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
     _assert_config_mutable(cfg, structural=True)
+    lineage = lineage_problems(session, cfg)
 
     code = _clean_code(group_code, "group_code")
     clean_name = name.strip()
@@ -1247,6 +1255,7 @@ def create_subject_group(
             prior,
             changes={"config_id": config_id, "group_code": code},
         )
+        require_no_new_problems(session, cfg, lineage)
         return prior
 
     row = SubjectGroup(
@@ -1272,6 +1281,7 @@ def create_subject_group(
         row,
         changes={"config_id": config_id, "group_code": code, "group_kind": kind},
     )
+    require_no_new_problems(session, cfg, lineage)
     return row
 
 
@@ -1293,6 +1303,7 @@ def add_subject_group_item(
 
     cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
     _assert_config_mutable(cfg, structural=True)
+    lineage = lineage_problems(session, cfg)
 
     grp = session.scalar(
         select(SubjectGroup).where(
@@ -1357,6 +1368,7 @@ def add_subject_group_item(
             existing_item,
             changes={"group_id": group_id, "offering_id": offering_id, "reactivated": True},
         )
+        require_no_new_problems(session, cfg, lineage)
         return existing_item
 
     row = SubjectGroupItem(
@@ -1377,6 +1389,7 @@ def add_subject_group_item(
         row,
         changes={"group_id": group_id, "offering_id": offering_id},
     )
+    require_no_new_problems(session, cfg, lineage)
     return row
 
 
@@ -1641,7 +1654,12 @@ def _end_operational_record(row: Any, local_today: date, effective_to: date | No
     end-dated (not before today) and keep their past period (F-12)."""
     if effective_to is not None and effective_to < local_today:
         raise InvalidInput("effective_to cannot be in the past; past applicability is preserved.")
-    if row.status == DRAFT or row.effective_from >= local_today:
+    # One that starts today is already in effect: it is voided by retiring it outright, but a
+    # later end date asked for is honoured.
+    starts_today_and_runs_on = (
+        row.effective_from == local_today and effective_to is not None and effective_to > local_today
+    )
+    if row.status == DRAFT or (row.effective_from >= local_today and not starts_today_and_runs_on):
         row.status = CANCELLED
         return
     end = effective_to if effective_to is not None else local_today
@@ -2076,6 +2094,24 @@ def activate_school_shift(
         # F-13: past days already resolved through other shifts or the default operating hours.
         raise Conflict("A shift cannot take effect in the past; update its effective_from.")
 
+    revisions = session.scalars(
+        select(SchoolShift)
+        .where(
+            SchoolShift.organization_id == organization_id,
+            SchoolShift.school_id == school_id,
+            SchoolShift.shift_code == row.shift_code,
+            SchoolShift.status.in_(OPERATIONAL_HISTORY),
+            SchoolShift.id != row.id,
+        )
+        .with_for_update()
+    ).all()
+    for peer in revisions:
+        same_place = None in (peer.campus_id, row.campus_id) or peer.campus_id == row.campus_id
+        if same_place and _intervals_overlap(
+            row.effective_from, row.effective_to, peer.effective_from, peer.effective_to
+        ):
+            raise Conflict("An earlier revision of this shift still applies on those dates.")
+
     row.status = ACTIVE
     row.row_version += 1
     session.flush()
@@ -2368,6 +2404,17 @@ def resolve_working_day_and_shifts(
                 AcademicCalendarEntry.status == ACTIVE,
                 AcademicCalendarEntry.starts_on <= target_date,
                 AcademicCalendarEntry.ends_on >= target_date,
+                # A year archived straight from DRAFT never took effect (D-02), so its entries
+                # decide nothing unless that year is asked for by name.
+                AcademicCalendarEntry.academic_year_id.in_(
+                    select(AcademicYear.id).where(
+                        AcademicYear.organization_id == organization_id,
+                        AcademicYear.school_id == school_id,
+                        (AcademicYear.status != ARCHIVED)
+                        | AcademicYear.activated_at.is_not(None)
+                        | (AcademicYear.id == academic_year_id),
+                    )
+                ),
             )
             .order_by(AcademicCalendarEntry.id.desc())
         ).all()

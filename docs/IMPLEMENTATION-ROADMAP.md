@@ -89,6 +89,11 @@ Technical design must not silently introduce new business policies.
 - Shared services may be designed with both ownership scopes (organization and School) in mind, but School-facing functionality is implemented and accepted first.
 - Frontend work is a **consolidated** pass after the relevant Database and Backend scopes are accepted. It does not follow every Backend batch.
 
+**Status update, 16 December 2026** (the sequence itself is unchanged; the table's last column is the 15 December position):
+- Stages 0–5: School Foundation Database and Backend **implemented and verified on disposable databases**; acceptance not recorded.
+- Stage 6: **in progress**. Independent assessment returned BLOCKED — CORRECTION REQUIRED; corrections made, re-check, Product Owner decisions, acceptance and consolidated activation (`0029`–`0035`) outstanding.
+- Stages 7–10: not started.
+
 | Stage | Assignment | Activities | Content and boundaries | Status (15 Dec 2026) |
 |---|---|---|---|---|
 | 0 | `SCHOOL-FOUNDATION-005` | `SCH-004`, `SCH-013`, `SCH-014`, `SCH-015`, `SCH-020` | Lifecycle, progression, settings, approval rules, policies | Implementation reported; `R1` closure of `SCH-015` **accepted** by the Technical Architect (privacy-request ownership and permanent closure remain separately deferred); **overall acceptance outstanding** until the capacity and calendar ownership checks are resolved; candidate `0029` **not activated** (held until Stage 6, `MIG-02`) |

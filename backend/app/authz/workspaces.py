@@ -10,7 +10,8 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from app.authn.models import AuthSession
-from app.authz.access import assignment_started, not_suspended, resolve
+from app.authz.access import not_suspended, resolve
+from app.authz.clock import assignment_in_force, current_marks
 from app.authz.context import AuthContext, ScopeType
 from app.authz.models import (
     OrganizationMembership,
@@ -277,7 +278,6 @@ def has_ambiguous_multi_school_scope(
     SCHOOL scopes (regardless of TENANT roles), or holds >=1 active SCHOOL scope alongside >=1
     active TENANT scope (CHOICE workspace).
     """
-    now = session.scalar(select(UTC_NOW))
     rows = session.execute(
         select(RoleAssignment.scope_type, RoleAssignment.school_id)
         .join(
@@ -300,8 +300,7 @@ def has_ambiguous_multi_school_scope(
             OrganizationMembership.membership_status == ACTIVE,
             Role.status == ACTIVE,
             RoleAssignment.status == ACTIVE,
-            assignment_started(now),
-            (RoleAssignment.ends_at.is_(None) | (RoleAssignment.ends_at > now)),
+            *assignment_in_force(current_marks(session)),
         )
     ).all()
     school_ids = {sid for scope, sid in rows if scope == ScopeType.SCHOOL.value and sid is not None}

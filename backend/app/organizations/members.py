@@ -17,6 +17,7 @@ from app.authn import service as authn_service
 from app.authn.models import UserInvitation
 from app.authz import service as authz_service
 from app.authz.access import current_school_memberships, resolve
+from app.authz.clock import current_marks
 from app.authz.context import ScopeType
 from app.authz.models import (
     OrganizationMembership,
@@ -106,7 +107,7 @@ def list_members_for_user(
             )
             if school_id is not None:
                 query = query.where(
-                    OrganizationMembership.id.in_(current_school_memberships(organization_id, school_id)),
+                    OrganizationMembership.id.in_(current_school_memberships(current_marks(session), organization_id, school_id)),
                     OrganizationMembership.membership_status == ACTIVE,
                 )
             if status is not None:
@@ -152,7 +153,7 @@ def get_member_for_user(
             )
             if school_id is not None:
                 query = query.where(
-                    OrganizationMembership.id.in_(current_school_memberships(organization_id, school_id)),
+                    OrganizationMembership.id.in_(current_school_memberships(current_marks(session), organization_id, school_id)),
                     OrganizationMembership.membership_status == ACTIVE,
                 )
             row = session.execute(query).one_or_none()

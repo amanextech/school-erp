@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from typing import Any, TypeVar
 
@@ -16,6 +16,11 @@ from app.db.columns import UTC_NOW
 from contextlib import nullcontext
 
 from app.db.transaction import service_transaction
+from app.academics.curriculum_lineage import (
+    lineage_problems,
+    require_consistent,
+    require_no_new_problems,
+)
 from app.errors import AccessDenied, ConcurrentUpdate, Conflict, InvalidInput, NotFound
 from app.academics.models import (
     ACADEMIC_YEAR_STATUSES,
@@ -1235,6 +1240,7 @@ def transition_academic_config_for_user(
             if cfg.status != DRAFT:
                 raise Conflict("Only a DRAFT academic configuration can be activated.")
             _assert_no_active_lineage_overlap(session, cfg)
+            require_consistent(session, cfg)
             from app.academics.extended_models import SubjectGroup, SubjectGroupItem
 
             active_groups = list(
@@ -1564,6 +1570,8 @@ def update_academic_year_for_user(
         )
         if entry_oob is not None:
             raise Conflict("Existing calendar entries fall outside the updated academic year dates.")
+        if (year.starts_on, year.ends_on) != (before["starts_on"], before["ends_on"]):
+            _refuse_stranding_year_patterns(session, year)
 
         after = {
             "name": year.name,
@@ -1843,6 +1851,37 @@ def list_calendar_entries_for_user(
         )
 
 
+def _in_abandoned_year():
+    """Entries of a year archived straight from DRAFT, which never took effect."""
+    return AcademicCalendarEntry.academic_year_id.in_(
+        select(AcademicYear.id).where(AcademicYear.status == ARCHIVED, AcademicYear.activated_at.is_(None))
+    )
+
+
+def _refuse_stranding_year_patterns(session: Session, year: AcademicYear) -> None:
+    """A year-specific working pattern must stay inside its year (F-13), also when the year moves."""
+    from app.academics.extended_models import SchoolWorkingPattern
+
+    patterns = session.scalars(
+        select(SchoolWorkingPattern).where(
+            SchoolWorkingPattern.organization_id == year.organization_id,
+            SchoolWorkingPattern.school_id == year.school_id,
+            SchoolWorkingPattern.academic_year_id == year.id,
+            SchoolWorkingPattern.status.in_(("DRAFT", ACTIVE, "RETIRED")),
+        )
+    ).all()
+    for p in patterns:
+        outside = not year.starts_on <= p.effective_from <= year.ends_on
+        # A retired pattern's end date is history and may lie past a year it was retired after.
+        overruns = (
+            p.status != "RETIRED"
+            and p.effective_to is not None
+            and p.effective_to > year.ends_on + timedelta(days=1)
+        )
+        if outside or overruns:
+            raise Conflict("A working pattern of this year falls outside the updated academic year dates.")
+
+
 def create_calendar_entry_for_user(
     session: Session,
     user_id: int,
@@ -1898,6 +1937,7 @@ def create_calendar_entry_for_user(
                     AcademicCalendarEntry.organization_id == organization_id,
                     AcademicCalendarEntry.school_id == school_id,
                     AcademicCalendarEntry.status == ACTIVE,
+                    ~_in_abandoned_year(),
                     AcademicCalendarEntry.starts_on <= ends_on,
                     AcademicCalendarEntry.ends_on >= starts_on,
                     AcademicCalendarEntry.is_working_day.is_(not bool(is_working_day)),
@@ -2007,6 +2047,7 @@ def update_calendar_entry_for_user(
                     AcademicCalendarEntry.school_id == school_id,
                     AcademicCalendarEntry.id != entry.id,
                     AcademicCalendarEntry.status == ACTIVE,
+                    ~_in_abandoned_year(),
                     AcademicCalendarEntry.starts_on <= entry.ends_on,
                     AcademicCalendarEntry.ends_on >= entry.starts_on,
                     AcademicCalendarEntry.is_working_day.is_(not bool(entry.is_working_day)),
@@ -2246,6 +2287,7 @@ def update_stream_for_user(
         _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
         cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
         _assert_config_mutable(cfg, structural=True)
+        lineage = lineage_problems(session, cfg)
         stream = session.scalar(
             select(AcademicStream).where(
                 AcademicStream.organization_id == organization_id,
@@ -2278,6 +2320,7 @@ def update_stream_for_user(
             tenant_event(session, ctx, "academic.stream.update", stream, changes=diff)
         session.flush()
         session.refresh(stream)
+        require_no_new_problems(session, cfg, lineage)
         return stream
 
 
@@ -2351,6 +2394,7 @@ def update_level_for_user(
         _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
         cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
         _assert_config_mutable(cfg, structural=True)
+        lineage = lineage_problems(session, cfg)
         level = session.scalar(
             select(AcademicLevel).where(
                 AcademicLevel.organization_id == organization_id,
@@ -2385,6 +2429,7 @@ def update_level_for_user(
             tenant_event(session, ctx, "academic.level.update", level, changes=diff)
         session.flush()
         session.refresh(level)
+        require_no_new_problems(session, cfg, lineage)
         return level
 
 
@@ -2474,6 +2519,7 @@ def update_class_for_user(
         _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
         cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
         _assert_config_mutable(cfg, structural=True)
+        lineage = lineage_problems(session, cfg)
         cls = session.scalar(
             select(AcademicClass).where(
                 AcademicClass.organization_id == organization_id,
@@ -2538,6 +2584,7 @@ def update_class_for_user(
             tenant_event(session, ctx, "academic.class.update", cls, changes=diff)
         session.flush()
         session.refresh(cls)
+        require_no_new_problems(session, cfg, lineage)
         return cls
 
 
@@ -2643,6 +2690,7 @@ def update_section_for_user(
         _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
         cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
         _assert_config_mutable(cfg, structural=True)
+        lineage = lineage_problems(session, cfg)
         section = session.scalar(
             select(AcademicSection).where(
                 AcademicSection.organization_id == organization_id,
@@ -2695,6 +2743,7 @@ def update_section_for_user(
             tenant_event(session, ctx, "academic.section.update", section, changes=diff)
         session.flush()
         session.refresh(section)
+        require_no_new_problems(session, cfg, lineage)
         return section
 
 

@@ -11,7 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audit.events import tenant_event
-from app.authz.access import assignment_started, lock_organization, resolve
+from app.authz.access import lock_organization, resolve
+from app.authz.clock import assignment_in_force, current_marks
 from app.authz.context import AuthContext, ScopeType
 from app.authz.models import OrganizationMembership, RoleAssignment
 from app.documents.models import (
@@ -22,7 +23,6 @@ from app.documents.models import (
     InstitutionalDocumentLink,
     InstitutionalDocumentVersion,
 )
-from app.db.columns import UTC_NOW
 from app.documents.storage import (
     compensate_object,
     generate_opaque_storage_key,
@@ -84,8 +84,7 @@ def _validate_responsible_member(
             RoleAssignment.organization_id == organization_id,
             RoleAssignment.membership_id == membership_id,
             RoleAssignment.status == "ACTIVE",
-            assignment_started(),
-            (RoleAssignment.ends_at.is_(None)) | (RoleAssignment.ends_at > UTC_NOW),
+            *assignment_in_force(current_marks(session)),
             (RoleAssignment.scope_type == ScopeType.TENANT.value)
             | ((RoleAssignment.scope_type == ScopeType.SCHOOL.value) & (RoleAssignment.school_id == school_id)),
         ).limit(1)
@@ -719,6 +718,7 @@ def list_resource_document_links(
     resource_kind: str,
     affiliation_id: int | None = None,
     appointment_id: int | None = None,
+    body_id: int | None = None,
 ) -> list[InstitutionalDocumentLink]:
     _enforce_school_ctx(ctx, school_id)
     if resource_kind == "SCHOOL_AFFILIATION":
@@ -726,6 +726,29 @@ def list_resource_document_links(
     else:
         resolve(session, ctx).require("committee.view", school_id)
     _require_school(session, organization_id, school_id, require_active=False)
+
+    # The record named in the address must be this School's, or there is nothing to list.
+    if resource_kind == "SCHOOL_AFFILIATION":
+        parent = select(SchoolAffiliation.id).where(
+            SchoolAffiliation.organization_id == organization_id,
+            SchoolAffiliation.school_id == school_id,
+            SchoolAffiliation.id == affiliation_id,
+        )
+        missing = "School affiliation not found."
+    else:
+        parent = (
+            select(InstitutionalAppointment.id)
+            .join(InstitutionalBody, InstitutionalBody.id == InstitutionalAppointment.body_id)
+            .where(
+                InstitutionalBody.organization_id == organization_id,
+                InstitutionalBody.school_id == school_id,
+                InstitutionalBody.id == body_id,
+                InstitutionalAppointment.id == appointment_id,
+            )
+        )
+        missing = "Institutional appointment not found."
+    if session.scalar(parent) is None:
+        raise NotFound(missing)
 
     stmt = select(InstitutionalDocumentLink).where(
         InstitutionalDocumentLink.organization_id == organization_id,

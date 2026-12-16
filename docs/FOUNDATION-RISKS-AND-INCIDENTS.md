@@ -4,7 +4,7 @@
 
 **Record policy:** Live risks and historical incidents are different. The historical INC-001 entry is preserved verbatim in its section; only add dated notes for later corrections. The component classifications below do not mean every intermittent historical test failure is explained.
 
-## Current risk and incident summary (10 December 2026)
+## Current risk and incident summary (10 December 2026, extended 16 December 2026)
 
 | ID | Current disposition | Explanation |
 |---|---|---|
@@ -13,6 +13,10 @@
 | RISK-002-A | EXPLAINED — NOT AN ACTIVE DATABASE CORRUPTION DEFECT | MariaDB 11.8 handler error 123 (`HA_ERR_RECORD_CHANGED`) / SQL 1020 is expected snapshot-isolation contention, mapped to `ConcurrentUpdate`; no corruption was identified. |
 | RISK-002-B | OPEN — MONITORING | Intermittent authorization fixture failures: historical `AccessDenied campus.manage`, plus `AccessDenied support_grant.view` with empty tenant access in run `school-erp-verify-3c8e95da` (recorded by GIT-RECON-001). Root cause unconfirmed; no cross-tenant bypass demonstrated. |
 | RISK-003 | RESOLVED for exposed invitation flow | First-admin appointment uses verified-email invitation; placeholder helpers remain internal only. |
+| RISK-004 | CORRECTED IN CANDIDATE — NOT ACTIVATED | Authorization depended on the database clock (grants refused or revived after a step). Authorization clock, `0035`. Persistent `school_erp_dev` still has the old behaviour. |
+| RISK-005 | CORRECTED — INDEPENDENT RE-CHECK OUTSTANDING | Assessment finding F1 (unsynchronised witness, guard could fail open) and destructive `0035` downgrade. |
+| RISK-006 | OPEN — LIMITATION | Recovery from activation failure relies on backups. |
+| RISK-SF-001 / 002 | OPEN | Capacity and calendar source-of-truth overlap (below). |
 | INC-001 | Historical incident, damage review closed; preventive guards implemented | Unauthorized schema migration on persistent `school_erp_test` from reported 0005 to 0019; no prior backup to prove original content. |
 | OBS-FC002-01 | RECORDED — FIXED IN SCOPE | (FOUNDATION-CLOSURE-002) Playwright failure "error-context" snapshots include typed field values, so an early iteration report held a synthetic per-run password. Those iteration reports were deleted; Playwright per-test output now goes to the run's work directory (deleted at teardown) and the harness fails the run if any test password appears in the kept report or server logs. No real credential was involved. |
 | OBS-FC002-02 | RECORDED — FIXED IN SCOPE | (FOUNDATION-CLOSURE-002) Windows PowerShell pipes a UTF-8 byte-order mark into native stdin; `activate-owner --password-stdin` stored it as an invisible first password character. Stdin is now decoded as `utf-8-sig`; unit tests added. Interactive (prompt) use was never affected. |
@@ -178,6 +182,22 @@ These are **OPEN technical acceptance concerns** raised by the independent `FOUN
 - **`RISK-SF-004` — No durable job infrastructure (OPEN dependency).** No durable job framework exists in source (`OPS-003` pending). Document expiry and renewal reminders and asynchronous imports (`SCH-029`, `TRUST-017`, `SCH-034`) must either work without it or bring `OPS-003` forward under separate authorization. Do not assume it exists.
 - **`RISK-SF-005` — Accumulated candidate migration chain (OPEN, managed by `MIG-01`–`MIG-05`).** Holding `0029` and later School Foundation candidates until Stage 6 increases the size of the eventual persistent activation. MariaDB DDL is not transactional, so a mid-chain failure can leave an intermediate state. Mitigations: individual traceable revisions; complete-chain disposable verification for every batch; full populated-chain rehearsal; verified and restored pre-migration backup; sequential controlled execution; backup-based recovery ([ENGINEERING-STANDARDS.md §6A.5](ENGINEERING-STANDARDS.md#6a5-controlled-recovery)). The application must never run against `school_erp_dev` at an incompatible revision.
 - **Verification-environment observation (process).** Repeated HTTP `503` responses from the AI model provider during agent sessions are a provider or tooling availability condition. They are not application test failures and must never be recorded as product defects or passing evidence. They must not trigger a blind relaunch of verification processes that are already running (see [ENGINEERING-STANDARDS.md](ENGINEERING-STANDARDS.md) §6).
+
+---
+
+### 16 December 2026 — updates
+
+**RISK-002 / 002-B.** `AUTHORIZATION-INTERMITTENT-DEFECT-001` reproduced and fixed an application defect: a new grant looked not yet started after a backward clock step (the Docker VM kernel log shows steps). The link to the historical fixture failures is **inferred, not observed**. A full run of that day also failed once, in `test_access_escalation`, with the same shape. **RISK-001 and RISK-002 / 002-B stay OPEN — MONITORING.**
+
+**RISK-004 — Authorization clock (candidate).** The narrow open-ended workaround was replaced by the clock design. Residual: production `chrony` never tested live; development mode protects against backward steps only; platform support grants and delegation timestamp comparisons (read in code, untested) still rely on the database clock.
+
+**RISK-005 — Witness and downgrade (corrected).** Found by source inspection in `INDEPENDENT-SF-MILESTONE-0035`, reproduced before correction (106 write errors with 16 threads). Evidence: `WITNESS-DOWNGRADE-CORRECTION-0035`. The implementer wrote the original code and the fix, so it is **not closed** until re-checked.
+
+**RISK-006 — Recovery limits.** `0026` (activated) cannot be downgraded: it fails with error 1553 and leaves `campus_administrator` altered. `0029`–`0034` multi-step downgrades can stop part-way; `0035` refuses once used. Restore from backup is the tested recovery ([ENGINEERING-STANDARDS.md](ENGINEERING-STANDARDS.md) §6A.8). Untested: restore onto a server lacking the migrator account.
+
+**RISK-SF-001 / 002 / 005.** Still OPEN. Candidate implementations of capacity plans, patterns and shifts exist; the ownership and precedence decisions (`G-6`) are not recorded. The accumulated chain is now `0029`–`0035`.
+
+**Verification limit.** No full Backend suite has run on the final source (last: `2,041` passed before later changes).
 
 ---
 

@@ -278,7 +278,12 @@ def test_representative_0028_records_survive_the_candidate_upgrade_and_a_partial
 ) -> None:
     cfg = _head_config(migrator_test_settings)
     _representative_records(sessions)
-    command.downgrade(cfg, "0028")  # candidate tables are empty, so this is lossless
+    # 0035 refuses to drop a clock that has been used, so set this synthetic database back
+    # by hand before the lossless downgrade of the (empty) candidate tables below it.
+    with migrator_engine.begin() as connection:
+        connection.execute(text("DROP TABLE authorization_clock"))
+    command.stamp(cfg, "0034")
+    command.downgrade(cfg, "0028")
     assert _revisions(migrator_engine) == ["0028"]
     with migrator_engine.connect() as connection:
         columns = {t: _columns(connection, t) for t in sorted(_tables(migrator_engine)) if t != "alembic_version"}
@@ -301,7 +306,7 @@ def test_representative_0028_records_survive_the_candidate_upgrade_and_a_partial
     assert _rows(migrator_engine, columns) == before
 
     command.upgrade(cfg, "head")
-    assert _revisions(migrator_engine) == ["0034"]
+    assert _revisions(migrator_engine) == ["0035"]
     command.check(cfg)
     after = _rows(migrator_engine, columns)
     for table, rows in before.items():
@@ -335,5 +340,43 @@ def test_0026_cannot_be_downgraded_and_a_backup_restores_the_partial_ddl(
     assert _revisions(migrator_engine) == ["0026"]
     assert _schema(migrator_engine) == backup["ddl"]
     command.upgrade(cfg, "head")
-    assert _revisions(migrator_engine) == ["0034"]
+    assert _revisions(migrator_engine) == ["0035"]
     command.check(cfg)
+
+
+def test_0035_downgrade_refuses_to_lose_the_authorization_clock(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine, restore_head
+) -> None:
+    cfg = _head_config(migrator_test_settings)
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(cfg, "0035")
+    command.downgrade(cfg, "0034")  # seeded with no history: nothing to lose
+    assert "authorization_clock" not in _tables(migrator_engine)
+    command.upgrade(cfg, "0035")
+
+    moment = "2026-12-16 10:00:00.000000"
+    with migrator_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE authorization_clock SET started_through = :m, ended_through = :m"),
+            {"m": moment},
+        )
+
+    def state() -> tuple:
+        with migrator_engine.connect() as connection:
+            row = connection.execute(
+                text("SELECT started_through, ended_through FROM authorization_clock")
+            ).one()
+            triggers = connection.execute(
+                text(
+                    "SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA ="
+                    " DATABASE() AND EVENT_OBJECT_TABLE = 'authorization_clock'"
+                )
+            ).scalar_one()
+        return str(row.started_through), str(row.ended_through), triggers
+
+    before = state()
+    for target in ("0034", "0028"):
+        with pytest.raises(RuntimeError, match="Refusing to downgrade 0035"):
+            command.downgrade(cfg, target)
+        assert _revisions(migrator_engine) == ["0035"]
+        assert state() == before

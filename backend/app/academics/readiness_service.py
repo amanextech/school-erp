@@ -29,11 +29,11 @@ from app.academics.planning_models import (
     AcademicCapacityPlan,
     AcademicFacilityAssociation,
 )
-from app.authz.access import assignment_started, not_suspended, resolve
+from app.authz.access import not_suspended, resolve
+from app.authz.clock import assignment_in_force, current_marks
 from app.authz.context import AuthContext
 from app.authz.models import OrganizationMembership, RoleAssignment, UserAccount
 from app.branding.models import InstitutionalBrandingProfile
-from app.db.columns import UTC_NOW
 from app.documents.models import InstitutionalDocument
 from app.facilities.models import CampusFacility
 from app.governance.models import InstitutionalBody, SchoolAffiliation, SchoolRegulatoryProfile
@@ -136,8 +136,7 @@ def evaluate_school_readiness(
                 RoleAssignment.school_id == school_id,
                 RoleAssignment.is_governing_principal.is_(True),
                 RoleAssignment.status == ACTIVE,
-                assignment_started(),
-                (RoleAssignment.ends_at.is_(None)) | (RoleAssignment.ends_at > UTC_NOW),
+                *assignment_in_force(current_marks(session)),
             )
         ) or 0
         if cnt > 0:
@@ -522,8 +521,7 @@ def evaluate_school_readiness(
                 _held_by_working_member(),
                 RoleAssignment.organization_id == organization_id,
                 RoleAssignment.status == ACTIVE,
-                assignment_started(),
-                (RoleAssignment.ends_at.is_(None)) | (RoleAssignment.ends_at > UTC_NOW),
+                *assignment_in_force(current_marks(session)),
                 RoleAssignment.scope_type == "SCHOOL",
                 RoleAssignment.school_id == school_id,
             )

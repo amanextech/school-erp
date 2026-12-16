@@ -123,8 +123,9 @@ EVERYTHING = (
     | LEGAL
     | SCHOOL_FOUNDATION_026_TO_034
     | {"platform_operator_invitation", "platform_operator_invitation_role", "alembic_version"}
+    | {"authorization_clock"}
 )
-HEAD = "0034"
+HEAD = "0035"
 
 BACKEND = Path(__file__).resolve().parents[1]
 DISPOSABLE_0022_X = ["school_0022_unapplied=confirmed", "school_admin_targets=none"]
@@ -190,7 +191,7 @@ def test_fresh_schema_install_then_repeat(
     assert _count(migrator_engine, "SELECT COUNT(*) FROM user_account") == 0
     command.check(head_cfg)  # models and database agree
 
-    # 0034 -> 0028 reversible while candidate tables are empty; 0028 is the persistent baseline.
+    # 0035 -> 0028 reversible while candidate tables are empty; 0028 is the persistent baseline.
     command.downgrade(head_cfg, "0028")
     assert _revisions(migrator_engine) == ["0028"]
     command.upgrade(head_cfg, "head")

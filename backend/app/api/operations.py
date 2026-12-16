@@ -375,6 +375,7 @@ def list_appointment_documents(
         school_id,
         resource_kind="INSTITUTIONAL_APPOINTMENT",
         appointment_id=appointment_id,
+        body_id=body_id,
     )
     return DocumentLinkListOut(items=items)
 

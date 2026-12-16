@@ -23,6 +23,7 @@ from app.authn.contracts import (
 from app.authn.models import AuthSession, ExternalIdentity, UserInvitation
 from app.authn.policy import SessionPolicy
 from app.authn.tokens import generate_token, hash_token
+from app.authz.clock import current_marks
 from app.authz.access import Access, durable_access, lock_organization, not_suspended, resolve
 from app.authz.context import AuthContext, PlatformContext, ScopeType, SupportContext
 from app.authz.models import (
@@ -991,7 +992,7 @@ def _accept_invitation(
             role_id=invitation.role_id,
             scope_type=invitation.scope_type,
             school_id=invitation.school_id,
-            starts_at=now,
+            starts_at=current_marks(session).started_through,
             status=ACTIVE,
             created_by_user_id=accepting_user_id,
         )

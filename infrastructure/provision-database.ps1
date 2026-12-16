@@ -63,6 +63,8 @@ $events = [ordered]@{
 # Table -> INSERT ('*' every column, '' none, or a column list) and the columns that
 # may be UPDATEd ('' none). Anything not listed is read-only to that account.
 $appWrites = [ordered]@{
+    # Only the marks can be written, and triggers refuse anything lower (0035).
+    authorization_clock = '', 'started_through, ended_through'
     organization             = '', 'legal_name, display_name, timezone, contact_email, contact_phone, contact_address, updated_at, row_version'
     school                   = '*', 'school_code, legal_name, display_name, timezone, status, contact_email, contact_phone, contact_address, updated_at, row_version'
     campus                   = '*', 'campus_code, name, address_json, status, updated_at, row_version'
@@ -116,6 +118,8 @@ $appWrites = [ordered]@{
     platform_security_event  = $events.platform_security_event, ''
 }
 $authorityWrites = [ordered]@{
+    # Only the marks can be written, and triggers refuse anything lower (0035).
+    authorization_clock = '', 'started_through, ended_through'
     organization                = '*', 'status, onboarding_status, updated_at, row_version'
     user_account                = '*', 'account_status, username, first_name, last_name, login_email, email_verified_at, mobile_number, mobile_verified_at, updated_at, row_version'
     organization_membership     = '*', 'membership_status, revoked_at, updated_at, row_version'
@@ -215,6 +219,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES
   ON ``$devEscaped``.* TO 'school_erp_migrator'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES
   ON ``$testEscaped``.* TO 'school_erp_migrator'@'%';
+-- TRIGGER is needed to create and reset the guards on authorization_clock, and nowhere else.
+-- CREATE is included so the grant can be made before the migration creates the table.
+GRANT CREATE, TRIGGER ON $DevDatabase.authorization_clock TO 'school_erp_migrator'@'%';
+GRANT CREATE, TRIGGER ON $TestDatabase.authorization_clock TO 'school_erp_migrator'@'%';
 CREATE TABLE IF NOT EXISTS $TestDatabase._t_scratch (id INT PRIMARY KEY, note VARCHAR(100)) ENGINE=InnoDB;
 "@
 

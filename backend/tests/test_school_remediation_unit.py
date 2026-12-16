@@ -7,6 +7,7 @@ from sqlalchemy import create_engine
 
 from app.authn.service import _check_staff_invitation_recipient, _revalidate_invitation_issuer
 from app.authz.access import Access, current_school_memberships
+from app.authz.clock import Marks
 from app.errors import AccessDenied, Conflict
 from app.organizations.schools import _current_campus_ids
 
@@ -87,7 +88,9 @@ def test_current_school_staff_predicate_excludes_expired_future_and_inactive_rol
         "(1,1,14,'SCHOOL',18,'ACTIVE','2026-12-11',NULL), "
         "(2,1,15,'SCHOOL',17,'ACTIVE','2026-12-11',NULL)"
     )
-    assert connection.scalars(current_school_memberships(1, 17)).all() == [10]
+    now = datetime(2026, 12, 12, 8)
+    marks = Marks(started_through=now, ended_through=now, verified=True)
+    assert connection.scalars(current_school_memberships(marks, 1, 17)).all() == [10]
 
 
 def test_current_campus_predicate_scopes_shared_sites_and_respects_dates(connection):

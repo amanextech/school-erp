@@ -18,6 +18,8 @@
 >
 > **PLATFORM-BACKEND-004 & PLATFORM-COMPLETION-001 & PLATFORM-AUDIT-REMEDIATION-001 — 14 December 2026.** Completes Platform Administration APIs under `/api/v1/platform`: `GET /security-events` (`PLAT-032`), `/emergency-suspensions` & paginated `/emergency-suspensions/overdue` (`PLAT-034`, `A02-08`), `/operators/{id}/recovery-{status,reset}` & `/recovery-cases` (including `POST /recovery-cases/{id}/execute`, `PLAT-030`, `A02-11`), `POST /operator-invitations/{id}/retry-delivery` (`A02-01`), `GET /support-grants?state=` (`A02-06`), `GET /approvals` with derived `EXPIRED` status (`PLAT-035`, `A02-04`), and shared `_date_range` `date.max` validation (`A02-09`). Authoritative consolidated OpenAPI contract is synchronized at [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json).
 
+> **16 December 2026 — candidate Backend (`0029`–`0035`, not activated).** Part VII records the `SCH-021`–`SCH-035` routes and the behaviour changes made since Part VI. This supersedes the revision figures in the status paragraph above: repository head `0035`, persistent `school_erp_dev` `0028`. [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json) is **not** synchronized with these routes; the live Backend OpenAPI schema is authoritative until the Frontend pass regenerates it.
+
 ## Navigation
 
 - Part I: Authentication routes, CSRF, OTP, recovery, contacts, sessions and invitations.
@@ -405,3 +407,54 @@ Pending Frontend work (not implemented in Backend-only passes): workspace discov
 - `GET /api/v1/organizations/{organization_id}/policies`, `POST .../policies`, `PATCH .../policies/{version_id}`, `POST .../policies/{version_id}/activate`, `POST .../policies/{version_id}/retire`, `GET .../policies/resolve` (`policy.view` / `policy.manage`, 6-tier precedence)
 - `GET /api/v1/organizations/{organization_id}/school-settings`, `POST .../school-settings`, `POST .../school-settings/{setting_id}/retire`, `GET .../school-settings/resolve` (`policy.view` / `policy.manage`)
 - `GET /api/v1/organizations/{organization_id}/approval-policy-rules`, `POST .../approval-policy-rules`, `POST .../approval-policy-rules/{rule_id}/activate`, `POST .../approval-policy-rules/{rule_id}/retire` (`policy.view` / `approval_policy.manage`)
+
+---
+
+## Part VII — Expanded School Foundation APIs (`SCH-021`–`SCH-035`, candidate `0029`–`0035`)
+
+**Status:** implemented, verified on disposable databases, **not activated, not accepted, not production ready.** This is a route inventory, not a field-level contract; request and response schemas come from the live OpenAPI schema. All paths are under `/api/v1`. **S** = `/organizations/{organization_id}/schools/{school_id}`.
+
+### Regulatory profile, affiliations and committees (`SCH-021`, `022`, `028`)
+Permissions: `school_regulatory.view` / `manage` / `verify`, `committee.view` / `manage`.
+- `GET`, `PUT` `S/regulatory-profile`; `POST` its `verify`
+- `GET`, `POST` `S/regulatory-identifiers`; per record `verify`, `retire`
+- `GET`, `POST` `S/affiliations`; per record `activate`, `renew`, `verify`, `retire`
+- `GET`, `POST` `S/committees`, `PATCH` a committee; `GET`, `POST` `S/committee-people`
+- `GET`, `POST` `S/committees/{body_id}/appointments`; `POST` `.../end`
+
+### Documents, branding and numbering (`SCH-029`, `030`, `031`)
+Permissions: `document.view` / `manage` / `verify` / `download`, `branding.view` / `manage`, `numbering.view` / `manage`.
+- `GET`, `POST` `S/documents`, `GET` one; `POST` `versions`, `verify`, `retire`; `GET` `download`
+- `GET`, `POST` documents linked to `S/affiliations/{id}` and `S/committees/{body_id}/appointments/{id}`
+- `GET`, `POST` `S/branding-profiles`; `activate`, `retire`
+- `GET`, `POST` `S/numbering-schemes`; `activate`, `retire`; `GET` `preview`
+
+### Extended academic configuration (`SCH-023`, `024`, `027`)
+Permissions: `academic.view` / `manage`, `academic_calendar.manage`.
+- `S/teaching-mediums` (`GET`, `POST`, `PATCH`); `S/academic-configs/{config_id}/medium-assignments` (`GET`, `POST`, `retire`); `GET` `.../effective-mediums`
+- `S/subjects` (`GET`, `POST`, `PATCH`); under a configuration, `curriculum-offerings` and `subject-groups` (`GET`, `POST`, `PATCH`, `retire`; group `items` add and retire)
+- `S/working-patterns` and `S/shifts` (`GET`, `POST`, `PATCH`, `activate`, `retire`); `GET` `S/working-day-resolution`
+
+### Facilities, associations and capacity (`SCH-025`, `035`, `026`)
+- Under `/organizations/{organization_id}/campuses/{campus_id}`: `buildings` (`GET`, `POST`, `PATCH`), `buildings/{building_id}/floors` (`GET`, `POST`, `PATCH`), `facilities` (`GET`, `POST`, `PATCH`); Campus authority applies
+- `S/academic-configs/{config_id}/campus-associations` and `facility-associations` (`GET`, `POST`, `PATCH`, `retire`, `end`)
+- `GET`, `POST` `S/capacity-plans`, `PATCH`; `submit`, `approve` (`academic_capacity.approve`), `reject`, `revise`, `retire`; `GET` `S/capacity-resolution`
+
+### Rollover, bulk data and readiness (`SCH-032`, `034`, `033`)
+- `POST` `S/academic-rollovers/preview`, `POST` `S/academic-rollovers`, `GET` `.../{run_id}`
+- `GET` `S/bulk-master-data/entities` and `/templates/{entity_type}`; `POST` `.../import/preview`, `.../import/execute`; `GET` `.../imports/{batch_id}`, `.../export/{entity_type}`
+- `GET` `S/readiness` (derived, never editable)
+
+### Behaviour changes since Part VI (Frontend must allow for these)
+| Area | Behaviour |
+|---|---|
+| Numbering | New `POST S/numbering-schemes/{scheme_id}/retire` (`expected_row_version`, optional `effective_to`); past end `422`; stale or already retired `409` |
+| Capacity resolution | Adds `broader_approved_constraints` |
+| Rollover preview | Warnings `RETIRED_MASTERS_NOT_COPIED`, `CALENDAR_TIMEZONE_CARRIED_FROM_SOURCE_YEAR`; counts exclude skipped records |
+| Affiliations | `effective_status` can be derived `RENEWED`, once the successor starts |
+| Effective dates | Activating settings or policies with a past `effective_from` is `422`; activating a pattern or shift after its start, or for a closed or archived year, is `409` |
+| Conflicts (`409`) | Rewriting the past of a Campus assignment; swapping a year's configuration under capacity plans; retiring a setting or branding profile that has a later replacement |
+| Facilities | Retirement allowed once its associations have ended |
+| Bulk data | Canonical export file name; errors do not echo input; department codes returned as stored (normalized, not upper-cased) |
+| Boundaries (`SCH-015`) | Catalogue and template routes need School read access; document-link lists return `404` for a parent outside the School |
+| Authorization clock | `409 TIME_UNVERIFIED` when a write or protective check needs a verified time; time-limited assignments are not honoured until one exists; health reports `degraded` |

@@ -86,6 +86,8 @@ EVIDENCE_INSERT = {
     },
 }
 APP_WRITES = {
+    # Only the marks, and triggers refuse anything lower (0035).
+    "authorization_clock": (None, {"started_through", "ended_through"}),
     "organization": (
         None,
         {"legal_name", "display_name", "timezone", "contact_email", "contact_phone", "contact_address"}
@@ -264,6 +266,8 @@ APP_WRITES = {
     },
 }
 AUTHORITY_WRITES = {
+    # Only the marks, and triggers refuse anything lower (0035).
+    "authorization_clock": (None, {"started_through", "ended_through"}),
     "organization": ("*", {"status", "onboarding_status"} | COMMON),
     "user_account": (
         "*",
@@ -618,6 +622,9 @@ def test_migrator_grants_stop_at_the_school_erp_databases(migrator_engine: Engin
             f"GRANT USAGE ON *.* TO `{user}`@`%`",
             _on(DEV_DATABASE, ddl, user),
             _on(TEST_DATABASE, ddl, user),
+            # TRIGGER exists on the clock's guard table and nowhere else.
+            f"GRANT CREATE, TRIGGER ON `{DEV_DATABASE}`.`authorization_clock` TO `{user}`@`%`",
+            f"GRANT CREATE, TRIGGER ON `{TEST_DATABASE}`.`authorization_clock` TO `{user}`@`%`",
         ]
     )
 

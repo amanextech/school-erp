@@ -320,3 +320,21 @@ class WorkspaceContext(Tracked, Base):
     status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
     expires_at: Mapped[datetime] = mapped_column(INSTANT)
     revoked_at: Mapped[datetime | None] = mapped_column(INSTANT)
+
+
+class AuthorizationClockRow(Base):
+    """The single row of high-water marks that assignment periods are judged against.
+
+    Read and written only by ``app.authz.clock``; triggers refuse to lower or delete it.
+    """
+
+    __tablename__ = "authorization_clock"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="single_row"),
+        CheckConstraint("started_through <= ended_through", name="order"),
+        TABLE_OPTIONS,
+    )
+
+    id: Mapped[int] = mapped_column(TINYINT(unsigned=True), primary_key=True, autoincrement=False)
+    started_through: Mapped[datetime] = mapped_column(INSTANT)
+    ended_through: Mapped[datetime] = mapped_column(INSTANT)

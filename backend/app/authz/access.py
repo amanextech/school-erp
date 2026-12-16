@@ -19,9 +19,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
+from app.authz.clock import Marks, assignment_in_force, current_marks
 from app.authz.context import AuthContext, ScopeType, SupportContext
 from app.authz.models import (
     DelegationSource,
@@ -98,20 +99,6 @@ def not_suspended(user_id):
     )
 
 
-def assignment_started(now=UTC_NOW):
-    """SQL condition: a role assignment's start has arrived.
-
-    A start that is not later than the moment the assignment was recorded was granted with
-    immediate effect. It stays in force even if the database clock is later read as earlier than
-    that moment, as happens when a host or hypervisor corrects its clock. A start later than
-    its record is scheduled, and waits for the clock.
-    """
-    return or_(
-        RoleAssignment.starts_at <= now,
-        RoleAssignment.starts_at <= RoleAssignment.created_at,
-    )
-
-
 @dataclass(frozen=True)
 class Held:
     """One role assignment that currently works, and what it grants."""
@@ -131,6 +118,7 @@ class Held:
 def effective_assignments(
     session: Session, organization_id: int, condition, *, _seen: frozenset[int] = frozenset()
 ) -> list[Held]:
+    marks = current_marks(session)
     rows = session.execute(
         select(
             RoleAssignment.id,
@@ -179,8 +167,7 @@ def effective_assignments(
             UserAccount.account_status == ACTIVE,
             not_suspended(UserAccount.id),
             RoleAssignment.status == ACTIVE,
-            assignment_started(),
-            or_(RoleAssignment.ends_at.is_(None), RoleAssignment.ends_at > UTC_NOW),
+            *assignment_in_force(marks),
             Role.status == ACTIVE,
             RolePermission.grant_status == ACTIVE,
         )
@@ -315,7 +302,7 @@ def durable_access(session: Session, context: AuthContext) -> Access:
     )
 
 
-def current_school_memberships(organization_id: int, school_id: int):
+def current_school_memberships(marks: Marks, organization_id: int, school_id: int):
     """Membership IDs with an enabled, currently effective link to the school."""
     return (
         select(RoleAssignment.membership_id)
@@ -329,8 +316,7 @@ def current_school_memberships(organization_id: int, school_id: int):
             RoleAssignment.school_id == school_id,
             RoleAssignment.status == ACTIVE,
             Role.status == ACTIVE,
-            assignment_started(),
-            or_(RoleAssignment.ends_at.is_(None), RoleAssignment.ends_at > UTC_NOW),
+            *assignment_in_force(marks),
         )
     )
 

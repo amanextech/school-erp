@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session, object_session
 
 from app.academics.models import AcademicBoard, AcademicLevel, SchoolAcademicConfig
 from app.audit.events import tenant_event
-from app.db.columns import UTC_NOW
-from app.authz.access import assignment_started, lock_organization, resolve
+from app.authz.access import lock_organization, resolve
+from app.authz.clock import assignment_in_force, current_marks
 from app.authz.context import AuthContext, ScopeType
 from app.authz.models import OrganizationMembership, RoleAssignment
 from app.errors import AccessDenied, Conflict, InvalidInput, NotFound
@@ -1184,8 +1184,7 @@ def create_institutional_person(
                 RoleAssignment.organization_id == organization_id,
                 RoleAssignment.membership_id == membership_id,
                 RoleAssignment.status == "ACTIVE",
-                assignment_started(),
-                (RoleAssignment.ends_at.is_(None)) | (RoleAssignment.ends_at > UTC_NOW),
+                *assignment_in_force(current_marks(session)),
                 (RoleAssignment.scope_type == ScopeType.TENANT.value)
                 | ((RoleAssignment.scope_type == ScopeType.SCHOOL.value) & (RoleAssignment.school_id == school_id)),
             ).limit(1)

@@ -104,6 +104,10 @@ Do not interpret shared component reuse as authorization to change an approved d
 | **No bypass:** no direct SQL or database edits to get around business rules. Persistent data changes go only through an authorized, audited path (CLI or API) after a verified backup. | `app/platform/cli.py` |
 | **API conventions:** versioned under `/api/v1`. Writes need a CSRF header on cookie sessions. Create calls are idempotent where `Idempotency-Key` is supported. Optimistic concurrency uses `expected_row_version`. Contracts are recorded in `FOUNDATION-API-REFERENCE.md` and `web/tests/contract/openapi.json`. | `app/api/*`, [`FOUNDATION-API-REFERENCE.md`](FOUNDATION-API-REFERENCE.md) |
 | **Migrations:** Alembic only (`backend/migrations/versions/`). Applying a migration to a persistent database needs explicit Product Owner authorization. | `backend/migrations/` |
+| **Assignment periods:** never compare `role_assignment.starts_at`/`ends_at` with a clock directly; use the conditions in `app/authz/clock.py` (a structural test enforces this). Platform support grants are not yet on this clock. | `app/authz/clock.py` |
+| **Unknown is not "none":** a protective check that cannot judge authorization state must refuse, never count zero. | `app/authz/service.py` `keeping_an_administrator` |
+| **Effective-dated history (implemented 16 December; Product Owner decision L-4 open):** new settings, policy activations, patterns and shifts may not start in the past. | service modules |
+| **Lock order:** writes that must be ordered against revocation take the organization lock before reading. | service modules |
 
 ### 3.1 Authentication
 
@@ -262,6 +266,32 @@ Fresh disposable migration verification; focused Backend verification; appropria
 ### 6A.7 Future production baseline (approved evaluation only)
 
 Before the first production release, evaluate whether a consolidated clean-installation database baseline is appropriate. This approves an **evaluation only**: no migration file may be consolidated or removed now. Any future baseline must preserve schema equivalence, constraints, indexes, seed data, the permission catalogue, least-privilege grants, historical migration traceability, applicable upgrade paths and recovery compatibility.
+
+---
+
+### 6A.8 Activation and recovery runbook for `0028` → `0035` (prepared 16 December 2026; **not authorized**)
+
+**Before**
+1. All §6A.4 preconditions met and recorded.
+2. Application stopped. Fresh verified backup if `school_erp_dev` changed since 16 December 19:26, restore-checked.
+3. Record the live privileges and compare them with `DB-REHEARSAL-0035\grants\privileges-0-baseline.txt`; resolve differences first.
+4. Set the witness path (`SCHOOL_ERP_AUTHZ_CLOCK_WITNESS`) to durable storage outside the database and its backups; its folder must be writable (a `.lock` file is kept beside it).
+
+**Execute**
+1. Grant step A (`activation-dev-only-grants.sql`).
+2. Upgrade sequentially as `school_erp_migrator` through the persistent-migration guard, recording each revision.
+3. Grant step B, only after `0035`. Do **not** run `provision-database.ps1` unmodified against the persistent server: it also re-grants legacy `school_erp_test`.
+
+**Verify:** revision `0035`; `95` tables, `43` permissions, `95` `role_permission` rows (if data is unchanged); `alembic check`; one `authorization_clock` row and two triggers; administrator sign-in and permission checks; then a post-migration backup, restore-checked.
+
+**Recover**
+1. Stop. Record the error and `alembic_version`; keep a forensic copy where practical. Do not retry blindly, hand-edit `alembic_version` or downgrade.
+2. **Drop and recreate** the database, then load the pre-migration backup (loading over it leaves the new tables).
+3. Confirm revision, counts and grants. Run only code compatible with the restored revision.
+4. After restoring a backup **taken at `0035`**, run `python -m app.authz.clock_admin recover` before serving; it records lapsed assignments as revoked. Not needed for a return to `0028`.
+5. Marks pushed into the future by a faulty time source: `clock_admin reset --application-stopped`, and delete witness files on other hosts.
+
+`backend/README.md` describes fix-forward for an ordinary failed migration; for milestone activation, §6A.5 and this runbook govern.
 
 ---
 

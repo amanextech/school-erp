@@ -9,13 +9,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.audit.denials import record_refusal
 from app.authn import service as authn_service
 from app.authn.models import UserInvitation
 from app.authz import service as authz_service
+from app.authz.clock import assignment_not_ended, current_marks
 from app.authz.access import resolve
 from app.authz.context import AuthContext, PlatformContext, ScopeType
 from app.authz.models import OrganizationMembership, Role, RoleAssignment, UserAccount
@@ -195,7 +196,7 @@ def invite_super_admin_for_user(
                     RoleAssignment.organization_id == organization_id,
                     RoleAssignment.role_id == role.id,
                     RoleAssignment.status == ACTIVE,
-                    or_(RoleAssignment.ends_at.is_(None), RoleAssignment.ends_at > now),
+                    assignment_not_ended(current_marks(session)),
                     OrganizationMembership.membership_status == ACTIVE,
                     func.lower(UserAccount.login_email) == normalized_email,
                 )

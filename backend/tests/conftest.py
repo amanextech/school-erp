@@ -8,8 +8,10 @@ school_erp_dev / school_erp_test).
 from __future__ import annotations
 
 import os
+import tempfile
 from collections.abc import Iterator
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, text
@@ -30,6 +32,12 @@ from app.db.safety import (
     validate_settings_consistency,
 )
 from app.platform import admin as platform_admin
+
+# The authorization clock's witness file: never in the developer's home during tests.
+os.environ.setdefault(
+    "SCHOOL_ERP_AUTHZ_CLOCK_WITNESS",
+    str(Path(tempfile.mkdtemp(prefix="authz-clock-")) / "witness.json"),
+)
 
 # SECURITY-FOUNDATION-001: the real Cloudflare Siteverify check needs outbound HTTPS, so it is
 # collected only on request (SCHOOL_ERP_TURNSTILE_PROVIDER_TEST=1) instead of being skipped,
@@ -109,6 +117,16 @@ def authority_engine(
     engine = create_database_engine(authority_test_settings)
     yield engine
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def fresh_authorization_clock() -> Iterator[None]:
+    """Each test gets a new clock, so nothing one test arranged carries into the next."""
+    from app.authz import clock
+
+    clock.set_clock(None)
+    yield
+    clock.set_clock(None)
 
 
 @pytest.fixture(autouse=True)

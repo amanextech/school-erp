@@ -360,7 +360,7 @@ These are **requirements to be addressed** by the privacy and legal activities. 
 
 ## 14. Security requirements for the expanded Foundation scope (`PRODUCT-SCOPE-REVISION-001`, 15 December 2026)
 
-**Status: FUTURE REQUIREMENTS. Not implemented, not verified.** They apply to `SCH-021`–`SCH-035` and `TRUST-015`–`TRUST-019` ([PRODUCT-SCOPE.md](PRODUCT-SCOPE.md#foundation-mvp-scope--revised-15-december-2026-product-scope-revision-001)). Each implementation assignment must show focused evidence for the requirements it touches. This section claims no control as already in place.
+**Status (16 December 2026):** these are requirements. `SCH-021`–`SCH-035` are now implemented as **candidates** (not activated); a requirement-by-requirement evidence matrix has **not** been compiled and the production arrangements (storage, scanner, retention) are not selected, so this section still claims no control as qualified. `TRUST-015`–`TRUST-019` are not started. The requirements apply to `SCH-021`–`SCH-035` and `TRUST-015`–`TRUST-019` ([PRODUCT-SCOPE.md](PRODUCT-SCOPE.md#foundation-mvp-scope--revised-15-december-2026-product-scope-revision-001)). Each implementation assignment must show focused evidence for the requirements it touches.
 
 **Ownership and isolation**
 - Every record carries its organization, and its School where School-owned, with tenant-aware composite keys.
@@ -412,3 +412,27 @@ These are **requirements to be addressed** by the privacy and legal activities. 
 
 **Audit**
 - Every change of institutional, document, branding, numbering, configuration, facility and capacity data is recorded through the existing tenant audit framework.
+
+## 15. Authorization clock and administrator protection (16 December 2026, candidate `0035`)
+
+**Status:** implemented and verified on disposable MariaDB; design approved by the Product Owner; **not accepted, activated or production qualified.**
+
+**Problem.** Assignment periods were judged by the database clock. A backward step refused new grants, or revived ended ones.
+
+**Design**
+- A time source gives a time with a known error: `chrony` in production (strict environments refuse anything else), a forward-only `development` source elsewhere. Between readings the process counts on a monotonic clock.
+- One `authorization_clock` row holds two marks that only rise (`started_through`, `ended_through`), enforced by triggers; runtime accounts may only raise them.
+- Without a verified time, time-limited assignments are not honoured; open-ended ones that had started are, so administrators keep access. Health reports `degraded`; writes needing verified time return `TIME_UNVERIFIED` (409).
+- **Restore protection:** a verified time is already past expired grants; each instance keeps the marks in memory and in a witness file outside the database and raises them again; `clock_admin recover` records lapsed assignments as revoked.
+
+**Corrections after independent assessment**
+- Witness writes are locked across threads and processes, merge the file before writing and use unique temporary files. A failed write keeps the marks but suspends time-limited assignments until written. Before the fix, 16 threads produced 106 write errors.
+- The last-administrator guard and suspension checks refuse (`TIME_UNVERIFIED`) when the state is unknown, or when only time-limited administrators exist and time is unverified.
+
+**Limitations**
+- The `chrony` provider was tested only against constructed output; three NTS sources are not checked by the code.
+- A clock step while the application is down, in development mode, can honour a grant that expired during the outage.
+- `recover` is manual. A restore also undoes later revocations.
+- Platform support grants still use the database clock. A confidently wrong source or a database administrator is outside the protection.
+
+**Related boundary corrections (`SCH-015`, same day):** bulk catalogue/template routes require School read access; document-link lists return `404` for another School's parent; support contexts refuse School scoping.

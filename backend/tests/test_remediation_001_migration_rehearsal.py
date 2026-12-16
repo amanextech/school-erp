@@ -206,7 +206,18 @@ def test_populated_0028_to_0034_rehearsal_and_physical_schema(
     with pytest.raises(RuntimeError):
         command.downgrade(cfg, "0028")
 
-    # Reset cleanly back to head 0034 so verify-environment.ps1 post-checks pass
+    # 0035 on populated data: seeded with the latest known moment, guarded, reversible.
+    command.upgrade(cfg, "0035")
+    with migrator_engine.connect() as connection:
+        newest, started, ended = connection.execute(text(
+            "SELECT COALESCE((SELECT MAX(created_at) FROM role_assignment), '1970-01-01'),"
+            " started_through, ended_through FROM authorization_clock"
+        )).one()
+    assert str(started) == str(ended) and str(started).startswith(str(newest)[:19])
+    command.downgrade(cfg, "0034")
+    command.upgrade(cfg, "0035")
+
+    # Reset cleanly back to head 0035 so verify-environment.ps1 post-checks pass
     _reset_disposable_schema(migrator_engine)
     command.upgrade(cfg, "head")
-    assert _revisions(migrator_engine) == ["0034"]
+    assert _revisions(migrator_engine) == ["0035"]

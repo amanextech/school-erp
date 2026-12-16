@@ -1,7 +1,7 @@
 # VEENAKSHARA — Current Project Handover & Continuation Guide
 
-**Prepared:** 2026-12-15 (`PRODUCT-SCOPE-REVISION-001`: expanded Foundation MVP scope and School-first sequence. Preceding entry: `SCHOOL-FOUNDATION-005` — DB & Backend completion reported, **awaiting Technical Architect acceptance** (`SCH-004`, `SCH-013`, `SCH-014`, `SCH-015` partial, `SCH-020`), candidate migration `0029` rehearsed; persistent `school_erp_dev` remains at `0028` following `SCHOOL-FOUNDATION-004-R2`, `INDEPENDENT-AUTHORITY-REMEDIATION-001-R2`, and `8219fca4` consolidated checkpoint)
-**Repository:** `D:\School-ERP` (branch `main`, Git `HEAD` `8219fca4125f7611b5966c5f34fec702d569bdd7` + uncommitted `SCHOOL-FOUNDATION-003`, `AUTHORITY-ALIGNMENT-001` (`R1`/`R2`), and `INDEPENDENT-AUTHORITY-REMEDIATION-001` Backend, candidate migration `0027`, and documentation changes)
+**Prepared:** 2026-12-16 (documentation reconciliation: School Foundation Database and Backend implemented with candidate migrations `0029`–`0035`; **not accepted, not activated, not production ready**)
+**Repository:** `D:\School-ERP` (branch `main`, `HEAD` `61138fc` + uncommitted `SCH-015`/`024`/`027` corrections, authorization clock, `0035` and documentation)
 **Authority:** Self-contained continuation document for a new Solution Architect (ChatGPT) conversation or implementation agent. **Do not reopen accepted milestones or repeat completed codebase audits without new evidence of a regression.**
 
 ---
@@ -19,7 +19,7 @@
 
 ## 2. Current Database Revision & Schema Status
 
-- **Repository Alembic Head (candidate):** **`0029`** (`0029_school_foundation_completion.py`, `65` candidate tables, `29` candidate permissions, `6` starter policy definitions, `0` pre-activated approval/legal rules). **Not activated.** Under `MIG-02` it stays unactivated, together with every later School Foundation candidate, until the expanded School Foundation Database and Backend milestone (Stage 6) is accepted. The accumulated chain is then activated together under the `MIG-03` preconditions ([ENGINEERING-STANDARDS.md §6A](ENGINEERING-STANDARDS.md#6a-database-migration-lifecycle--milestone-based-persistent-activation-product-scope-revision-001-approved-15-december-2026)).
+- **Repository Alembic Head (candidate):** **`0035`** (`95` tables, `43` permissions on an upgraded copy). `0029`–`0035` are **not activated**; they are activated together after Stage 6 acceptance (`MIG-02`, `MIG-03`) by the runbook in [ENGINEERING-STANDARDS.md](ENGINEERING-STANDARDS.md) §6A.8. The current working tree **must not** run against `school_erp_dev`: every permission check would be refused.
 - **Persistent `school_erp_dev` (`school-erp-mariadb`, healthy):** **`0028`** (`0028_academic_foundation.py`, activated `0027 -> 0028` on 15 December 2026 under `SCHOOL-FOUNDATION-004-R2`), **`60`** tables (`CHECK:211, FOREIGN KEY:130, PRIMARY KEY:60, UNIQUE:76`), **`25`** permissions, **`59`** `role_permission` rows, **`56`** `school_erp_dev` table grants (`school_erp_app` `18`, `school_erp_authority` `38`), `academic_board=3`, `academic_template=3`, `academic_template_version=3`, `0` School academic sample rows, `alembic check` clean. Verified pre/post `0028` backups in `%LOCALAPPDATA%\SchoolERP\backups\SCHOOL-FOUNDATION-004-R2\`. Note: existing QA School Administrators require explicit permission grants when ready.
 - **Legacy `school_erp_test`:** Untouched at `0019` (`38` tables, `25` table grants); retirement deferred.
 
@@ -57,22 +57,16 @@
 
 ---
 
+**16 December 2026 (read-only):** School Foundation reads Database `35`/35, Backend `32`/35, Frontend `4`/35. The table above is the older basis and was not recomputed.
+
+---
+
 ## 5. Recommended Next Milestone & Pending Qualification
 
-- **Current position (Stage 0, `SCHOOL-FOUNDATION-005`):**
-  - The implementation report has been received (`SCH-004`, `SCH-013`, `SCH-014`, `SCH-015`, `SCH-020`).
-  - Candidate `0029`. Agent-reported evidence: `259/259` unit and structural tests and `686/686` focused disposable MariaDB tests. The runs may overlap and are not a unique-test count. The populated rehearsal and downgrade safeguards were reported as verified.
-  - `SCHOOL-FOUNDATION-005-R1` (accepted by the Technical Architect): the approved `SCH-015` administrative scope is implemented and verified. Previously issued School workspace contexts now restrict inherited mutating permissions when their School is inactive. Changed files: `backend/app/authz/access.py`, `backend/tests/test_school_foundation_005.py`. Focused disposable verification: `4` passed / `0` failed / `0` skipped, `10.71s`, environment `school-erp-verify-68c65d3d`; candidate `0029` `alembic check` clean; backup, restore, restart and damaged-backup drills verified; environment removed. No persistent database mutation, no activation, and no documentation change by Antigravity.
-  - School-level privacy-request ownership and permanent School closure remain **separately deferred** (open product and legal design). They do not block `SCH-015` technical acceptance.
-  - **`SCHOOL-FOUNDATION-005` as a whole is not finally accepted.**
-  - Persistent activation is held until Stage 6 (`MIG-02`).
-  - Capacity and calendar ownership checks are outstanding (`RISK-SF-001`, `RISK-SF-002`).
-- **Next approved assignment boundaries:**
-  1. Resolve the capacity and calendar ownership checks so `SCHOOL-FOUNDATION-005` can be finally accepted (with any corrections by Antigravity). There is no per-assignment `0029` activation (`MIG-02`).
-  2. `SCHOOL-FOUNDATION-006` (Stage 1: `SCH-021`, `SCH-022`, `SCH-028`), to be issued as a separate assignment. It covers institutional identifier and appointment concepts only, not the full Trust-facing workflows.
-  3. Stages 2–10 follow in order ([IMPLEMENTATION-ROADMAP.md](IMPLEMENTATION-ROADMAP.md#foundation-development-sequence--revised-15-december-2026-product-scope-revision-001)).
+- **Current position (16 December 2026):** Stage 6 (acceptance and activation) has not passed. All 35 School activities have Database work (tracker: DB 35, Backend 32, Frontend 4). An independent assessment returned **BLOCKED — CORRECTION REQUIRED**; its High finding and the destructive `0035` downgrade are corrected and self-verified, not yet re-checked. Details, open decisions and limitations: [SCHOOL-FOUNDATION.md](completed-work/SCHOOL-FOUNDATION.md).
+- **Next:** re-check of the corrections → Product Owner decisions → milestone acceptance → approved activation → Trust Foundation (`TRUST-015`–`019`) → consolidated Frontend → final acceptance.
 
-  No Admissions, Student Management or Student Fees implementation is authorized. Authentication and Platform Administration development is not reopened.
+  No Admissions, Student Management or Student Fees implementation is authorized.
 - **Operating model (`AGENTS.md`):**
   - **Antigravity:** database architecture, Backend, migrations, Backend verification, associated infrastructure, Backend API documentation.
   - **Claude Code:** Frontend, Frontend tests, browser, responsive and accessibility testing, Frontend API contract synchronization, explicitly assigned independent assessments and documentation reconciliation.
@@ -118,6 +112,6 @@
 
 - [`docs/completed-work/PROJECT-STATUS.md`](completed-work/PROJECT-STATUS.md) — Single authoritative current-status entry point.
 - [`docs/completed-work/PLATFORM-ADMINISTRATION.md`](completed-work/PLATFORM-ADMINISTRATION.md) — Platform Administration implementation record (`PLAT-001`–`040`).
-- [`docs/completed-work/INFRASTRUCTURE-AND-DATABASE.md`](completed-work/INFRASTRUCTURE-AND-DATABASE.md) — MariaDB `0027` schema, backup checksums, and verification harness record.
+- [`docs/completed-work/INFRASTRUCTURE-AND-DATABASE.md`](completed-work/INFRASTRUCTURE-AND-DATABASE.md) — MariaDB schema and revision history, backup checksums, and verification harness record.
 - [`docs/completed-work/MILESTONE-REGISTER.md`](completed-work/MILESTONE-REGISTER.md) — Historical & recent milestone evidence register.
 - [`docs/FOUNDATION-API-REFERENCE.md`](FOUNDATION-API-REFERENCE.md) & [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json) — Authoritative API & OpenAPI contract.

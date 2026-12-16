@@ -663,3 +663,25 @@ Security direction for all added activities:
 - A defect in previously issued School workspace contexts is corrected: inactive Schools now restrict inherited mutating permissions in contexts issued before deactivation.
 
 School-level privacy-request ownership and permanent School closure remain **separately deferred capabilities** with outstanding product and legal design requirements. They do not block `SCH-015` technical acceptance. The `SCHOOL-FOUNDATION-005` assignment as a whole is **not** finally accepted, because the capacity and calendar configuration ownership concerns (`RISK-SF-001`, `RISK-SF-002`) are still open.
+
+## AUTHORIZATION-CLOCK — Trusted time for role assignments (16 December 2026)
+
+**Approved by the Product Owner (16 December 2026):** design revision 2 with two safeguards (development mode must tolerate backward steps; backup restoration must not revive expired grants), and its implementation. **Not approved:** persistent activation of `0035`, or production release.
+- Role-assignment start and end are judged by a verified time source and monotone stored marks, not the database clock.
+- Without verified time, time-limited authority is not honoured.
+- Product Owner-directed corrections after assessment: the administrator guard must not be bypassed by unknown state; `0035` must not be destructively downgraded.
+
+Engineering choices within that (not separate product decisions): witness file and locking, `recover`/`reset` commands, seed from the newest assignment, refusal of downgrade once the marks leave their seed. Design record: `D:\School-ERP-Verification-Evidence\ASSIGNMENT-EXPIRY-CLOCK-DEFECT-001\DESIGN.md`; detail: [APPLICATION-SECURITY.md](APPLICATION-SECURITY.md) §15.
+
+## SCHOOL-FOUNDATION — Implemented behaviour awaiting decision (16 December 2026, PROPOSED / OPEN)
+
+The code behaves as below. **None of it is an approved product decision.**
+
+| Ref | Current behaviour | Open question |
+|---|---|---|
+| L-1 | No default Principal permission bundle is applied | Which permissions; how granted (`F-46`, `G-4`) |
+| L-2 | `0031` backfill assigns a person with only an ended School appointment to that School | Confirm before activation |
+| L-3 | A School approval rule takes precedence over a Trust rule | Keep; "mandatory" Trust flag (needs a new revision); or refuse the School rule |
+| L-4 | Backdated settings, policies, patterns and shifts are refused | Keep, or an audited initial-load path |
+| L-5 | `0026` cannot be downgraded | Accept restore-from-backup |
+| — | Draft-year calendar entries affect real dates; open-ended Campus patterns apply again after reassignment; retired subjects keep offerings | Confirm or change |
