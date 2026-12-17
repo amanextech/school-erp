@@ -76,6 +76,14 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "student_enrollment.manage": ("Enroll a student in an academic year, change its administrative details and end it", True),
     "student_enrollment.history": ("View a student's earlier enrollments and placement history", True),
     "student_placement.manage": ("Place a student in a class, stream, section and campus and change that placement", True),
+    "student_academic.search": ("Search students by academic year, enrollment status, class, section, stream and campus", True),
+    "student_subject.view": ("View the subjects a student takes in an enrollment", True),
+    "student_subject.manage": ("Assign, change and end a student's subjects", True),
+    "student_eligibility.evaluate": ("Evaluate whether a student may enter or activate an enrollment", True),
+    "student_eligibility.manage": ("Configure the school's own enrollment eligibility rules", True),
+    "student_eligibility.exception": ("Record or revoke an exception to a school eligibility rule for one enrollment", True),
+    "student_capacity.view": ("See approved capacity and the seats taken or reserved in an academic year", True),
+    "student_roster.view": ("View academic rosters by year, class, section, stream and campus, now or as of a date", True),
     # --- END STUDENT FOUNDATION ---
 }
 

@@ -399,7 +399,8 @@ def test_the_database_holds_ownership_uniqueness_and_dates(sessions: Sessions) -
     rec_a, rec_b = (_one(sessions, "SELECT id FROM student_school_record WHERE student_id = :s", s=s) for s in (a, b))
     other_org = w.other.organization.id
     ins = ("INSERT INTO student_enrollment (organization_id, school_id, student_id, student_school_record_id,"
-           " academic_year_id, config_id, status, started_on) VALUES (:o, :s, :st, :r, :y, :c, 'ACTIVE', :d)")
+           " academic_year_id, config_id, status, started_on, activated_at)"
+           " VALUES (:o, :s, :st, :r, :y, :c, 'ACTIVE', :d, UTC_TIMESTAMP())")
     good = dict(o=w.org, s=w.s0, st=b, r=rec_b, y=w.y1, c=w.cfg, d=TODAY - timedelta(days=90))
     with pytest.raises(IntegrityError):  # another trust cannot enrol this trust's student
         sup.sql(sessions, ins, **{**good, "o": other_org})

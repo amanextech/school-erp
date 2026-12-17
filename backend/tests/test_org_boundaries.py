@@ -124,7 +124,7 @@ def test_application_routes_and_administrative_authentication() -> None:
     from fastapi.routing import APIRoute
     from fastapi.testclient import TestClient
 
-    from app.api import academic_planning, academics, extended_academics, facilities, foundation_ops, governance, legal, operations, organizations, platform, policies, students
+    from app.api import academic_planning, academics, extended_academics, facilities, foundation_ops, governance, legal, operations, organizations, platform, policies, student_academic_ops, students
     from app.api.auth import auth_router
     from app.api.dependencies import require_authenticated_session
     from app.main import create_app
@@ -195,6 +195,21 @@ def test_application_routes_and_administrative_authentication() -> None:
         "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollments/{student_enrollment_id}/end": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollments/{student_enrollment_id}/placements": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-years/{year_id}/student-enrollments": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/search": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollments/{student_enrollment_id}/activate": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollments/{student_enrollment_id}/cancel": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollment-eligibility": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollments/{student_enrollment_id}/eligibility": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-eligibility-rules": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-eligibility-rules/{rule_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollments/{student_enrollment_id}/eligibility-exceptions": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollments/{student_enrollment_id}/eligibility-exceptions/{exception_id}/revoke": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollments/{student_enrollment_id}/subjects": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollments/{student_enrollment_id}/available-subjects": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollments/{student_enrollment_id}/subjects/{subject_enrollment_id}/change": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollments/{student_enrollment_id}/subjects/{subject_enrollment_id}/end": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-years/{year_id}/student-capacity": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-years/{year_id}/student-roster": {"GET"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/students": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-duplicate-checks": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}": {"GET"},
@@ -502,7 +517,7 @@ def test_application_routes_and_administrative_authentication() -> None:
         for method in methods
     }
     authenticated = set()
-    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, operations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router, students.router):
+    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, operations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router, students.router, student_academic_ops.router):
         for route in router.routes:
             if not isinstance(route, APIRoute):
                 continue

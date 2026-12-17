@@ -1160,7 +1160,8 @@ def _placement_out(row) -> PlacementOut:
     return PlacementOut(
         id=row.id, enrollment_id=row.enrollment_id, class_id=row.class_id, stream_id=row.stream_id,
         section_id=row.section_id, campus_id=row.campus_id, effective_from=row.effective_from,
-        effective_to=row.effective_to, status=row.status, reason=row.reason, created_at=row.created_at,
+        effective_to=row.effective_to, status=row.status, reason=row.reason,
+        reserves_capacity=bool(row.reserves_capacity), created_at=row.created_at,
         row_version=row.row_version,
     )
 
@@ -1171,7 +1172,7 @@ def _enrollment_out(view) -> EnrollmentOut:
         id=e.id, student_id=e.student_id, student_school_record_id=e.student_school_record_id,
         academic_year_id=e.academic_year_id, status=e.status, started_on=e.started_on, ended_on=e.ended_on,
         end_reason=e.end_reason, enrollment_reference=e.enrollment_reference, remarks=e.remarks,
-        row_version=e.row_version,
+        activated_at=e.activated_at, row_version=e.row_version,
         current_placement=_placement_out(view.placement) if view.placement is not None else None,
     )
 
@@ -1180,6 +1181,7 @@ def _placement_input(body) -> enr_svc.PlacementInput:
     return enr_svc.PlacementInput(
         class_id=body.class_id, stream_id=body.stream_id, section_id=body.section_id,
         campus_id=body.campus_id, effective_from=body.effective_from, reason=body.reason,
+        reserve_capacity=getattr(body, "reserve_capacity", False),
     )
 
 
@@ -1201,6 +1203,7 @@ def create_enrollment(
             academic_year_id=payload.academic_year_id, started_on=payload.started_on,
             enrollment_reference=payload.enrollment_reference, remarks=payload.remarks,
             placement=_placement_input(payload.placement) if payload.placement else None,
+            lifecycle=payload.status,
         )
         return _enrollment_out(view)
 

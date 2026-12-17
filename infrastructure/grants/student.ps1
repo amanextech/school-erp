@@ -18,7 +18,10 @@ $appWritesExtra = [ordered]@{
     school_register_policy    = '*', 'status, retired_on, updated_at, row_version'
     general_register_entry    = '*', 'admission_identifier_id, gr_identifier_id, status, exit_on, exit_reference, finalized_at, finalized_by_user_id, updated_at, row_version'
     register_readmission_decision = '*', 'status, consumed_by_entry_id, updated_at, row_version'
-    student_enrollment        = '*', 'status, ended_on, end_reason, ended_by_user_id, enrollment_reference, remarks, updated_at, row_version'
-    student_enrollment_placement = '*', 'status, effective_to, updated_at, row_version'
+    student_enrollment        = '*', 'status, started_on, ended_on, end_reason, ended_by_user_id, activated_by_user_id, activated_at, eligibility_snapshot_json, enrollment_reference, remarks, updated_at, row_version'
+    student_enrollment_placement = '*', 'status, effective_from, effective_to, updated_at, row_version'
+    student_subject_enrollment = '*', 'status, effective_from, effective_to, reason, ended_by_user_id, updated_at, row_version'
+    student_eligibility_rule  = '*', 'name, status, effective_to, updated_at, row_version'
+    student_eligibility_exception = '*', 'status, revoked_by_user_id, revoked_at, revoke_reason, updated_at, row_version'
 }
 # Nothing here changes who may do what, so the authority account gets no Student grants.

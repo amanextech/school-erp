@@ -92,6 +92,9 @@ TENANT_SUBJECTS = frozenset(
         "register_readmission_decision",
         "student_enrollment",
         "student_enrollment_placement",
+        "student_subject_enrollment",
+        "student_eligibility_rule",
+        "student_eligibility_exception",
     }
 )
 PLATFORM_SUBJECTS = frozenset(

@@ -258,9 +258,17 @@ APP_WRITES = {
     "register_readmission_decision": ("*", {"status", "consumed_by_entry_id"} | COMMON),
     "student_enrollment": (
         "*",
-        {"status", "ended_on", "end_reason", "ended_by_user_id", "enrollment_reference", "remarks"} | COMMON,
+        {"status", "started_on", "ended_on", "end_reason", "ended_by_user_id", "activated_by_user_id",
+         "activated_at", "eligibility_snapshot_json", "enrollment_reference", "remarks"} | COMMON,
     ),
-    "student_enrollment_placement": ("*", {"status", "effective_to"} | COMMON),
+    "student_enrollment_placement": ("*", {"status", "effective_from", "effective_to"} | COMMON),
+    "student_subject_enrollment": (
+        "*", {"status", "effective_from", "effective_to", "reason", "ended_by_user_id"} | COMMON
+    ),
+    "student_eligibility_rule": ("*", {"name", "status", "effective_to"} | COMMON),
+    "student_eligibility_exception": (
+        "*", {"status", "revoked_by_user_id", "revoked_at", "revoke_reason"} | COMMON
+    ),
     "student_duplicate_case": (
         "*", {"status", "decided_by_user_id", "decided_at", "decision_reason"} | COMMON
     ),

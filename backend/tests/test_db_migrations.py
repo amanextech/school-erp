@@ -133,6 +133,9 @@ STUDENT_FOUNDATION = {
     "school_register_policy",
     "student_enrollment",
     "student_enrollment_placement",
+    "student_subject_enrollment",
+    "student_eligibility_rule",
+    "student_eligibility_exception",
 }
 EVERYTHING = (
     HIERARCHY

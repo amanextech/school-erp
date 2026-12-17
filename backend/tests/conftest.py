@@ -159,6 +159,9 @@ def scratch_table(migrator_engine: Engine) -> Iterator[str]:
 # by migration and stays.
 ORGANIZATION_TABLES = (
     # STUDENT FOUNDATION (children first)
+    "student_eligibility_exception",
+    "student_subject_enrollment",
+    "student_eligibility_rule",
     "student_enrollment_placement",
     "student_enrollment",
     "register_readmission_decision",
@@ -306,7 +309,7 @@ def _empty_organization_tables(engine: Engine) -> None:
         for table in ORGANIZATION_TABLES:
             if table in present:
                 # Self-referencing history tables: newest first, so no row outlives its referrer.
-                order = " ORDER BY id DESC" if table in ("general_register_entry", "student_identifier") else ""
+                order = " ORDER BY id DESC" if table in ("general_register_entry", "student_identifier", "student_subject_enrollment") else ""
                 connection.execute(text(f"DELETE FROM {table}{order}"))
 
 

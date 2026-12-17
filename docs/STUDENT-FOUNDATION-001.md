@@ -218,3 +218,65 @@ Database guarantees: composite `(organization_id, …)` keys keep every row insi
 * Class, section and stream `effective_to` are treated as inclusive here; the campus association and assignment rules keep their own exclusive end.
 * A section's stream and a class's `allows_streams` are checked by the service (the database proves ownership, class membership and configuration only).
 * Capacity is not enforced (SCH-026 and later activities).
+
+
+# Addendum — STU-IMPL-005: planned lifecycle, search, subjects, eligibility, capacity and rosters
+
+**Activities:** STU-006-R1 (planned enrollment lifecycle), STU-007 (search and authorized edits), STU-022 (subject enrollment), STU-023 (eligibility and capacity validation), STU-025 (roster integrity), STU-028 (academic eligibility and regulatory validation).
+**Status:** implemented and verified on disposable infrastructure; **not activated, not accepted**. `0993` (unactivated, corrected in place) and new candidate `0992` (chain `… → 0994 → 0993 → 0992`). Persistent `school_erp_dev` stays at `0994`; `school_erp_test` is untouched.
+
+## Lifecycle definition (FR-01)
+
+`student_enrollment.status` is **PLANNED / ACTIVE / ENDED / CANCELLED**.
+
+* **ACTIVE is a lifecycle state** (activated and not yet ended), not a date test. An enrollment is **effective on a date** only if its status is ACTIVE or ENDED and `started_on ≤ date ≤ ended_on` (open end for ACTIVE). PLANNED and CANCELLED are never effective. Rosters, capacity occupancy and "current enrollment" use exactly this rule.
+* **Database guarantees:** at most one ACTIVE enrollment per school record (`live_marker`); at most one PLANNED-or-ACTIVE enrollment per record and year (`open_marker`, `uq_enrollment_open_year`). A cancelled or ended row frees the year.
+* **Planning never touches the present.** A plan closes nothing, moves nothing and never activates itself. A planned placement withdraws (status WITHDRAWN) rather than rewrites when corrected; an ACTIVE placement change closes the old row as HISTORICAL.
+* **Activation** (`POST …/enrollments/{id}/activate`, `student_enrollment.manage`) is explicit. Under the year seat lock it re-runs eligibility (purpose ACTIVATE) and requires an ACTIVE year, a placement, no other ACTIVE enrollment and the subject-group minimums. The planned placement and subjects start on the activation date. The evaluation is stored in `eligibility_snapshot_json` with `activated_by_user_id`/`activated_at`.
+* **Direct ACTIVE creation** runs eligibility purpose ENROLL (school rules, conflicts, placement validity and, when placed, capacity); it does not require subjects.
+* **Cancel** (`…/cancel`) applies to PLANNED only and keeps the row, reason and history. An ACTIVE enrollment is ended, never cancelled. Ending the school record is refused while a PLANNED or ACTIVE enrollment exists.
+* **Placement versions grow monotonically along an enrollment** (a replacement row's `row_version` continues from the one it replaces). Found by the parallel-move test: a fresh row restarting at version 1 let a stale client pass the optimistic check. This fixes a latent defect in the STU-IMPL-004 behaviour.
+
+## Corrections to candidate `0993`
+
+New columns `activated_by_user_id`, `activated_at`, `eligibility_snapshot_json` (JSON-checked) and computed `open_marker`; status check now includes PLANNED and CANCELLED; `end_reason` is required exactly for ENDED/CANCELLED; `activated_at` is present exactly for ACTIVE/ENDED. Placement: `reserves_capacity`, WITHDRAWN status and computed `start_marker` (a withdrawn row no longer holds its start date). `0993` was never activated.
+
+## New candidate `0992`
+
+Tables `student_eligibility_rule`, `student_subject_enrollment`, `student_eligibility_exception` (all composite `(organization_id, …)` keys; no DELETE for the application account; column-scoped UPDATE) and `uq_curr_offering_scope_subject` on `curriculum_offering` so an offering's subject cannot be forged. Eight permissions, seeded to TENANT_SUPER_ADMIN only, none support-grantable: `student_academic.search`, `student_subject.view`, `student_subject.manage`, `student_eligibility.evaluate`, `student_eligibility.manage`, `student_eligibility.exception`, `student_capacity.view`, `student_roster.view`. Catalogue 65 → **73**; student permissions 22 → **30**. Downgrade refuses while any of its tables holds rows or custom roles hold its permissions.
+
+## Search and authorized edits (STU-007)
+
+`GET …/students/search` extends the list with filters (name or number text, student id, admission and GR number, year, enrollment status, class, section, stream, campus, record status), deterministic sort (name, admission_no, gr_no, student_id) and pagination (limit ≤ 200). Authorization is layered: academic filters need `student_academic.search`; admission/GR search, sort and display need `student_identifier.view`; ENDED, CANCELLED or ALL enrollment statuses need `student_enrollment.history`; names need `student.view`. A refused filter is a 403 that discloses nothing, and the same query without the right never shows what the filter would reveal. **No generic edit endpoint was added**: authorized edits continue to use the dedicated Student Foundation services (identity, personal, guardians, identifiers, enrollment, placement), each with its own permission, version check and audit.
+
+## Subject enrollment (STU-022)
+
+`student_subject_enrollment` records one subject per enrollment through a **school-configured curriculum offering** (scope must match the placement's level/class/stream/section). Assigned only to a PLANNED or ACTIVE enrollment with a current placement; the subject must be active and not already live (database-unique). A subject-group `max_select` is enforced on assignment, `min_select` on activation. A change ends the old row the day before and adds a new one with `replaces_id`; ending an enrollment ends its subjects. Endpoints: list, available (with group states), assign, change, end.
+
+## Capacity (STU-023)
+
+Reuses the School Foundation `academic_capacity_plan`; no second capacity model.
+
+* Only **APPROVED/RETIRED** plans, valid on the date, are enforced. DRAFT plans and the structural `academic_section.capacity` are **advisory** (reported, never blocking).
+* Seats are counted under the academic-year row lock with locking reads, so the last seat goes to exactly one request. Occupancy = ACTIVE enrollments effective on the date with a CURRENT placement in scope, plus PLANNED placements that **reserve**.
+* **Reservation policy:** a plan reserves a seat only if the request sets `reserve_capacity=true` *and* an approved plan applies (otherwise 409 `CAPACITY_NOT_CONFIGURED`). A plain plan holds none. Cancel or withdraw releases the seat at once. This is the configuration-authorized reservation the assignment asks for; making it automatic is a Product Owner decision.
+* Capacity is never waivable by exception. `GET …/academic-years/{id}/student-capacity` reports approved, occupied, reserved and available per scope.
+* **Open gap (SCH-026 P-3):** whether Admissions must also enforce approved capacity is still an open Product Owner decision; nothing here assumes it.
+
+## Eligibility and regulatory validation (STU-023, STU-028)
+
+Every check returns a structured outcome **PASS / FAILED / NOT_CONFIGURED / WAIVED** with source, reason code and rule reference; the disposition is PASS or BLOCKED. **NOT_CONFIGURED never blocks and is never reported as satisfied**: it appears in `unverified`. Built-in structural checks (school record active, year state and configuration, conflicting enrollment, placement validity and presence, capacity, subject requirements and applicability) are never waivable. School-configured rules (`MIN_AGE`, `MAX_AGE`, `PRIOR_CLASS_COMPLETED`, `DOCUMENT_VERIFIED`; effective-dated, retired not deleted; age measured on the year's first day) are authored by the school through `student_eligibility.manage`. `ADMISSION_PREREQUISITES` is always NOT_CONFIGURED (Admissions is not modelled); `SCHOOL_ELIGIBILITY_RULES` is NOT_CONFIGURED when no rule applies. **No regulatory rule, age threshold, board rule or subject-combination policy is built in.**
+
+**Exceptions** waive one FAILED school rule on one enrollment, only when the rule `allows_exception`; they need `student_eligibility.exception`, a mandatory reason, record the original outcome, reason code, rule and actor, are revoked (never deleted) and audited without personal values. There is no generic override.
+
+## Rosters (STU-025)
+
+Rosters are **derived** (no roster table), so they cannot drift from enrollments and placements. `GET …/academic-years/{id}/student-roster` supports lifecycle EFFECTIVE (with `as_of`) or PLANNED, class/stream/section/campus filters and pagination. A past `as_of` needs `student_enrollment.history`; names appear only with `student.view`.
+
+## Unresolved policy dependencies (reported, not invented)
+
+Subject-combination restrictions; compulsion of MANDATORY offerings outside a group; admission prerequisites; any statutory/board eligibility rule; automatic (non-requested) seat reservation; Admissions-side capacity enforcement (SCH-026 P-3); automatic activation of a plan when the year opens.
+
+## Shared-file changes (Acer integration)
+
+`authz/permissions.py` (+8), `audit/events.py` (+3 subjects), `migrations/env.py` (+1 import), `academics/extended_models.py` (+1 unique constraint), `students/service.py` (end-record guard counts PLANNED), `main.py` (+1 router, declared before the student router so `/students/search` is not read as an id), `infrastructure/grants/student.ps1`; new `api/student_academic_ops.py`. **Acer dependency:** the OpenAPI contract must be regenerated (new routes and fields: `status` on enrollment create, `reserve_capacity`, `reserves_capacity`, `activated_at`, `started_on` on enrollment update). `web/` and `web/tests/contract/openapi.json` were not touched.

@@ -71,6 +71,8 @@ TABLES = {
     "student_identifier_id": "student_identifier",
     "register_entry_id": "general_register_entry",
     "student_enrollment_id": "student_enrollment",
+    "subject_enrollment_id": "student_subject_enrollment",
+    "exception_id": "student_eligibility_exception",
 }
 BY_SEGMENT = {
     ("academic-templates", "template_id"): "academic_template",
@@ -82,6 +84,7 @@ BY_SEGMENT = {
     ("facility-associations", "association_id"): "academic_facility_association",
     ("policies", "version_id"): "policy_version",
     ("student-duplicate-cases", "case_id"): "student_duplicate_case",  # STUDENT FOUNDATION
+    ("student-eligibility-rules", "rule_id"): "student_eligibility_rule",
 }
 # Student documents share the ``document_id`` name with institutional documents.
 STUDENT_DOCUMENT = "student_document"
@@ -254,6 +257,16 @@ class World:
             if enrolled.get("id") and klass.get("id"):
                 post(f"/students/{first['id']}/enrollments/{enrolled['id']}/placements",
                      {"class_id": klass["id"], "section_id": section.get("id")})
+                # STU-IMPL-005: a subject enrollment, an eligibility rule and a waiver of it.
+                if offering.get("id"):
+                    post(f"/students/{first['id']}/enrollments/{enrolled['id']}/subjects",
+                         {"offering_id": offering["id"]})
+                rule = post("/student-eligibility-rules",
+                            {"rule_code": "ZZ-AGE", "name": f"{MARK} rule", "rule_type": "MIN_AGE",
+                             "threshold_years": 60, "allows_exception": True})
+                if rule.get("id"):
+                    post(f"/students/{first['id']}/enrollments/{enrolled['id']}/eligibility-exceptions",
+                         {"rule_id": rule["id"], "reason": MARK})
         post("/numbering-schemes", {"scheme_code": "NS", "reference_type": "CUSTOM", "padding_width": 3,
                                     "start_number": 1, "format_pattern": "{SEQ}", "reset_policy": "NEVER",
                                     "effective_from": today})

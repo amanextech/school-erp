@@ -33,6 +33,7 @@ from app.numbering import models as _numbering_models  # noqa: F401
 from app.students import models as _student_models  # noqa: F401
 from app.students import register_models as _student_register_models  # noqa: F401
 from app.students import enrollment_models as _student_enrollment_models  # noqa: F401
+from app.students import academic_ops_models as _student_academic_ops_models  # noqa: F401
 from app.students import relationship_models as _student_relationship_models  # noqa: F401
 
 config = context.config

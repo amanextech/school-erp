@@ -17,7 +17,7 @@ same organization, school and academic configuration.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import (
     CheckConstraint,
@@ -27,16 +27,17 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.mysql import TINYINT
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.columns import ID, STATUS, TABLE_OPTIONS, Tracked
+from app.db.columns import ID, INSTANT, STATUS, TABLE_OPTIONS, Tracked
 
-ENROLLMENT_STATUSES = frozenset({"ACTIVE", "ENDED"})
-PLACEMENT_STATUSES = frozenset({"CURRENT", "HISTORICAL"})
+ENROLLMENT_STATUSES = frozenset({"PLANNED", "ACTIVE", "ENDED", "CANCELLED"})
+PLACEMENT_STATUSES = frozenset({"CURRENT", "HISTORICAL", "WITHDRAWN"})
 
 
 class StudentEnrollment(Tracked, Base):
@@ -72,14 +73,23 @@ class StudentEnrollment(Tracked, Base):
             "organization_id", "student_school_record_id", "live_marker", name="uq_enrollment_live"
         ),
         # A reference, when given, names one enrollment of a school and year.
+        # No second PLANNED or ACTIVE enrollment of one record in one year; ended and cancelled rows stay.
+        UniqueConstraint(
+            "organization_id", "student_school_record_id", "academic_year_id", "open_marker",
+            name="uq_enrollment_open_year",
+        ),
         UniqueConstraint(
             "organization_id", "school_id", "academic_year_id", "enrollment_reference",
             name="uq_enrollment_reference",
         ),
-        CheckConstraint("status IN ('ACTIVE', 'ENDED')", name="status"),
+        CheckConstraint("status IN ('PLANNED', 'ACTIVE', 'ENDED', 'CANCELLED')", name="status"),
         CheckConstraint("(status = 'ENDED') = (ended_on IS NOT NULL)", name="ended"),
         CheckConstraint("ended_on IS NULL OR ended_on >= started_on", name="dates"),
-        CheckConstraint("(status = 'ENDED') = (end_reason IS NOT NULL)", name="end_reason"),
+        CheckConstraint("(status IN ('ENDED', 'CANCELLED')) = (end_reason IS NOT NULL)", name="end_reason"),
+        CheckConstraint("(status IN ('ACTIVE', 'ENDED')) = (activated_at IS NOT NULL)", name="activated"),
+        CheckConstraint(
+            "eligibility_snapshot_json IS NULL OR JSON_VALID(eligibility_snapshot_json)", name="snapshot_json"
+        ),
         CheckConstraint(
             "enrollment_reference IS NULL OR CHAR_LENGTH(TRIM(enrollment_reference)) > 0",
             name="reference_not_blank",
@@ -103,8 +113,14 @@ class StudentEnrollment(Tracked, Base):
     remarks: Mapped[str | None] = mapped_column(String(240))
     created_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
     ended_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    activated_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    activated_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    eligibility_snapshot_json: Mapped[str | None] = mapped_column(Text)
     live_marker: Mapped[int | None] = mapped_column(
         TINYINT, Computed("IF(status = 'ACTIVE', 1, NULL)", persisted=True)
+    )
+    open_marker: Mapped[int | None] = mapped_column(
+        TINYINT, Computed("IF(status IN ('PLANNED', 'ACTIVE'), 1, NULL)", persisted=True)
     )
 
 
@@ -163,10 +179,12 @@ class StudentEnrollmentPlacement(Tracked, Base):
         UniqueConstraint(
             "organization_id", "enrollment_id", "current_marker", name="uq_placement_current"
         ),
+        # A withdrawn planned placement (a correction before activation) frees its start date.
         UniqueConstraint(
-            "organization_id", "enrollment_id", "effective_from", name="uq_placement_start"
+            "organization_id", "enrollment_id", "start_marker", name="uq_placement_start"
         ),
-        CheckConstraint("status IN ('CURRENT', 'HISTORICAL')", name="status"),
+        CheckConstraint("status IN ('CURRENT', 'HISTORICAL', 'WITHDRAWN')", name="status"),
+        CheckConstraint("reserves_capacity IN (0, 1)", name="reserves_flag"),
         CheckConstraint("effective_to IS NULL OR effective_to >= effective_from", name="dates"),
         CheckConstraint("(status = 'CURRENT') = (effective_to IS NULL)", name="open_when_current"),
         CheckConstraint("reason IS NULL OR CHAR_LENGTH(TRIM(reason)) > 0", name="reason_not_blank"),
@@ -192,6 +210,10 @@ class StudentEnrollmentPlacement(Tracked, Base):
     status: Mapped[str] = mapped_column(STATUS, default="CURRENT")
     reason: Mapped[str | None] = mapped_column(String(240))
     placed_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    reserves_capacity: Mapped[int] = mapped_column(TINYINT, default=0, server_default="0")
+    start_marker: Mapped[date | None] = mapped_column(
+        Date, Computed("IF(status = 'WITHDRAWN', NULL, effective_from)", persisted=True)
+    )
     current_marker: Mapped[int | None] = mapped_column(
         TINYINT, Computed("IF(status = 'CURRENT', 1, NULL)", persisted=True)
     )

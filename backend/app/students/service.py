@@ -252,7 +252,7 @@ def end_school_record(
         select(StudentEnrollment.id).where(
             StudentEnrollment.organization_id == organization_id,
             StudentEnrollment.student_school_record_id == record.id,
-            StudentEnrollment.status == "ACTIVE",
+            StudentEnrollment.status.in_(("ACTIVE", "PLANNED")),
         )
     ) is not None:
         raise CodedConflict(
