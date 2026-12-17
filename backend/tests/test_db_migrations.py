@@ -14,6 +14,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.authz.permissions import ALL, CATALOGUE
 from app.db.config import DatabaseSettings
+from app.db.migration_graph import BASELINE, HeadState, analyze_heads, single_head
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
@@ -125,9 +126,11 @@ EVERYTHING = (
     | {"platform_operator_invitation", "platform_operator_invitation_role", "alembic_version"}
     | {"authorization_clock"}
 )
-HEAD = "0035"
-
 BACKEND = Path(__file__).resolve().parents[1]
+# The current head of this checkout's single history (PAR-003.1). It follows the graph, so
+# new migrations do not need this module edited; tests that mean the historical revision
+# 0035 name BASELINE explicitly instead.
+HEAD = single_head(ScriptDirectory(str(BACKEND / "migrations")))
 DISPOSABLE_0022_X = ["school_0022_unapplied=confirmed", "school_admin_targets=none"]
 
 
@@ -422,7 +425,14 @@ def test_upgrade_to_0005_keeps_suspensions_and_their_history(
 
 def test_history_has_a_single_head() -> None:
     script = ScriptDirectory(str(BACKEND / "migrations"))
+    analysis = analyze_heads(script)
+    assert analysis.state is HeadState.SINGLE, analysis.describe()
     assert script.get_heads() == [HEAD]
+    # The activated baseline is part of every history and is never rewritten.
+    assert script.get_revision(BASELINE).down_revision == "0034"
+    assert {r.revision for r in script.walk_revisions(base="base", head=HEAD)} >= {
+        f"{n:04d}" for n in range(1, 36)
+    }
     assert script.get_bases() == ["0001"]
     assert script.get_revision("0024").down_revision == "0023"
     assert script.get_revision("0023").down_revision == "0022"

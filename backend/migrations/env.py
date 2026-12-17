@@ -5,9 +5,10 @@ from logging.config import fileConfig
 from alembic import context
 
 from app.db.base import Base
-from app.db.config import migrator_settings
+from app.db.config import EnvironmentClass, environment_class, migrator_settings
 from app.db.engine import create_database_engine
-from app.db.safety import validate_migration_target
+from app.db.migration_graph import HeadState, analyze_heads
+from app.db.safety import UnsafeTargetError, validate_migration_target
 # Importing the model modules registers their tables.
 from app.academics import models as _academic_models  # noqa: F401
 from app.academics import extended_models as _academic_extended_models  # noqa: F401
@@ -38,6 +39,23 @@ def include_name(name: str | None, type_: str, parent_names: dict) -> bool:
     return not (type_ == "table" and name is not None and name.startswith("_t_"))
 
 
+def _refuse_ambiguous_persistent_graph(env) -> None:
+    """A persistent database is only ever migrated from one unambiguous history (PAR-003).
+
+    Parallel workstream heads are legitimate on a development branch and are rehearsed on
+    disposable databases, but they are never applied to a persistent database until a
+    reviewed merge revision has integrated them.
+    """
+    if environment_class(env) is EnvironmentClass.DISPOSABLE_VERIFICATION:
+        return
+    analysis = analyze_heads(context.script)
+    if analysis.state is not HeadState.SINGLE:
+        raise UnsafeTargetError(
+            "Refusing to migrate a persistent database from an ambiguous or invalid "
+            f"migration graph. {analysis.describe()}"
+        )
+
+
 def run_offline() -> None:
     context.configure(
         dialect_name="mariadb", target_metadata=Base.metadata, literal_binds=True
@@ -51,6 +69,7 @@ def run_online() -> None:
     settings = config.attributes.get("settings") or migrator_settings()
     env = config.attributes.get("env")
     validate_migration_target(settings, env=env)
+    _refuse_ambiguous_persistent_graph(env)
 
     engine = create_database_engine(settings, pooled=False)
     try:
