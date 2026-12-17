@@ -572,8 +572,6 @@ def cancel_enrollment(
     reason: str,
 ) -> EnrollmentView:
     """PLANNED -> CANCELLED. The row, its placements and subjects stay as history; any reservation is released."""
-    from app.students import subjects
-
     begin(session, ctx, organization_id, school_id, MANAGE, write=True)
     student = visible_student(session, organization_id, school_id, student_id, for_update=True)
     row = _enrollment(session, organization_id, school_id, student.id, enrollment_id, for_update=True)
@@ -582,7 +580,15 @@ def cancel_enrollment(
     if row.status != "PLANNED":
         raise CodedConflict("Only a planned enrollment can be cancelled; end an active one.", reason="ENROLLMENT_NOT_PLANNED")
     why = _clean(reason, "reason", 240, required=True)
-    current = _current_placement(session, organization_id, row.id, for_update=True)
+    cancel_planned(session, ctx, row, why, school_id=school_id)
+    return EnrollmentView(row, None)
+
+
+def cancel_planned(session: Session, ctx: AuthContext, row: StudentEnrollment, why: str, *, school_id: int) -> None:
+    """PLANNED -> CANCELLED on a locked row (see ``close_active``)."""
+    from app.students import subjects
+
+    current = _current_placement(session, row.organization_id, row.id, for_update=True)
     if current is not None:
         current.status = "WITHDRAWN"
         current.effective_to = current.effective_from
@@ -597,7 +603,6 @@ def cancel_enrollment(
                  "closed_subjects": closed},
         school_id=school_id,
     )
-    return EnrollmentView(row, None)
 
 
 def update_enrollment(
@@ -690,6 +695,16 @@ def end_enrollment(
         raise InvalidInput("ended_on cannot precede the enrollment or its current placement.")
     if day > high:
         raise InvalidInput("ended_on cannot fall after the academic year or the school record.")
+    close_active(session, ctx, row, current, day, why, school_id=school_id)
+    return EnrollmentView(row, None)
+
+
+def close_active(
+    session: Session, ctx: AuthContext, row: StudentEnrollment, current: StudentEnrollmentPlacement | None,
+    day: date, why: str, *, school_id: int,
+) -> None:
+    """ACTIVE -> ENDED on a locked row whose date was already validated. Shared by an explicit end and by the
+    lifecycle operations (withdrawal, transfer) so that one code path closes placements and subjects."""
     if current is not None:
         current.effective_to = day
         current.status = "HISTORICAL"
@@ -708,7 +723,6 @@ def end_enrollment(
                  "closed_placement_id": current.id if current else None},
         school_id=school_id,
     )
-    return EnrollmentView(row, None)
 
 
 def place_student(

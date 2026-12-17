@@ -269,6 +269,25 @@ APP_WRITES = {
     "student_eligibility_exception": (
         "*", {"status", "revoked_by_user_id", "revoked_at", "revoke_reason"} | COMMON
     ),
+    "student_transfer": (
+        "*", {"status", "destination_record_id", "destination_enrollment_id", "decision_reason", "decided_by_user_id",
+              "decided_at", "completed_by_user_id", "completed_at", "cancel_reason"} | COMMON
+    ),
+    "student_promotion_batch": (
+        "*", {"status", "total_items", "promoted_count", "failed_count", "executed_by_user_id", "executed_at"} | COMMON
+    ),
+    "student_promotion_item": (
+        "*", {"outcome", "reason_codes", "decision", "decision_rule", "decision_reason", "decided_by_user_id",
+              "decided_at", "execution_status", "execution_code", "result_enrollment_id", "executed_at"} | COMMON
+    ),
+    "student_withdrawal": ("*", set()),
+    "student_certificate_config": (
+        "*", {"status", "approval_reference", "approved_by_user_id", "approved_at", "title", "field_keys_json",
+              "notice_text"} | COMMON
+    ),
+    "student_certificate": ("*", {"status", "current_version_number", "void_reason"} | COMMON),
+    "student_certificate_version": ("*", set()),
+    "student_readmission": ("*", set()),
     "student_duplicate_case": (
         "*", {"status", "decided_by_user_id", "decided_at", "decision_reason"} | COMMON
     ),

@@ -288,20 +288,28 @@ def readmit_student(
     )
     if live is not None:
         raise Conflict("The student already has a live record at this school.")
+    return open_record(session, ctx, school, student, origin="READMISSION", started_on=_school_today(school))
+
+
+def open_record(
+    session: Session, ctx: AuthContext, school, student: Student, *, origin: str, started_on: date
+) -> StudentSchoolRecord:
+    """A new live relationship between a school and an existing student (readmission or transfer).
+    The caller has locked the student and checked that no live record exists."""
     record = StudentSchoolRecord(
-        organization_id=organization_id,
+        organization_id=student.organization_id,
         student_id=student.id,
-        school_id=school_id,
+        school_id=school.id,
         status="ACTIVE",
-        origin="READMISSION",
-        started_on=_school_today(school),
+        origin=origin,
+        started_on=started_on,
         created_by_user_id=ctx.actor_user_id,
     )
     session.add(record)
     session.flush()
     tenant_event(
-        session, ctx, "student_school_record.readmitted", record,
-        changes={"student_id": student.id}, school_id=school_id,
+        session, ctx, f"student_school_record.{'readmitted' if origin == 'READMISSION' else 'transferred_in'}",
+        record, changes={"student_id": student.id}, school_id=school.id,
     )
     return record
 

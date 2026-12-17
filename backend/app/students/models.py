@@ -88,7 +88,7 @@ class StudentSchoolRecord(Tracked, Base):
             "organization_id", "student_id", "school_id", "live_marker", name="uq_student_record_live"
         ),
         CheckConstraint("status IN ('ACTIVE', 'ENDED')", name="status"),
-        CheckConstraint("origin IN ('CREATED', 'READMISSION')", name="origin"),
+        CheckConstraint("origin IN ('CREATED', 'READMISSION', 'TRANSFER')", name="origin"),
         CheckConstraint("(status = 'ENDED') = (ended_on IS NOT NULL)", name="ended"),
         CheckConstraint("ended_on IS NULL OR ended_on >= started_on", name="dates"),
         Index("ix_student_record_school", "organization_id", "school_id", "status"),

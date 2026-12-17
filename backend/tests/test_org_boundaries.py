@@ -124,7 +124,7 @@ def test_application_routes_and_administrative_authentication() -> None:
     from fastapi.routing import APIRoute
     from fastapi.testclient import TestClient
 
-    from app.api import academic_planning, academics, extended_academics, facilities, foundation_ops, governance, legal, operations, organizations, platform, policies, student_academic_ops, students
+    from app.api import academic_planning, academics, extended_academics, facilities, foundation_ops, governance, legal, operations, organizations, platform, policies, student_academic_ops, student_lifecycle, students
     from app.api.auth import auth_router
     from app.api.dependencies import require_authenticated_session
     from app.main import create_app
@@ -210,6 +210,29 @@ def test_application_routes_and_administrative_authentication() -> None:
         "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollments/{student_enrollment_id}/subjects/{subject_enrollment_id}/end": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-years/{year_id}/student-capacity": {"GET"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-years/{year_id}/student-roster": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-transfers": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-transfers/{transfer_id}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-transfers/{transfer_id}/decision": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-transfers/{transfer_id}/cancel": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-transfers/{transfer_id}/complete": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-promotion-batches": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-promotion-batches/{batch_id}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-promotion-batches/{batch_id}/items": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-promotion-batches/{batch_id}/items/{item_id}/review": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-promotion-batches/{batch_id}/execute": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-promotion-batches/{batch_id}/cancel": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/withdrawal": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/withdrawals": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-certificate-configs": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-certificate-configs/{config_id}/activate": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-certificate-configs/{config_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/certificates": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/certificates/{certificate_id}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/certificates/{certificate_id}/amend": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/certificates/{certificate_id}/void": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/readmission": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/readmissions": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/lifecycle-history": {"GET"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/students": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-duplicate-checks": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}": {"GET"},
@@ -517,7 +540,7 @@ def test_application_routes_and_administrative_authentication() -> None:
         for method in methods
     }
     authenticated = set()
-    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, operations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router, students.router, student_academic_ops.router):
+    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, operations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router, students.router, student_academic_ops.router, student_lifecycle.router):
         for route in router.routes:
             if not isinstance(route, APIRoute):
                 continue

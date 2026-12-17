@@ -159,6 +159,14 @@ def scratch_table(migrator_engine: Engine) -> Iterator[str]:
 # by migration and stays.
 ORGANIZATION_TABLES = (
     # STUDENT FOUNDATION (children first)
+    "student_readmission",
+    "student_certificate_version",
+    "student_certificate",
+    "student_certificate_config",
+    "student_withdrawal",
+    "student_promotion_item",
+    "student_promotion_batch",
+    "student_transfer",
     "student_eligibility_exception",
     "student_subject_enrollment",
     "student_eligibility_rule",

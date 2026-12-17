@@ -27,6 +27,7 @@ from app.api.operations import router as operations_router
 from app.api.organizations import router as organizations_router
 from app.api.policies import router as policies_router
 from app.api.student_academic_ops import router as student_academic_ops_router  # STUDENT FOUNDATION
+from app.api.student_lifecycle import router as student_lifecycle_router  # STUDENT FOUNDATION
 from app.api.students import router as students_router  # STUDENT FOUNDATION
 from app.api.schemas import ErrorResponse
 from app.authn.abuse import (
@@ -373,6 +374,7 @@ def create_app(
     # STUDENT FOUNDATION (ASUS workstream; keep this block together for integration)
     # Declared first: "/students/search" must not be read as a student id.
     app.include_router(student_academic_ops_router, prefix="/api/v1")
+    app.include_router(student_lifecycle_router, prefix="/api/v1")
     app.include_router(students_router, prefix="/api/v1")
     return app
 

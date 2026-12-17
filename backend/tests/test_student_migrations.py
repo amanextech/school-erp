@@ -23,6 +23,8 @@ STUDENT_TABLES = {
     "student_identifier", "general_register_entry", "school_register_policy", "register_readmission_decision",
     "student_enrollment", "student_enrollment_placement", "student_eligibility_rule",
     "student_subject_enrollment", "student_eligibility_exception",
+    "student_transfer", "student_promotion_batch", "student_promotion_item", "student_withdrawal",
+    "student_certificate_config", "student_certificate", "student_certificate_version", "student_readmission",
 }
 PERMISSIONS = "SELECT COUNT(*) FROM permission WHERE code LIKE 'student%'"
 
@@ -37,9 +39,9 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
 ) -> None:
     config = _head_config(migrator_test_settings)
     command.upgrade(config, "head")
-    assert HEAD == "0992" and _revisions(migrator_engine) == ["0992"]
+    assert HEAD == "0991" and _revisions(migrator_engine) == ["0991"]
     assert STUDENT_TABLES <= _tables(migrator_engine)
-    assert _count(migrator_engine, PERMISSIONS) == 30
+    assert _count(migrator_engine, PERMISSIONS) == 44
     command.check(config)  # models and migrations agree
 
     tenant = sup.make_tenant(sessions, "MigStudent")
@@ -55,6 +57,16 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
          o=org, s=student, p=person)
 
     # Each revision refuses to drop a populated table and leaves the schema where it was.
+    with migrator_engine.begin() as connection:  # a stand-in row: only the guard is under test here
+        connection.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+        connection.execute(text(
+            "INSERT INTO student_withdrawal (organization_id, school_id, student_id, record_id, leaving_on, reason)"
+            " VALUES (:o, :s, :st, 1, '2026-04-01', 'Synthetic')"), {"o": org, "s": school, "st": student})
+        connection.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+    with pytest.raises(RuntimeError, match="Cannot downgrade 0991"):
+        command.downgrade(config, BASELINE)
+    assert _revisions(migrator_engine) == ["0991"]
+    _run(migrator_engine, "DELETE FROM student_withdrawal")
     _run(migrator_engine, "INSERT INTO student_eligibility_rule (organization_id, school_id, rule_code, name, rule_type,"
          " threshold_years, effective_from) VALUES (:o, :s, 'R-1', 'Synthetic rule', 'MIN_AGE', 5, '2026-01-01')",
          o=org, s=school)
@@ -99,7 +111,7 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
         command.downgrade(config, BASELINE)
     assert _revisions(migrator_engine) == ["0999"]
     command.upgrade(config, "head")
-    assert _revisions(migrator_engine) == ["0992"]
+    assert _revisions(migrator_engine) == ["0991"]
     _run(migrator_engine, "DELETE FROM audit_event WHERE subject_kind LIKE 'student%'")
     for table in ("student_school_record", "student"):
         _run(migrator_engine, f"DELETE FROM {table}")
@@ -110,8 +122,8 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
     assert not (STUDENT_TABLES & _tables(migrator_engine))
     assert _count(migrator_engine, PERMISSIONS) == 0
     command.upgrade(config, "head")
-    assert _revisions(migrator_engine) == ["0992"]
-    assert _count(migrator_engine, PERMISSIONS) == 30
+    assert _revisions(migrator_engine) == ["0991"]
+    assert _count(migrator_engine, PERMISSIONS) == 44
 
 
 def test_0994_keeps_existing_student_school_records_including_readmission_history(
@@ -134,7 +146,13 @@ def test_0994_keeps_existing_student_school_records_including_readmission_histor
          " started_on) VALUES (:o, :st, :s, 'ACTIVE', 'READMISSION', '2026-04-01')", o=org, st=student, s=school)
     before = _count(migrator_engine, "SELECT COUNT(*) FROM student_school_record")
     command.upgrade(config, "head")  # adds the key over the existing rows
-    assert _revisions(migrator_engine) == ["0992"] and before == 2
+    assert _revisions(migrator_engine) == ["0991"] and before == 2
+    # 0991: a school record created by a transfer is history that the older schema cannot represent.
+    _run(migrator_engine, "UPDATE student_school_record SET origin = 'TRANSFER' WHERE status = 'ACTIVE'")
+    with pytest.raises(RuntimeError, match="created by a transfer"):
+        command.downgrade(config, "0992")
+    assert _revisions(migrator_engine) == ["0991"]
+    _run(migrator_engine, "UPDATE student_school_record SET origin = 'READMISSION' WHERE origin = 'TRANSFER'")
     assert _count(migrator_engine, f"SELECT COUNT(*) FROM student_school_record WHERE student_id = {student}") == 2
     assert _count(migrator_engine, "SELECT COUNT(DISTINCT origin) FROM student_school_record") == 2
     command.downgrade(config, "0995")  # empty register tables: the key is removed, the records stay

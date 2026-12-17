@@ -23,5 +23,13 @@ $appWritesExtra = [ordered]@{
     student_subject_enrollment = '*', 'status, effective_from, effective_to, reason, ended_by_user_id, updated_at, row_version'
     student_eligibility_rule  = '*', 'name, status, effective_to, updated_at, row_version'
     student_eligibility_exception = '*', 'status, revoked_by_user_id, revoked_at, revoke_reason, updated_at, row_version'
+    student_transfer          = '*', 'status, destination_record_id, destination_enrollment_id, decision_reason, decided_by_user_id, decided_at, completed_by_user_id, completed_at, cancel_reason, updated_at, row_version'
+    student_promotion_batch   = '*', 'status, total_items, promoted_count, failed_count, executed_by_user_id, executed_at, updated_at, row_version'
+    student_promotion_item    = '*', 'outcome, reason_codes, decision, decision_rule, decision_reason, decided_by_user_id, decided_at, execution_status, execution_code, result_enrollment_id, executed_at, updated_at, row_version'
+    student_withdrawal        = '*', ''
+    student_certificate_config = '*', 'status, approval_reference, approved_by_user_id, approved_at, title, field_keys_json, notice_text, updated_at, row_version'
+    student_certificate       = '*', 'status, current_version_number, void_reason, updated_at, row_version'
+    student_certificate_version = '*', ''
+    student_readmission       = '*', ''
 }
 # Nothing here changes who may do what, so the authority account gets no Student grants.

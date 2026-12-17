@@ -87,3 +87,7 @@ Known items for that policy: any Student test that asserts the exact table set o
 ## 9. Student Foundation contribution (STU-IMPL-001)
 
 The shared-file contributions listed in §7 now exist for the first Student batch (migrations `0999`–`0997`, ten permissions, eight tables). Details and the full changed-file table are in [`STUDENT-FOUNDATION-001.md`](STUDENT-FOUNDATION-001.md). Nothing is activated persistently.
+
+## 10. Student lifecycle contribution (STU-IMPL-006)
+
+Candidate migration `0991` (eight tables, `TRANSFER` record origin, fourteen permissions, one router) extends the §7 shared files in the same delimited-block style. Details: [`STUDENT-FOUNDATION-001.md`](STUDENT-FOUNDATION-001.md). It is unactivated; it must precede any merge revision design that includes the Student chain.

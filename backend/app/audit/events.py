@@ -95,6 +95,14 @@ TENANT_SUBJECTS = frozenset(
         "student_subject_enrollment",
         "student_eligibility_rule",
         "student_eligibility_exception",
+        "student_transfer",
+        "student_promotion_batch",
+        "student_promotion_item",
+        "student_withdrawal",
+        "student_certificate_config",
+        "student_certificate",
+        "student_certificate_version",
+        "student_readmission",
     }
 )
 PLATFORM_SUBJECTS = frozenset(

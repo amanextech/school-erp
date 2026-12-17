@@ -84,6 +84,20 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "student_eligibility.exception": ("Record or revoke an exception to a school eligibility rule for one enrollment", True),
     "student_capacity.view": ("See approved capacity and the seats taken or reserved in an academic year", True),
     "student_roster.view": ("View academic rosters by year, class, section, stream and campus, now or as of a date", True),
+    "student_transfer.view": ("View student transfer requests that involve the school", True),
+    "student_transfer.request": ("Request, or cancel the request for, a transfer of a student to another school of the trust", True),
+    "student_transfer.decide": ("Accept or reject an incoming student transfer for the destination school", True),
+    "student_transfer.complete": ("Complete an accepted transfer: close the source record and open the destination record", True),
+    "student_promotion.preview": ("Preview and prepare a bulk promotion of students into the next academic year", True),
+    "student_promotion.review": ("Approve or reject a promotion that needs review, with a recorded reason", True),
+    "student_promotion.execute": ("Execute a prepared promotion batch (creates planned enrollments)", True),
+    "student_withdrawal.manage": ("Withdraw a student from the school with a leaving date and reason", True),
+    "student_certificate.view": ("View issued leaving and transfer certificates and their versions", True),
+    "student_certificate.issue": ("Issue a leaving or transfer certificate for a student who has left the school", True),
+    "student_certificate.correct": ("Correct, reissue or void an issued certificate with a recorded reason", True),
+    "student_certificate.configure": ("Configure and approve the school's certificate formats", True),
+    "student_readmission.manage": ("Readmit a student who has left the school, with a recorded decision", True),
+    "student_lifecycle.view": ("View a student's lifecycle history at the school (transfers, withdrawals, certificates, readmissions)", True),
     # --- END STUDENT FOUNDATION ---
 }
 
