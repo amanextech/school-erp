@@ -91,3 +91,33 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
     command.upgrade(config, "head")
     assert _revisions(migrator_engine) == ["0994"]
     assert _count(migrator_engine, PERMISSIONS) == 18
+
+
+def test_0994_keeps_existing_student_school_records_including_readmission_history(
+    sessions: Sessions, migrator_test_settings: DatabaseSettings, migrator_engine: Engine
+) -> None:
+    """STU-IMPL-003-R1: ``uq_student_record_scope`` is added over existing records without loss."""
+    config = _head_config(migrator_test_settings)
+    command.upgrade(config, "head")
+    tenant = sup.make_tenant(sessions, "MigScope")  # the tenant needs the full permission catalogue
+    org, school = tenant.organization.id, tenant.schools[0].id
+    command.downgrade(config, "0995")
+    assert _revisions(migrator_engine) == ["0995"]
+    _run(migrator_engine, "INSERT INTO student (organization_id, origin_school_id, status) VALUES (:o, :s, 'ACTIVE')",
+         o=org, s=school)
+    student = _count(migrator_engine, "SELECT MAX(id) FROM student")
+    _run(migrator_engine, "INSERT INTO student_school_record (organization_id, student_id, school_id, status, origin,"
+         " started_on, ended_on) VALUES (:o, :st, :s, 'ENDED', 'CREATED', '2025-04-01', '2025-12-31')",
+         o=org, st=student, s=school)
+    _run(migrator_engine, "INSERT INTO student_school_record (organization_id, student_id, school_id, status, origin,"
+         " started_on) VALUES (:o, :st, :s, 'ACTIVE', 'READMISSION', '2026-04-01')", o=org, st=student, s=school)
+    before = _count(migrator_engine, "SELECT COUNT(*) FROM student_school_record")
+    command.upgrade(config, "head")  # adds the key over the existing rows
+    assert _revisions(migrator_engine) == ["0994"] and before == 2
+    assert _count(migrator_engine, f"SELECT COUNT(*) FROM student_school_record WHERE student_id = {student}") == 2
+    assert _count(migrator_engine, "SELECT COUNT(DISTINCT origin) FROM student_school_record") == 2
+    command.downgrade(config, "0995")  # empty register tables: the key is removed, the records stay
+    assert _count(migrator_engine, "SELECT COUNT(*) FROM student_school_record") == 2
+    command.upgrade(config, "head")
+    _run(migrator_engine, "DELETE FROM student_school_record")
+    _run(migrator_engine, "DELETE FROM student")

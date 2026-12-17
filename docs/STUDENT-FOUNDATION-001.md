@@ -161,3 +161,17 @@ No board-, state- or trust-specific GR rule is built in. Until a school records 
 * New module `tests/test_student_register.py`: 14 tests (per-school and per-registry independence, idempotent allocation, real parallel allocation, configuration change not rewriting issued numbers, corrections and history, manual exception, authorization and tenancy, database guards, exit and finalize, readmission decision and school rule, audit, no identifier on profile schemas).
 * One focused run of 1,184 tests passed (0 failed): the new module, `test_students_foundation`, `test_student_relationships`, `test_db_migrations`, `test_db_privileges`, `test_org_boundaries`, `test_sch015_authorization_boundaries`, `test_school_foundation_007`, `_r1`, `_r2`. A separate run of `test_student_migrations`, the two catalogue unit tests, `test_migration_graph` and `test_audit_records`: 57 passed. `alembic check` was clean at `0994`. No full regression was run.
 * Read-only schema preflight against persistent `school_erp_dev`: actual revision `0995`; status BEHIND (this checkout's head is the unactivated candidate `0994`), as expected. Nothing was migrated or written.
+
+## STU-IMPL-003-R1 — acceptance evidence reconciliation
+
+Existing tests were inspected first; only gaps were closed with two focused tests (no application defect was found, no application code changed).
+
+| Criterion | Evidence |
+|---|---|
+| AC-10 unauthorized school | `test_authorization_and_tenancy` (every route refused for unauthorized people, other school 404, other trust refused); new `test_r1_refusals_…`: another school gets the **identical** 404 body for a real and an unknown student on five read and write routes, discloses neither name nor number, and issues nothing. |
+| AC-18 decision recording | `test_returning_student_needs_a_decision…`, `test_school_rule_applies…`; new test reads the stored rows: decision, reason, basis reference, deciding user and status for a case decision, and rule, basis and deciding user for the school policy; supersession keeps history. |
+| AC-19 duplicates | Service: `IDENTIFIER_VALUE_TAKEN` for manual and corrected numbers, including a value superseded by a correction (never reused). Database: unique (organization, school, registry, value) refuses a direct insert. |
+| AC-20 idempotent allocation | `test_repeated_allocation_is_idempotent_and_linked`, `test_concurrent_allocations_never_duplicate`; new test: repeats leave `numbering_allocation` unchanged and a second holder row for one allocation is refused. |
+| `uq_student_record_scope` | Key is `(organization_id, id, school_id, student_id)`, a superset of the primary key, so it cannot reject any existing row. New migration test: at `0995` a student with an ended record and a readmission record is carried through upgrade, downgrade and re-upgrade with both rows intact. The register readmission tests use the same shape. |
+
+Recoverable concurrency (`409` "busy, try again" on the first number of a counter) is retried by the test and documented; it is not counted as a duplicate-allocation defect (no duplicate or gap was ever observed).

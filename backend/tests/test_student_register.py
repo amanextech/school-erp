@@ -575,3 +575,90 @@ def test_identifier_fields_are_not_editable_through_the_profile(sessions: Sessio
         if name.startswith(("Student", "PersonalDetail", "Identity")) and "Register" not in name:
             fields = set(schema.get("properties", {}))
             assert not {"admission_number", "gr_number", "identifier_value", "value"} & fields, name
+
+
+# --- STU-IMPL-003-R1: acceptance evidence for AC-10, AC-18, AC-19, AC-20 and the record-scope key ----------
+
+
+def test_r1_refusals_are_uniform_and_justifications_and_duplicates_are_held(sessions: Sessions) -> None:
+    w = R(sessions)
+    w.scheme("ADMISSION_NO", "ADM-")
+    w.scheme("GR_NO", "GR-")
+    a = w.student("Aarav Patel")
+    ident = w.alloc(a).json()["identifier"]
+
+    # AC-10: another school of the same trust gets the same answer for a real student and for an unknown
+    # one, on reads and writes, and nothing of the student or the number is disclosed.
+    for path, method, body in ((f"/students/{{}}/identifiers", "get", None),
+                               (f"/students/{{}}/register", "get", None),
+                               (f"/students/{{}}/register-decisions", "get", None),
+                               (f"/students/{{}}/identifiers/allocate", "post", {"registry": "ADMISSION_NO"}),
+                               (f"/students/{{}}/register", "post", {})):
+        seen = []
+        for target in (a, 987654):
+            c = w.client("s1reg")
+            url = w.url(w.s1, path.format(target))
+            r = c.get(url) if method == "get" else c.post(url, json=body)
+            seen.append((r.status_code, {k: v for k, v in r.json().items() if k != "correlation_id"}))
+            assert "ADM-0001" not in r.text and "Aarav" not in r.text, path
+        assert seen[0] == seen[1] and seen[0][0] == 404, (path, seen)
+    assert _one(sessions, "SELECT COUNT(*) FROM student_identifier") == 1  # nothing was issued by the refusals
+    assert w.get("outsider", f"/students/{a}/identifiers").status_code in (403, 404)  # another trust
+
+    # AC-18: the decision and the school rule keep who decided, why and on what basis (not only in the audit).
+    assert w.entry(a).status_code == 201
+    gr = w.alloc(a, "GR_NO").json()["identifier"]
+    assert gr["value"] == "GR-0001"
+    _readmit_by_sql(sessions, w.org, w.s0, a)
+    first_entry = w.get("reg", f"/students/{a}/register").json()["items"][0]["id"]
+    body = {"previous_entry_id": first_entry, "decision": "REUSE_PREVIOUS",
+            "reason": "Returned after a short absence", "basis_reference": "Trust resolution 14/2026"}
+    assert w.client("dec").post(w.url(suffix=f"/students/{a}/register-decisions"), json=body).status_code == 201
+    dec_user = w.people["dec"].user_id
+    row = sup.sql(sessions, "SELECT decision, reason, basis_reference, decided_by_user_id, status FROM"
+                  " register_readmission_decision")[0]
+    assert tuple(row) == ("REUSE_PREVIOUS", body["reason"], body["basis_reference"], dec_user, "ACTIVE")
+    rule = {"readmission_gr_rule": "CASE_BY_CASE", "basis_reference": "State board circular 2026/7"}
+    assert w.client("dec").put(w.url(suffix="/student-register-policy"), json=rule).status_code == 200
+    prow = sup.sql(sessions, "SELECT readmission_gr_rule, basis_reference, decided_by_user_id FROM school_register_policy")[0]
+    assert tuple(prow) == ("CASE_BY_CASE", rule["basis_reference"], dec_user)
+
+    # AC-19: a value already issued is refused by the service (409) and by the database, even after a
+    # correction has superseded it; a different school may legitimately issue the same text.
+    b = w.student("Bhavya Shah")
+    taken = w.client("corr").post(w.url(suffix=f"/students/{b}/identifiers/manual"),
+                                  json={"registry": "ADMISSION_NO", "value": "ADM-0001", "reason": "paper register"})
+    assert taken.status_code == 409 and taken.json()["code"] == "IDENTIFIER_VALUE_TAKEN"
+    fixed = w.client("corr").post(w.url(suffix=f"/students/{a}/identifiers/{ident['id']}/correct"),
+                                  json={"expected_row_version": ident["row_version"], "new_value": "ADM-9001",
+                                        "reason": "typo in the register"})
+    assert fixed.status_code == 200, fixed.text
+    again = w.client("corr").post(w.url(suffix=f"/students/{b}/identifiers/manual"),
+                                  json={"registry": "ADMISSION_NO", "value": "ADM-0001", "reason": "paper register"})
+    assert again.status_code == 409 and again.json()["code"] == "IDENTIFIER_VALUE_TAKEN"  # superseded, never reused
+    rec_b = _one(sessions, "SELECT id FROM student_school_record WHERE student_id = :s", s=b)
+    with pytest.raises(IntegrityError):
+        sup.sql(sessions, "INSERT INTO student_identifier (organization_id, school_id, student_id,"
+                " student_school_record_id, registry_type, identifier_value, status, source, reason, effective_on)"
+                " VALUES (:o, :s, :st, :r, 'ADMISSION_NO', 'ADM-0001', 'CURRENT', 'MANUAL', 'why', :d)",
+                o=w.org, s=w.s0, st=b, r=rec_b, d=TODAY)
+    # AC-20: the idempotency key lives in the engine and is unique there; repeating never adds a row.
+    assert w.alloc(b).status_code == 201
+    before = _one(sessions, "SELECT COUNT(*) FROM numbering_allocation")
+    assert [w.alloc(b).status_code for _ in range(3)] == [200, 200, 200]
+    assert _one(sessions, "SELECT COUNT(*) FROM numbering_allocation") == before
+    with pytest.raises(IntegrityError):  # a second holder row for the same allocation is refused
+        sup.sql(sessions, "INSERT INTO student_identifier (organization_id, school_id, student_id,"
+                " student_school_record_id, registry_type, identifier_value, status, source, allocation_id, effective_on)"
+                " SELECT organization_id, school_id, student_id, student_school_record_id, registry_type, 'DUP-1',"
+                " 'CURRENT', 'ALLOCATED', allocation_id, effective_on FROM student_identifier"
+                " WHERE student_id = :s AND status = 'CURRENT'", s=b)
+
+    # uq_student_record_scope: exactly the key (organization, id, school, student); a student with an ended
+    # record and a readmission record at the same school keeps both, and both are reachable by it.
+    cols = [r[0] for r in sup.sql(sessions, "SELECT column_name FROM information_schema.statistics WHERE"
+                                  " table_schema = DATABASE() AND table_name = 'student_school_record'"
+                                  " AND index_name = 'uq_student_record_scope' ORDER BY seq_in_index")]
+    assert cols == ["organization_id", "id", "school_id", "student_id"]
+    recs = sup.sql(sessions, "SELECT status, origin FROM student_school_record WHERE student_id = :s ORDER BY id", s=a)
+    assert [tuple(r) for r in recs] == [("ENDED", "CREATED"), ("ACTIVE", "READMISSION")]
