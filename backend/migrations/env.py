@@ -31,6 +31,7 @@ from app.numbering import models as _numbering_models  # noqa: F401
 
 # STUDENT FOUNDATION (ASUS workstream; keep this block together for integration)
 from app.students import models as _student_models  # noqa: F401
+from app.students import relationship_models as _student_relationship_models  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:

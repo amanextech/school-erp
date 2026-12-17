@@ -124,6 +124,9 @@ STUDENT_FOUNDATION = {
     "student_document",
     "student_document_version",
     "student_duplicate_case",
+    "related_person",
+    "student_guardian_relationship",
+    "student_emergency_contact",
 }
 EVERYTHING = (
     HIERARCHY

@@ -1,4 +1,4 @@
-# Student Foundation table grants (STU-001, STU-002, STU-024). Loaded by provision-database.ps1.
+# Student Foundation table grants (STU-001, STU-002, STU-024, STU-003, STU-027). Loaded by provision-database.ps1.
 # Append-only where history matters: identity versions can only have `superseded_at` set, and
 # document versions and the audit trail are never updated. No account may DELETE.
 
@@ -11,5 +11,8 @@ $appWritesExtra = [ordered]@{
     student_document          = '*', 'status, current_version_id, current_version_number, verification_status, verified_by_user_id, verified_at, updated_at, row_version'
     student_document_version  = '*', ''
     student_duplicate_case    = '*', 'status, decided_by_user_id, decided_at, decision_reason, updated_at, row_version'
+    related_person            = '*', 'full_name, mobile_number, email, alternate_number, address_json, status, updated_by_user_id, updated_at, row_version'
+    student_guardian_relationship = '*', 'relationship_type, status, is_primary, started_on, ended_on, verification_status, verified_by_user_id, verified_at, evidence_document_id, updated_at, row_version'
+    student_emergency_contact = '*', 'relationship_label, priority, is_authorized_pickup, status, ended_on, updated_at, row_version'
 }
 # Nothing here changes who may do what, so the authority account gets no Student grants.

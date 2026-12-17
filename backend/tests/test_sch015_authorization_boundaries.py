@@ -66,6 +66,8 @@ TABLES = {
     "profile_id": "institutional_branding_profile", "scheme_id": "numbering_scheme",
     "person_id": "institutional_person",
     "student_id": "student",  # STUDENT FOUNDATION
+    "relationship_id": "student_guardian_relationship",
+    "contact_id": "student_emergency_contact",
 }
 BY_SEGMENT = {
     ("academic-templates", "template_id"): "academic_template",
@@ -80,6 +82,7 @@ BY_SEGMENT = {
 }
 # Student documents share the ``document_id`` name with institutional documents.
 STUDENT_DOCUMENT = "student_document"
+STUDENT_EXTRA = {STUDENT_DOCUMENT, "related_person"}
 ENTITY_TYPE = "ACADEMIC_DEPARTMENT"
 # The organization's own lifecycle and first administrator are platform authority.
 PLATFORM_OWNER_OPERATIONS = {"/activate", "/deactivate", "/super-admins/first"}
@@ -221,6 +224,12 @@ class World:
                  files={"file": ("s.pdf", PDF_BYTES, "application/pdf")})
         if twin.get("id"):
             post(f"/students/{twin['id']}/duplicate-scan", None)
+        if first.get("id"):
+            guardian = post(f"/students/{first['id']}/guardians",
+                            {"new_person": {"full_name": f"{MARK} Guardian", "mobile_number": "+91 90000 00001"},
+                             "relationship_type": "MOTHER"})
+            post(f"/students/{first['id']}/emergency-contacts",
+                 {"new_person": {"full_name": f"{MARK} Contact"}, "relationship_label": "Uncle", "priority": 1})
         post("/numbering-schemes", {"scheme_code": "NS", "reference_type": "CUSTOM", "padding_width": 3,
                                     "start_number": 1, "format_pattern": "{SEQ}", "reset_policy": "NEVER",
                                     "effective_from": today})
@@ -250,7 +259,7 @@ class World:
 
     def _collect(self) -> dict[str, int]:
         ids = {}
-        for table in set(TABLES.values()) | set(BY_SEGMENT.values()) | {STUDENT_DOCUMENT}:
+        for table in set(TABLES.values()) | set(BY_SEGMENT.values()) | STUDENT_EXTRA:
             clauses = []
             columns = {row[0] for row in sup.sql(self.sessions, f"SHOW COLUMNS FROM {table}")}
             values = {"o": self.org, "s": self.s1}
@@ -292,6 +301,8 @@ def table_for(path: str, name: str) -> str | None:
     before = path.split("{" + name + "}")[0].rstrip("/").split("/")[-1]
     if name == "document_id" and "/students/{student_id}/" in path:
         return STUDENT_DOCUMENT
+    if name == "person_id" and "/related-persons/" in path:
+        return "related_person"
     return BY_SEGMENT.get((before, name)) or TABLES.get(name)
 
 
@@ -455,7 +466,7 @@ def report(findings: dict[str, list[str]]) -> str:
 
 
 def test_the_world_is_populated(world: World) -> None:
-    missing = sorted({t for t in set(TABLES.values()) | set(BY_SEGMENT.values()) | {STUDENT_DOCUMENT} if t not in world.ids})
+    missing = sorted({t for t in set(TABLES.values()) | set(BY_SEGMENT.values()) | STUDENT_EXTRA if t not in world.ids})
     assert not world.failed, "\n".join(world.failed)
     assert not missing, f"no real record for: {missing}"
     assert len(operations()) >= 227

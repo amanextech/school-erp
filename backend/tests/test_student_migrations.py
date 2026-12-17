@@ -1,5 +1,6 @@
-"""STU-IMPL-001 migration rehearsal: 0999 -> 0998 -> 0997 install, refuse to lose data on
-downgrade, and round-trip cleanly to the activated baseline (0035) on a disposable database."""
+"""Student migration rehearsal: 0999 -> 0998 -> 0997 -> 0996 -> 0995 install, refuse to lose
+data on downgrade, and round-trip cleanly to the activated baseline (0035) on a disposable
+database (STU-IMPL-001 and STU-IMPL-002; AC-21 and AC-22)."""
 
 from __future__ import annotations
 
@@ -8,9 +9,9 @@ from alembic import command
 from sqlalchemy import Engine, text
 
 from app.db.config import DatabaseSettings
+from app.db.migration_graph import BASELINE
 from tests import org_support as sup
 from tests.org_support import Sessions
-from app.db.migration_graph import BASELINE
 from tests.test_db_migrations import HEAD, _count, _head_config, _revisions, _tables
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
@@ -18,7 +19,14 @@ pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizati
 STUDENT_TABLES = {
     "student", "student_school_record", "student_identity_version", "student_personal_detail",
     "student_sensitive_detail", "student_document", "student_document_version", "student_duplicate_case",
+    "related_person", "student_guardian_relationship", "student_emergency_contact",
 }
+PERMISSIONS = "SELECT COUNT(*) FROM permission WHERE code LIKE 'student%'"
+
+
+def _run(engine: Engine, statement: str, **values) -> None:
+    with engine.begin() as connection:
+        connection.execute(text(statement), values)
 
 
 def test_student_revisions_round_trip_and_refuse_to_drop_records(
@@ -26,33 +34,52 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
 ) -> None:
     config = _head_config(migrator_test_settings)
     command.upgrade(config, "head")
-    assert HEAD == "0997" and _revisions(migrator_engine) == ["0997"]
+    assert HEAD == "0995" and _revisions(migrator_engine) == ["0995"]
     assert STUDENT_TABLES <= _tables(migrator_engine)
-    assert _count(migrator_engine, "SELECT COUNT(*) FROM permission WHERE code LIKE 'student%'") == 10
+    assert _count(migrator_engine, PERMISSIONS) == 13
     command.check(config)  # models and migrations agree
 
     tenant = sup.make_tenant(sessions, "MigStudent")
-    school_id = tenant.schools[0].id
-    org_id = tenant.organization.id
-    with migrator_engine.begin() as connection:
-        connection.execute(
-            text("INSERT INTO student (organization_id, origin_school_id, status) VALUES (:o, :s, 'ACTIVE')"),
-            {"o": org_id, "s": school_id},
-        )
-    # Each revision refuses to drop a populated table, and leaves the schema where it was.
-    with pytest.raises(RuntimeError, match="Cannot downgrade 0999"):
+    org, school = tenant.organization.id, tenant.schools[0].id
+    _run(migrator_engine, "INSERT INTO student (organization_id, origin_school_id, status) VALUES (:o, :s, 'ACTIVE')",
+         o=org, s=school)
+    student = _count(migrator_engine, "SELECT MAX(id) FROM student")
+    _run(migrator_engine, "INSERT INTO related_person (organization_id, origin_school_id, full_name, status)"
+         " VALUES (:o, :s, 'Synthetic Person', 'ACTIVE')", o=org, s=school)
+    person = _count(migrator_engine, "SELECT MAX(id) FROM related_person")
+    _run(migrator_engine, "INSERT INTO student_emergency_contact (organization_id, student_id, person_id,"
+         " relationship_label, priority, status, started_on) VALUES (:o, :s, :p, 'Aunt', 1, 'ACTIVE', '2026-01-01')",
+         o=org, s=student, p=person)
+
+    # Each revision refuses to drop a populated table and leaves the schema where it was.
+    with pytest.raises(RuntimeError, match="Cannot downgrade 0995"):
+        command.downgrade(config, BASELINE)
+    assert _revisions(migrator_engine) == ["0995"]
+    _run(migrator_engine, "DELETE FROM student_emergency_contact")
+    _run(migrator_engine, "INSERT INTO student_guardian_relationship (organization_id, student_id, person_id,"
+         " relationship_type, status, started_on) VALUES (:o, :s, :p, 'MOTHER', 'ACTIVE', '2026-01-01')",
+         o=org, s=student, p=person)
+    with pytest.raises(RuntimeError, match="Cannot downgrade 0996"):
+        command.downgrade(config, BASELINE)
+    assert _revisions(migrator_engine) == ["0996"]
+    _run(migrator_engine, "DELETE FROM student_guardian_relationship")
+    with pytest.raises(RuntimeError, match="Cannot downgrade 0996"):  # the person remains
+        command.downgrade(config, BASELINE)
+    _run(migrator_engine, "DELETE FROM related_person")
+    with pytest.raises(RuntimeError, match="Cannot downgrade 0999"):  # the student remains
         command.downgrade(config, BASELINE)
     assert _revisions(migrator_engine) == ["0999"]
     command.upgrade(config, "head")
-    assert _revisions(migrator_engine) == ["0997"]
-    with migrator_engine.begin() as connection:
-        connection.execute(text("DELETE FROM student"))
+    assert _revisions(migrator_engine) == ["0995"]
+    _run(migrator_engine, "DELETE FROM audit_event WHERE subject_kind LIKE 'student%'")
+    for table in ("student_school_record", "student"):
+        _run(migrator_engine, f"DELETE FROM {table}")
 
     # Empty: a clean round trip to the activated baseline and back.
     command.downgrade(config, BASELINE)
     assert _revisions(migrator_engine) == [BASELINE]
     assert not (STUDENT_TABLES & _tables(migrator_engine))
-    assert _count(migrator_engine, "SELECT COUNT(*) FROM permission WHERE code LIKE 'student%'") == 0
+    assert _count(migrator_engine, PERMISSIONS) == 0
     command.upgrade(config, "head")
-    assert _revisions(migrator_engine) == ["0997"]
-    assert _count(migrator_engine, "SELECT COUNT(*) FROM permission WHERE code LIKE 'student%'") == 10
+    assert _revisions(migrator_engine) == ["0995"]
+    assert _count(migrator_engine, PERMISSIONS) == 13

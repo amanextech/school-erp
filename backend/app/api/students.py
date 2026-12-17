@@ -8,6 +8,7 @@ its own record of the student. All routes are authorized by the institutional pe
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
@@ -19,6 +20,24 @@ from app.api.dependencies import (
     require_session_token,
 )
 from app.api.operations import _read_bounded_upload, _require_bounded_request
+from app.api.student_relationship_schemas import (
+    EmergencyContactCreateIn,
+    EmergencyContactListOut,
+    EmergencyContactOut,
+    EmergencyContactUpdateIn,
+    EndIn,
+    GuardianCreateIn,
+    GuardianListOut,
+    GuardianOut,
+    GuardianUpdateIn,
+    GuardianVerifyIn,
+    PersonIn,
+    PersonOut,
+    PersonSummaryListOut,
+    PersonSummaryOut,
+    PersonUpdateIn,
+    PrimaryIn,
+)
 from app.api.student_schemas import (
     CandidateOut,
     DocumentDetailOut,
@@ -51,6 +70,7 @@ from app.documents.storage import DEFAULT_MAX_UPLOAD_BYTES
 from app.organizations._guards import require_active_tenant_user
 from app.students import documents as doc_svc
 from app.students import duplicates as dup_svc
+from app.students import relationships as rel_svc
 from app.students import service as svc
 from app.students.service import UNSET, StudentView
 
@@ -486,3 +506,317 @@ def decide_case(
         cases, _ = dup_svc.list_cases(session, ctx, organization_id, school_id, limit=200)
         sides = next(s for c, s in cases if c.id == case.id)
         return _case_out(case, sides)
+
+
+# --- STU-003 / STU-027: related persons, guardians and emergency contacts ---
+
+
+def _person_out(p) -> PersonOut:
+    return PersonOut(
+        id=p.id, full_name=p.full_name, status=p.status, mobile_number=p.mobile_number, email=p.email,
+        alternate_number=p.alternate_number, address=p.address_json, origin_school_id=p.origin_school_id,
+        row_version=p.row_version,
+    )
+
+
+def _new_person(payload: PersonIn | None):
+    return rel_svc.NewPerson(**payload.model_dump()) if payload is not None else None
+
+
+def _guardian_out(row, person, current: bool) -> GuardianOut:
+    return GuardianOut(
+        id=row.id, student_id=row.student_id, person=_person_out(person),
+        relationship_type=row.relationship_type, status=row.status, is_primary=row.is_primary,
+        started_on=row.started_on, ended_on=row.ended_on, verification_status=row.verification_status,
+        verified_by_user_id=row.verified_by_user_id, verified_at=row.verified_at,
+        evidence_document_id=row.evidence_document_id, is_current=current, row_version=row.row_version,
+    )
+
+
+def _contact_out(row, person, current: bool) -> EmergencyContactOut:
+    return EmergencyContactOut(
+        id=row.id, student_id=row.student_id, person=_person_out(person),
+        relationship_label=row.relationship_label, priority=row.priority,
+        is_authorized_pickup=row.is_authorized_pickup, status=row.status, started_on=row.started_on,
+        ended_on=row.ended_on, is_current=current, row_version=row.row_version,
+    )
+
+
+def _person_of(session: Session, row):
+    from sqlalchemy import select
+
+    from app.students.relationship_models import RelatedPerson
+
+    return session.scalar(
+        select(RelatedPerson).where(
+            RelatedPerson.organization_id == row.organization_id, RelatedPerson.id == row.person_id
+        )
+    )
+
+
+@router.post("/related-persons", response_model=PersonOut, status_code=status.HTTP_201_CREATED)
+def create_related_person(
+    organization_id: int,
+    school_id: int,
+    payload: PersonIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> PersonOut:
+    ctx = _ctx(session, auth_session, organization_id, "related_person.create")
+    with service_transaction(session):
+        return _person_out(rel_svc.create_person(session, ctx, organization_id, school_id, **payload.model_dump()))
+
+
+@router.get("/related-persons", response_model=PersonSummaryListOut)
+def search_related_persons(
+    organization_id: int,
+    school_id: int,
+    q: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> PersonSummaryListOut:
+    ctx = _ctx(session, auth_session, organization_id, "related_person.list")
+    rows = rel_svc.list_people(session, ctx, organization_id, school_id, q=q, limit=limit, offset=offset)
+    return PersonSummaryListOut(
+        items=[PersonSummaryOut(id=p.id, full_name=p.full_name, status=p.status) for p in rows]
+    )
+
+
+@router.get("/related-persons/{person_id}", response_model=PersonOut)
+def get_related_person(
+    organization_id: int,
+    school_id: int,
+    person_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> PersonOut:
+    ctx = _ctx(session, auth_session, organization_id, "related_person.get")
+    return _person_out(rel_svc.get_person(session, ctx, organization_id, school_id, person_id))
+
+
+@router.patch("/related-persons/{person_id}", response_model=PersonOut)
+def update_related_person(
+    organization_id: int,
+    school_id: int,
+    person_id: int,
+    payload: PersonUpdateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> PersonOut:
+    ctx = _ctx(session, auth_session, organization_id, "related_person.update")
+    with service_transaction(session):
+        row = rel_svc.update_person(
+            session, ctx, organization_id, school_id, person_id,
+            expected_row_version=payload.expected_row_version,
+            full_name=_set(payload, "full_name"), mobile_number=_set(payload, "mobile_number"),
+            email=_set(payload, "email"), alternate_number=_set(payload, "alternate_number"),
+            address=_set(payload, "address"), status=_set(payload, "status"),
+        )
+        return _person_out(row)
+
+
+@router.get("/students/{student_id}/guardians", response_model=GuardianListOut)
+def list_guardians(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    as_of: date | None = Query(default=None),
+    include_history: bool = Query(default=False),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> GuardianListOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_guardian.list")
+    rows = rel_svc.list_guardians(
+        session, ctx, organization_id, school_id, student_id, as_of=as_of, include_history=include_history
+    )
+    return GuardianListOut(items=[_guardian_out(r, p, c) for r, p, c in rows])
+
+
+@router.post(
+    "/students/{student_id}/guardians", response_model=GuardianOut, status_code=status.HTTP_201_CREATED
+)
+def add_guardian(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    payload: GuardianCreateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> GuardianOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_guardian.create")
+    with service_transaction(session):
+        row = rel_svc.add_guardian(
+            session, ctx, organization_id, school_id, student_id, person_id=payload.person_id,
+            new_person=_new_person(payload.new_person), relationship_type=payload.relationship_type,
+            is_primary=payload.is_primary, started_on=payload.started_on,
+        )
+        return _guardian_out(row, _person_of(session, row), True)
+
+
+def _guardian_action(session, row) -> GuardianOut:
+    return _guardian_out(row, _person_of(session, row), row.status == "ACTIVE")
+
+
+@router.patch("/students/{student_id}/guardians/{relationship_id}", response_model=GuardianOut)
+def update_guardian(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    relationship_id: int,
+    payload: GuardianUpdateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> GuardianOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_guardian.update")
+    with service_transaction(session):
+        row = rel_svc.update_guardian(
+            session, ctx, organization_id, school_id, student_id, relationship_id,
+            expected_row_version=payload.expected_row_version,
+            relationship_type=_set(payload, "relationship_type"), started_on=_set(payload, "started_on"),
+        )
+        return _guardian_action(session, row)
+
+
+@router.post("/students/{student_id}/guardians/{relationship_id}/verify", response_model=GuardianOut)
+def verify_guardian(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    relationship_id: int,
+    payload: GuardianVerifyIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> GuardianOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_guardian.verify")
+    with service_transaction(session):
+        row = rel_svc.verify_guardian(
+            session, ctx, organization_id, school_id, student_id, relationship_id,
+            expected_row_version=payload.expected_row_version, outcome=payload.outcome,
+            evidence_document_id=payload.evidence_document_id,
+        )
+        return _guardian_action(session, row)
+
+
+@router.post("/students/{student_id}/guardians/{relationship_id}/primary", response_model=GuardianOut)
+def set_primary_guardian(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    relationship_id: int,
+    payload: PrimaryIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> GuardianOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_guardian.primary")
+    with service_transaction(session):
+        row = rel_svc.set_primary(
+            session, ctx, organization_id, school_id, student_id, relationship_id,
+            expected_row_version=payload.expected_row_version, primary=payload.primary,
+        )
+        return _guardian_action(session, row)
+
+
+@router.post("/students/{student_id}/guardians/{relationship_id}/end", response_model=GuardianOut)
+def end_guardian(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    relationship_id: int,
+    payload: EndIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> GuardianOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_guardian.end")
+    with service_transaction(session):
+        row = rel_svc.end_guardian(
+            session, ctx, organization_id, school_id, student_id, relationship_id,
+            expected_row_version=payload.expected_row_version, ended_on=payload.ended_on,
+        )
+        return _guardian_out(row, _person_of(session, row), False)
+
+
+@router.get("/students/{student_id}/emergency-contacts", response_model=EmergencyContactListOut)
+def list_emergency_contacts(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    as_of: date | None = Query(default=None),
+    include_history: bool = Query(default=False),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EmergencyContactListOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_emergency_contact.list")
+    rows = rel_svc.list_emergency_contacts(
+        session, ctx, organization_id, school_id, student_id, as_of=as_of, include_history=include_history
+    )
+    return EmergencyContactListOut(items=[_contact_out(r, p, c) for r, p, c in rows])
+
+
+@router.post(
+    "/students/{student_id}/emergency-contacts",
+    response_model=EmergencyContactOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_emergency_contact(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    payload: EmergencyContactCreateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EmergencyContactOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_emergency_contact.create")
+    with service_transaction(session):
+        row = rel_svc.add_emergency_contact(
+            session, ctx, organization_id, school_id, student_id, person_id=payload.person_id,
+            new_person=_new_person(payload.new_person), relationship_label=payload.relationship_label,
+            priority=payload.priority, is_authorized_pickup=payload.is_authorized_pickup,
+            started_on=payload.started_on,
+        )
+        return _contact_out(row, _person_of(session, row), True)
+
+
+@router.patch(
+    "/students/{student_id}/emergency-contacts/{contact_id}", response_model=EmergencyContactOut
+)
+def update_emergency_contact(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    contact_id: int,
+    payload: EmergencyContactUpdateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EmergencyContactOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_emergency_contact.update")
+    with service_transaction(session):
+        row = rel_svc.update_emergency_contact(
+            session, ctx, organization_id, school_id, student_id, contact_id,
+            expected_row_version=payload.expected_row_version,
+            relationship_label=_set(payload, "relationship_label"), priority=_set(payload, "priority"),
+            is_authorized_pickup=_set(payload, "is_authorized_pickup"),
+        )
+        return _contact_out(row, _person_of(session, row), True)
+
+
+@router.post(
+    "/students/{student_id}/emergency-contacts/{contact_id}/end", response_model=EmergencyContactOut
+)
+def end_emergency_contact(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    contact_id: int,
+    payload: EndIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EmergencyContactOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_emergency_contact.end")
+    with service_transaction(session):
+        row = rel_svc.end_emergency_contact(
+            session, ctx, organization_id, school_id, student_id, contact_id,
+            expected_row_version=payload.expected_row_version, ended_on=payload.ended_on,
+        )
+        return _contact_out(row, _person_of(session, row), False)

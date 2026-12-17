@@ -64,6 +64,9 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "student_document.download": ("Download student document file bytes", True),
     "student_document.verify": ("Record verification status on student documents", True),
     "student_duplicate.review": ("Review and decide possible duplicate students", True),
+    "student_relationship.view": ("View parents, guardians and emergency contacts of students", True),
+    "student_relationship.manage": ("Maintain related persons, guardian relationships and emergency contacts", True),
+    "student_relationship.verify": ("Record verification of a guardian relationship", True),
     # --- END STUDENT FOUNDATION ---
 }
 

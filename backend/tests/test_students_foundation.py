@@ -25,6 +25,7 @@ FULL = (
     "student_sensitive.view", "student_sensitive.manage",
     "student_document.view", "student_document.manage", "student_document.download",
     "student_document.verify",
+    "student_relationship.view", "student_relationship.manage", "student_relationship.verify",
 )
 DENIED = {1044, 1045, 1142, 1143, 1227}
 

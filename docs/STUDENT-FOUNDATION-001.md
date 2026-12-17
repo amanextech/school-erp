@@ -58,3 +58,49 @@ Expected Acer conflicts are textual (set literals, lists, `include_router`). At 
 ## 6. Verification
 
 See the STU-IMPL-001 completion report. All runs were on disposable MariaDB; the persistent `school_erp_dev` stays at `0035`.
+
+---
+
+# Addendum — STU-IMPL-002: parents, guardians and emergency contacts (STU-003, STU-027)
+
+**Status:** implemented and verified on disposable infrastructure; not activated; not accepted. Migrations `0997 → 0996 → 0995` (chain `0035 → 0999 → 0998 → 0997 → 0996 → 0995`).
+
+## Model
+
+| Table (revision) | Purpose |
+|---|---|
+| `related_person` (0996) | Reusable, tenant-owned contact record: name, optional mobile, email, alternate number, address; ACTIVE/INACTIVE. **Never an account.** Never matched or merged by name, number or email. `origin_school_id` records the creating school. |
+| `student_guardian_relationship` (0996) | Student ↔ person, `relationship_type`, `started_on`/`ended_on`, lifecycle ACTIVE/ENDED, `is_primary`, verification (UNVERIFIED/VERIFIED/REJECTED, actor, time, optional evidence document of the **same student**). |
+| `student_emergency_contact` (0995) | Student ↔ person, free-text relationship label, positive `priority`, optional `is_authorized_pickup`, dates, lifecycle. Independent of guardianship. |
+
+Database guarantees: composite `(organization_id, …)` foreign keys (no cross-trust links); one live relationship per person, student and type; **one live primary per student** (computed `primary_marker` unique key); unique live emergency priority per student; one live emergency entry per person and student; end-date/status/verification-trail checks. No account may DELETE (grant fragment).
+
+## Visibility and shared-person rule
+
+* A person is visible to a school if it created the person or the person is related to a student the school has a record of. Otherwise a uniform 404 (no enumeration, no id probing). Search is by name only and returns names only; contact details appear only in person detail and relationship responses for holders of `student_relationship.view`.
+* **Shared records:** if a person is related to a student that *another* school also has a record of, a school-scoped holder of `student_relationship.manage` may not change the person's contact details (403); an organization-wide holder may. Student-specific state (relationship, primary, priority, verification, dates) is per student and never shared.
+* Relationships and emergency contacts follow the student's own school visibility; writes need a live school record.
+
+## Dates and history
+
+* `ended_on` is the last day inclusive. Without `as_of` the default view is live (ACTIVE) and started rows; with `as_of` the dates decide (`started_on <= as_of <= ended_on`). `include_history=true` adds ended rows.
+* Ending requires `started_on <= ended_on <= today` (a not-yet-started row may be ended on its start date). Ended rows are final (409 on edit, verify or re-end). There is no delete route.
+* Re-establishing is a new row and may not overlap an earlier period of the same person, student and type. Changing the relationship type withdraws an earlier verification.
+* Primary moves, verification decisions and every mutation are audit events (field names only, never contact values); `primary_designated` and `primary_cleared` record the traceable history of the primary contact.
+
+## Permissions (not support-grantable; seeded to TENANT_SUPER_ADMIN only)
+
+`student_relationship.view`, `student_relationship.manage`, `student_relationship.verify`.
+
+## Endpoints (school-scoped prefix as above)
+
+`POST|GET /related-persons`, `GET|PATCH /related-persons/{id}`; `GET|POST /students/{id}/guardians`, `PATCH …/{rel}`, `POST …/{rel}/verify|primary|end`; `GET|POST /students/{id}/emergency-contacts`, `PATCH …/{contact}`, `POST …/{contact}/end`.
+
+## Shared-file changes (for Acer integration)
+
+`authz/permissions.py` (+3, inside the student block), `audit/events.py` (+3 subjects), `migrations/env.py` (+1 import), `api/students.py` (router extended; new `api/student_relationship_schemas.py`), `infrastructure/grants/student.ps1` (+3 tables), and tests: `conftest.py`, `test_db_migrations.py`, `test_db_privileges.py`, `test_org_boundaries.py`, `test_sch015_authorization_boundaries.py`, the two catalogue-size unit tests (now 56) and `test_student_migrations.py`. The permission total seeded by Acer plus 13 must equal `len(ALL)` at integration.
+
+## Open points
+
+* Automatic reuse of valid relationships at readmission or enrolment is **not** implemented (no readmission workflow in scope); the rows are keyed to the canonical student and person, so they can be reused later.
+* Multiple primary contacts per student are not supported (initial model).

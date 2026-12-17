@@ -235,6 +235,19 @@ APP_WRITES = {
         } | COMMON,
     ),
     "student_document_version": ("*", set()),
+    "related_person": (
+        "*",
+        {"full_name", "mobile_number", "email", "alternate_number", "address_json", "status",
+         "updated_by_user_id"} | COMMON,
+    ),
+    "student_guardian_relationship": (
+        "*",
+        {"relationship_type", "status", "is_primary", "started_on", "ended_on", "verification_status",
+         "verified_by_user_id", "verified_at", "evidence_document_id"} | COMMON,
+    ),
+    "student_emergency_contact": (
+        "*", {"relationship_label", "priority", "is_authorized_pickup", "status", "ended_on"} | COMMON
+    ),
     "student_duplicate_case": (
         "*", {"status", "decided_by_user_id", "decided_at", "decision_reason"} | COMMON
     ),
