@@ -124,7 +124,7 @@ def test_application_routes_and_administrative_authentication() -> None:
     from fastapi.routing import APIRoute
     from fastapi.testclient import TestClient
 
-    from app.api import academic_planning, academics, extended_academics, facilities, foundation_ops, governance, legal, operations, organizations, platform, policies
+    from app.api import academic_planning, academics, extended_academics, facilities, foundation_ops, governance, legal, operations, organizations, platform, policies, students
     from app.api.auth import auth_router
     from app.api.dependencies import require_authenticated_session
     from app.main import create_app
@@ -167,6 +167,23 @@ def test_application_routes_and_administrative_authentication() -> None:
         "/api/v1/organizations/{organization_id}/schools/{school_id}/committees/{body_id}/appointments/{appointment_id}/documents": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/branding-profiles": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/branding-profiles/{profile_id}/activate": {"POST"},
+        # STUDENT FOUNDATION
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-duplicate-checks": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/personal-details": {"PATCH"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/sensitive-details": {"GET", "PATCH"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/documents": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/documents/{document_id}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/documents/{document_id}/versions": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/documents/{document_id}/download": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/documents/{document_id}/verify": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/documents/{document_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/identity-versions": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/identity-corrections": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/duplicate-scan": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-duplicate-cases": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-duplicate-cases/{case_id}/decision": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/numbering-schemes": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/numbering-schemes/{scheme_id}/activate": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/numbering-schemes/{scheme_id}/retire": {"POST"},
@@ -458,7 +475,7 @@ def test_application_routes_and_administrative_authentication() -> None:
         for method in methods
     }
     authenticated = set()
-    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, operations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router):
+    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, operations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router, students.router):
         for route in router.routes:
             if not isinstance(route, APIRoute):
                 continue

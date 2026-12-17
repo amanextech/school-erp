@@ -26,6 +26,7 @@ from app.api.governance import router as governance_router
 from app.api.operations import router as operations_router
 from app.api.organizations import router as organizations_router
 from app.api.policies import router as policies_router
+from app.api.students import router as students_router  # STUDENT FOUNDATION
 from app.api.schemas import ErrorResponse
 from app.authn.abuse import (
     InMemorySharedRateLimiterBackend,
@@ -363,6 +364,8 @@ def create_app(
     app.include_router(legal_api.tenant_router, prefix="/api/v1")
     app.include_router(legal_api.platform_router, prefix="/api/v1")
     app.include_router(platform_api.router, prefix="/api/v1")
+    # STUDENT FOUNDATION (ASUS workstream; keep this block together for integration)
+    app.include_router(students_router, prefix="/api/v1")
     return app
 
 

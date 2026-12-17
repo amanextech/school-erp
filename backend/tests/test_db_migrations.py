@@ -114,6 +114,17 @@ SCHOOL_FOUNDATION_026_TO_034 = {
     "academic_rollover_run",
     "bulk_import_batch",
 }
+# STUDENT FOUNDATION (ASUS 0999 -> 0997)
+STUDENT_FOUNDATION = {
+    "student",
+    "student_school_record",
+    "student_identity_version",
+    "student_personal_detail",
+    "student_sensitive_detail",
+    "student_document",
+    "student_document_version",
+    "student_duplicate_case",
+}
 EVERYTHING = (
     HIERARCHY
     | ACCESS
@@ -125,6 +136,7 @@ EVERYTHING = (
     | SCHOOL_FOUNDATION_026_TO_034
     | {"platform_operator_invitation", "platform_operator_invitation_role", "alembic_version"}
     | {"authorization_clock"}
+    | STUDENT_FOUNDATION
 )
 BACKEND = Path(__file__).resolve().parents[1]
 # The current head of this checkout's single history (PAR-003.1). It follows the graph, so

@@ -83,3 +83,7 @@ PAR-003 added **no** Student tables, models, permissions or endpoints. These fil
 5. Product Owner approval before any persistent activation.
 
 Known items for that policy: any Student test that asserts the exact table set or permission count will need reconciliation with Acer's additions; DSM needs a merged-history design before reuse.
+
+## 9. Student Foundation contribution (STU-IMPL-001)
+
+The shared-file contributions listed in §7 now exist for the first Student batch (migrations `0999`–`0997`, ten permissions, eight tables). Details and the full changed-file table are in [`STUDENT-FOUNDATION-001.md`](STUDENT-FOUNDATION-001.md). Nothing is activated persistently.

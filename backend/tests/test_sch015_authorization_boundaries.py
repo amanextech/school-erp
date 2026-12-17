@@ -65,6 +65,7 @@ TABLES = {
     "document_id": "institutional_document", "version_id": "institutional_document_version",
     "profile_id": "institutional_branding_profile", "scheme_id": "numbering_scheme",
     "person_id": "institutional_person",
+    "student_id": "student",  # STUDENT FOUNDATION
 }
 BY_SEGMENT = {
     ("academic-templates", "template_id"): "academic_template",
@@ -75,7 +76,10 @@ BY_SEGMENT = {
     ("campus-associations", "association_id"): "academic_campus_association",
     ("facility-associations", "association_id"): "academic_facility_association",
     ("policies", "version_id"): "policy_version",
+    ("student-duplicate-cases", "case_id"): "student_duplicate_case",  # STUDENT FOUNDATION
 }
+# Student documents share the ``document_id`` name with institutional documents.
+STUDENT_DOCUMENT = "student_document"
 ENTITY_TYPE = "ACADEMIC_DEPARTMENT"
 # The organization's own lifecycle and first administrator are platform authority.
 PLATFORM_OWNER_OPERATIONS = {"/activate", "/deactivate", "/super-admins/first"}
@@ -207,6 +211,16 @@ class World:
         post("/documents", None, data={"category": "AFFILIATION_EVIDENCE", "title": f"{MARK} doc"},
              files={"file": ("c.pdf", PDF_BYTES, "application/pdf")})
         post("/branding-profiles", {"profile_name": f"{MARK} brand", "effective_from": today, "change_reason": MARK})
+        # STUDENT FOUNDATION: two look-alike students, a document for one, and an open case.
+        first = post("/students", {"full_name": f"{MARK} Student", "date_of_birth": "2014-04-04"})
+        twin = post("/students", {"full_name": f"{MARK} Studant", "date_of_birth": "2014-04-04",
+                                  "duplicate_acknowledgement_reason": MARK})
+        if first.get("id"):
+            post(f"/students/{first['id']}/documents", None,
+                 data={"category": "OTHER", "title": f"{MARK} sdoc"},
+                 files={"file": ("s.pdf", PDF_BYTES, "application/pdf")})
+        if twin.get("id"):
+            post(f"/students/{twin['id']}/duplicate-scan", None)
         post("/numbering-schemes", {"scheme_code": "NS", "reference_type": "CUSTOM", "padding_width": 3,
                                     "start_number": 1, "format_pattern": "{SEQ}", "reset_policy": "NEVER",
                                     "effective_from": today})
@@ -236,7 +250,7 @@ class World:
 
     def _collect(self) -> dict[str, int]:
         ids = {}
-        for table in set(TABLES.values()) | set(BY_SEGMENT.values()):
+        for table in set(TABLES.values()) | set(BY_SEGMENT.values()) | {STUDENT_DOCUMENT}:
             clauses = []
             columns = {row[0] for row in sup.sql(self.sessions, f"SHOW COLUMNS FROM {table}")}
             values = {"o": self.org, "s": self.s1}
@@ -276,6 +290,8 @@ class World:
 
 def table_for(path: str, name: str) -> str | None:
     before = path.split("{" + name + "}")[0].rstrip("/").split("/")[-1]
+    if name == "document_id" and "/students/{student_id}/" in path:
+        return STUDENT_DOCUMENT
     return BY_SEGMENT.get((before, name)) or TABLES.get(name)
 
 
@@ -439,7 +455,7 @@ def report(findings: dict[str, list[str]]) -> str:
 
 
 def test_the_world_is_populated(world: World) -> None:
-    missing = sorted({t for t in set(TABLES.values()) | set(BY_SEGMENT.values()) if t not in world.ids})
+    missing = sorted({t for t in set(TABLES.values()) | set(BY_SEGMENT.values()) | {STUDENT_DOCUMENT} if t not in world.ids})
     assert not world.failed, "\n".join(world.failed)
     assert not missing, f"no real record for: {missing}"
     assert len(operations()) >= 227

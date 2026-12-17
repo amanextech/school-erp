@@ -74,6 +74,15 @@ TENANT_SUBJECTS = frozenset(
         "numbering_scheme",
         "numbering_allocation",
         "privacy_request",
+        # STUDENT FOUNDATION
+        "student",
+        "student_school_record",
+        "student_identity_version",
+        "student_personal_detail",
+        "student_sensitive_detail",
+        "student_document",
+        "student_document_version",
+        "student_duplicate_case",
     }
 )
 PLATFORM_SUBJECTS = frozenset(
@@ -168,8 +177,12 @@ def tenant_event(
     *,
     changes: Mapping[str, Any] | None = None,
     organization_id: int | None = None,
+    school_id: int | None = None,
 ) -> None:
-    """Record a tenant change. ``organization_id`` is only for platform operators."""
+    """Record a tenant change. ``organization_id`` is only for platform operators.
+
+    ``school_id`` names the school a record without a school of its own was changed
+    through (a student is tenant-owned; the school is the one acting)."""
     session.flush()
     actor_type, actor_id, grant_id = actor_of(context)
     if type(context) is not PlatformContext:
@@ -181,7 +194,11 @@ def tenant_event(
     session.add(
         AuditEvent(
             organization_id=organization_id,
-            school_id=subject.id if kind == "school" else getattr(subject, "school_id", None),
+            school_id=(
+                subject.id
+                if kind == "school"
+                else school_id if school_id is not None else getattr(subject, "school_id", None)
+            ),
             actor_type=actor_type,
             actor_id=actor_id,
             support_grant_id=grant_id,

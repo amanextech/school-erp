@@ -53,6 +53,18 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     # PRIVACY-001: requests addressed to the organization as Data Fiduciary.
     "privacy_request.view": ("View data-rights and grievance requests", False),
     "privacy_request.manage": ("Handle data-rights and grievance requests", False),
+    # --- STUDENT FOUNDATION (ASUS workstream; keep this block together for integration) ---
+    "student.view": ("View students and their personal details", True),
+    "student.manage": ("Create students and change their personal details", True),
+    "student_sensitive.view": ("View a student's sensitive personal details", True),
+    "student_sensitive.manage": ("Change a student's sensitive personal details", True),
+    "student_identity.correct": ("Correct a student's identity attributes with a recorded reason", True),
+    "student_document.view": ("View student document metadata", True),
+    "student_document.manage": ("Upload, version and retire student documents", True),
+    "student_document.download": ("Download student document file bytes", True),
+    "student_document.verify": ("Record verification status on student documents", True),
+    "student_duplicate.review": ("Review and decide possible duplicate students", True),
+    # --- END STUDENT FOUNDATION ---
 }
 
 ALL = frozenset(CATALOGUE)

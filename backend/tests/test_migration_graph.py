@@ -33,9 +33,13 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 
 def _graph(tmp_path: Path, *revisions: tuple[str, str | tuple[str, ...]]) -> Path:
-    """A copy of the real migrations plus synthetic revisions (id, down_revision)."""
+    """A copy of the baseline migrations plus synthetic revisions (id, down_revision)."""
     scripts = tmp_path / "migrations"
-    shutil.copytree(BACKEND / "migrations", scripts, ignore=shutil.ignore_patterns("__pycache__"))
+    # Only the activated baseline is copied: this workstream's own real revisions (0900+) must
+    # not collide with the synthetic ones that stand in for them.
+    shutil.copytree(
+        BACKEND / "migrations", scripts, ignore=shutil.ignore_patterns("__pycache__", "09[0-9][0-9]_*")
+    )
     for revision, down in revisions:
         (scripts / "versions" / f"{revision}_synthetic.py").write_text(
             f"revision = {revision!r}\ndown_revision = {down!r}\n"

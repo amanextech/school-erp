@@ -158,6 +158,24 @@ def scratch_table(migrator_engine: Engine) -> Iterator[str]:
 # Every table holding test rows, children first. The permission catalogue is seeded
 # by migration and stays.
 ORGANIZATION_TABLES = (
+    # STUDENT FOUNDATION (children first)
+    "student_duplicate_case",
+    "student_document_version",
+    "student_document",
+    "student_sensitive_detail",
+    "student_personal_detail",
+    "student_identity_version",
+    "student_school_record",
+    "student",
+    # STUDENT FOUNDATION (children first)
+    "student_duplicate_case",
+    "student_document_version",
+    "student_document",
+    "student_sensitive_detail",
+    "student_personal_detail",
+    "student_identity_version",
+    "student_school_record",
+    "student",
     # PRIVACY-LEGAL-001-BE evidence and synthetic document versions (the document and
     # purpose catalogues are seeded by migration and stay).
     "privacy_request_event",

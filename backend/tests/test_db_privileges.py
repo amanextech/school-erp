@@ -219,6 +219,25 @@ APP_WRITES = {
     "numbering_scheme": ("*", {"status", "effective_from", "effective_to"} | COMMON),
     "numbering_counter": ("*", {"scheme_id", "next_number"} | COMMON),
     "numbering_allocation": ("*", {"status"} | COMMON),
+    # STUDENT FOUNDATION (grants fragment infrastructure/grants/student.ps1)
+    "student": ("*", {"status"} | COMMON),
+    "student_school_record": ("*", {"status", "ended_on"} | COMMON),
+    "student_identity_version": ("*", {"superseded_at"}),
+    "student_personal_detail": (
+        "*", {"gender", "contact_phone", "contact_email", "address_json", "updated_by_user_id"} | COMMON
+    ),
+    "student_sensitive_detail": ("*", {"blood_group", "special_needs_note", "updated_by_user_id"} | COMMON),
+    "student_document": (
+        "*",
+        {
+            "status", "current_version_id", "current_version_number", "verification_status",
+            "verified_by_user_id", "verified_at",
+        } | COMMON,
+    ),
+    "student_document_version": ("*", set()),
+    "student_duplicate_case": (
+        "*", {"status", "decided_by_user_id", "decided_at", "decision_reason"} | COMMON
+    ),
     "academic_department": ("*", {"department_code", "name", "description", "display_order", "status"} | COMMON),
     "academic_stream": ("*", {"department_id", "department_name_snapshot", "stream_code", "name", "display_order", "status"} | COMMON),
     "academic_level": ("*", {"parent_level_id", "level_code", "name", "display_order", "effective_from", "effective_to", "status"} | COMMON),
