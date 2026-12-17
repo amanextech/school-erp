@@ -311,6 +311,9 @@ def evaluate(
         if not states:
             checks.append(Check("SUBJECT_REQUIREMENTS", "BUILT_IN", "NOT_CONFIGURED", "SUBJECT_GROUPS_NOT_CONFIGURED",
                                 "No subject group applies to this class; subject requirements are unverified."))
+        elif any(s.mandatory_set and s.selected < s.required for s, _ in states):
+            checks.append(_fail("SUBJECT_REQUIREMENTS", "MANDATORY_SET_INCOMPLETE",
+                                "A mandatory subject set the school configured is not fully selected."))
         elif any(s.selected < s.min_select for s, _ in states):
             checks.append(_fail("SUBJECT_REQUIREMENTS", "SUBJECT_GROUP_MINIMUM",
                                 "A subject group needs more selections than the student has made."))

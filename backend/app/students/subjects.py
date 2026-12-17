@@ -14,8 +14,10 @@ Rules held
 * The school's own elective/mandatory groups are honoured as configured: assigning past a group's
   ``max_select`` is refused. A group's ``min_select`` is a requirement checked when the enrollment is
   activated (see ``eligibility``), because a student legitimately has fewer than the minimum while still choosing.
+* **Explicitly mandatory:** a ``MANDATORY_SET`` group (the School Foundation's explicit mandatory construct) requires
+  every active member before activation (``MANDATORY_SET_INCOMPLETE``) and is not capped by ``max_select``.
 * **Not configured, so not invented:** the Foundation has no rule that two subjects may not be
-  combined, nor one that makes a MANDATORY offering outside a group compulsory for a student. Neither is
+  combined, nor one that makes a standalone MANDATORY offering (the offering_type default) compulsory. Neither is
   enforced; both are reported as unresolved policy dependencies.
 * A change ends the old assignment the day before the new one starts and adds the next; ended rows are
   kept. Ending an enrollment ends its assignments with it.
@@ -60,6 +62,16 @@ class GroupState:
     min_select: int
     max_select: int
     selected: int
+    member_count: int = 0
+
+    @property
+    def mandatory_set(self) -> bool:
+        return self.kind == "MANDATORY_SET"
+
+    @property
+    def required(self) -> int:
+        """Selections needed to activate: every active member of a MANDATORY_SET, else the configured minimum."""
+        return self.member_count if self.mandatory_set else self.min_select
 
 
 def _offering_applies(offering: CurriculumOffering, klass: AcademicClass, placement: StudentEnrollmentPlacement) -> bool:
@@ -153,7 +165,7 @@ def group_states(
         )
         out.append(
             (
-                GroupState(g.id, g.group_code, g.group_kind, int(g.min_select), int(g.max_select), len(members & live_offerings)),
+                GroupState(g.id, g.group_code, g.group_kind, int(g.min_select), int(g.max_select), len(members & live_offerings), len(members)),
                 adding_offering_id in members if adding_offering_id is not None else False,
             )
         )
@@ -211,7 +223,7 @@ def _check_groups(session, enrollment, placement, offering_id: int, *, exclude_i
     for state, contains in group_states(
         session, enrollment, placement, exclude_id=exclude_id, adding_offering_id=offering_id
     ):
-        if contains and state.selected + 1 > state.max_select:
+        if contains and not state.mandatory_set and state.selected + 1 > state.max_select:
             raise CodedConflict(
                 "The subject group already has the most subjects the school allows.", reason="SUBJECT_GROUP_FULL"
             )

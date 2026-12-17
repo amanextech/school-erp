@@ -333,7 +333,7 @@ def _subject_out(r) -> SubjectOut:
 
 UNRESOLVED_SUBJECT_POLICY = [
     "SUBJECT_COMBINATION_RESTRICTIONS_NOT_CONFIGURED",
-    "MANDATORY_OFFERING_COMPULSION_NOT_CONFIGURED",
+    "STANDALONE_MANDATORY_OFFERING_COMPULSION_NOT_CONFIGURED",
 ]
 
 
@@ -378,7 +378,7 @@ def available_subjects(
                         offering_type=o.offering_type)
             for o, s in offerings
         ],
-        groups=[GroupStateOut(**vars(g)) for g in groups],
+        groups=[GroupStateOut(**vars(g), required=g.required) for g in groups],
         unresolved_policy=UNRESOLVED_SUBJECT_POLICY,
     )
 

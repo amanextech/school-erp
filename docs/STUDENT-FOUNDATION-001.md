@@ -280,3 +280,23 @@ Subject-combination restrictions; compulsion of MANDATORY offerings outside a gr
 ## Shared-file changes (Acer integration)
 
 `authz/permissions.py` (+8), `audit/events.py` (+3 subjects), `migrations/env.py` (+1 import), `academics/extended_models.py` (+1 unique constraint), `students/service.py` (end-record guard counts PLANNED), `main.py` (+1 router, declared before the student router so `/students/search` is not read as an id), `infrastructure/grants/student.ps1`; new `api/student_academic_ops.py`. **Acer dependency:** the OpenAPI contract must be regenerated (new routes and fields: `status` on enrollment create, `reserve_capacity`, `reserves_capacity`, `activated_at`, `started_on` on enrollment update). `web/` and `web/tests/contract/openapi.json` were not touched.
+
+
+# Addendum — STU-IMPL-005-R1: acceptance reconciliation
+
+**Status:** verified on disposable infrastructure; migrations `0993` and `0992` remain **unactivated** and unchanged by this reconciliation; persistent `school_erp_dev` at `0994`.
+
+## Findings
+
+1. **Eligibility semantics (confirmed, no change).** A rule that the school configures is a mandatory requirement: when it applies and fails, the outcome is FAILED and the operation blocks (`ELIGIBILITY_BLOCKED`). Missing data a configured rule needs (no date of birth, no document, no prior-class record) is FAILED, never NOT_CONFIGURED. Where no rule applies, `SCHOOL_ELIGIBILITY_RULES` is NOT_CONFIGURED: reported as unverified, never blocking, never "satisfied". The model has no separate "optional rule" concept: absence is the optional case. Exceptions waive one FAILED school rule, only if it allows exceptions, need `student_eligibility.exception`, and never reach built-in checks, tenant isolation or database integrity.
+2. **Capacity lifecycle (confirmed, no change).** SCH-026 retirement end-dates an APPROVED plan to the previous school day (or clears the figure if it never took effect) and keeps the approved figure for history. `resolve_academic_capacity` and the Student `capacity._applies` use the same rule: a RETIRED plan with a figure governs only its end-dated period. Consequently a claim dated inside the period is still evaluated and counted against it, and a claim from the retirement date onward is no longer constrained by it. That follows SCH-026; it is a Product Owner matter whether retiring a plan without replacing it should leave later days unconstrained.
+3. **Mandatory subject offerings (corrected).** `curriculum_offering.offering_type` defaults to MANDATORY, so it cannot show deliberate designation. The explicit School Foundation construct is a **MANDATORY_SET** subject group (its items must be MANDATORY offerings). Student Foundation now requires **every active member** of an applicable MANDATORY_SET before activation (`MANDATORY_SET_INCOMPLETE`, a built-in check that exceptions cannot waive) and does not cap such a set by `max_select`. ELECTIVE_GROUP rules (`min_select` at activation, `max_select` at assignment) are unchanged. **Not enforced, by design:** standalone MANDATORY offerings outside a set (reported as `STANDALONE_MANDATORY_OFFERING_COMPULSION_NOT_CONFIGURED`) and any subject-combination restriction (none is configured in the Foundation).
+4. **Migration evidence (AC-35).** See the acceptance table. No migration file changed in this reconciliation.
+
+## Code changes
+
+`students/subjects.py` (`GroupState.member_count/required/mandatory_set`; no `max_select` cap for MANDATORY_SET), `students/eligibility.py` (`MANDATORY_SET_INCOMPLETE`), `api/student_enrollment_schemas.py` and `api/student_academic_ops.py` (`member_count`, `required` on group state; renamed unresolved-policy code). New focused tests `tests/test_student_academic_ops_r1.py` (3). No migration, permission, route or privilege change.
+
+## Remaining policy dependencies
+
+Subject-combination restrictions; compulsion of standalone MANDATORY offerings; admission prerequisites; statutory or board eligibility rules; automatic seat reservation; Admissions-side capacity enforcement (SCH-026 P-3); whether retiring a plan without a successor should leave later days unconstrained.

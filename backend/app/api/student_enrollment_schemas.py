@@ -264,6 +264,8 @@ class GroupStateOut(BaseModel):
     min_select: int
     max_select: int
     selected: int
+    member_count: int = 0
+    required: int = 0
 
 
 class AvailableSubjectsOut(BaseModel):
