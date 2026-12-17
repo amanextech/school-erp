@@ -98,6 +98,21 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "student_certificate.configure": ("Configure and approve the school's certificate formats", True),
     "student_readmission.manage": ("Readmit a student who has left the school, with a recorded decision", True),
     "student_lifecycle.view": ("View a student's lifecycle history at the school (transfers, withdrawals, certificates, readmissions)", True),
+    "student_import.view": ("View student import jobs and their row outcomes at the school", True),
+    "student_import.upload": ("Upload a student file and prepare an import preview", True),
+    "student_import.execute": ("Approve and execute a prepared student import", True),
+    "student_history.view": ("View a student's consolidated institutional history at the school", True),
+    "student_match.search": ("Search for masked possible matches of a student in other schools of the trust", True),
+    "student_match.review": ("Review and decide possible cross-school identity matches", True),
+    "student_relationship.contact_view": ("See unmasked guardian and emergency-contact details", True),
+    "student_consent.view": ("View student consent purposes and recorded consent decisions", True),
+    "student_consent.record": ("Record, change or withdraw a student's consent decision", True),
+    "student_consent.configure": ("Configure the school's student data processing purposes and grounds", True),
+    "student_privacy.view": ("View student privacy requests", True),
+    "student_privacy.submit": ("Register a student privacy request on behalf of a requester", True),
+    "student_privacy.review": ("Verify, decide and complete student privacy requests", True),
+    "student_retention.view": ("View retention policies, holds and retention evaluations", True),
+    "student_retention.manage": ("Configure retention policies and place or release holds", True),
     # --- END STUDENT FOUNDATION ---
 }
 

@@ -17,7 +17,7 @@ from app.authz.permissions import SUPPORT_GRANTABLE
 from app.documents.storage import LocalTempStorageBackend, configure_storage_backend
 from tests import org_support as sup
 from tests.org_support import Sessions
-from tests.test_students_foundation import PDF, World as _World
+from tests.test_students_foundation import FULL, PDF, World as _World
 from tests.test_trust_api import _bind_and_issue, _client_for
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
@@ -39,6 +39,9 @@ class W(_World):
     def __init__(self, sessions: Sessions) -> None:
         super().__init__(sessions)
         p = sup.make_principal
+        # STU-020: contact details are masked unless the separate permission is held.
+        self.people["mgr"] = p(sessions, self.t, "mgrc", 0, permissions=FULL + ("student_relationship.contact_view",))
+        self._clients.pop("mgr", None)
         self.people["relmgr"] = p(sessions, self.t, "relmgr", 0,
                                   permissions=("student_relationship.manage", "student_relationship.view"))
         self.people["relview"] = p(sessions, self.t, "relview", 0, permissions=("student_relationship.view",))

@@ -103,6 +103,16 @@ TENANT_SUBJECTS = frozenset(
         "student_certificate",
         "student_certificate_version",
         "student_readmission",
+        "student_import_job",
+        "student_import_row",
+        "student_identity_match_case",
+        "student_identity_match_decision",
+        "student_processing_purpose",
+        "student_consent_decision",
+        "student_privacy_request",
+        "student_privacy_request_event",
+        "student_retention_policy",
+        "student_retention_hold",
     }
 )
 PLATFORM_SUBJECTS = frozenset(

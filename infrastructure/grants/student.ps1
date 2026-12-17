@@ -31,5 +31,15 @@ $appWritesExtra = [ordered]@{
     student_certificate       = '*', 'status, current_version_number, void_reason, updated_at, row_version'
     student_certificate_version = '*', ''
     student_readmission       = '*', ''
+    student_import_job        = '*', 'status, total_rows, imported_count, failed_count, skipped_count, executed_by_user_id, executed_at, purged_at, updated_at, row_version'
+    student_import_row        = '*', 'decision, decision_reason, decided_by_user_id, decided_at, execution_status, execution_code, student_id, record_id, executed_at, data_json, updated_at, row_version'
+    student_identity_match_case = '*', 'status, decided_by_user_id, decided_at, decision_reason, evidence_reference, updated_at, row_version'
+    student_identity_match_decision = '*', ''
+    student_processing_purpose = '*', 'status, updated_at, row_version'
+    student_consent_decision  = '*', 'superseded_at'
+    student_privacy_request   = '*', 'status, verification_reference, verified_by_user_id, verified_at, disposition, decision_reason, retention_assessment, decided_by_user_id, decided_at, completion_evidence, completed_by_user_id, completed_at, updated_at, row_version'
+    student_privacy_request_event = '*', ''
+    student_retention_policy  = '*', 'status, approval_reference, approved_by_user_id, approved_at, updated_at, row_version'
+    student_retention_hold    = '*', 'status, released_by_user_id, released_at, release_reason, updated_at, row_version'
 }
 # Nothing here changes who may do what, so the authority account gets no Student grants.

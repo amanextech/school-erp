@@ -288,6 +288,32 @@ APP_WRITES = {
     "student_certificate": ("*", {"status", "current_version_number", "void_reason"} | COMMON),
     "student_certificate_version": ("*", set()),
     "student_readmission": ("*", set()),
+    "student_import_job": (
+        "*", {"status", "total_rows", "imported_count", "failed_count", "skipped_count", "executed_by_user_id",
+              "executed_at", "purged_at"} | COMMON
+    ),
+    "student_import_row": (
+        "*", {"decision", "decision_reason", "decided_by_user_id", "decided_at", "execution_status",
+              "execution_code", "student_id", "record_id", "executed_at", "data_json"} | COMMON
+    ),
+    "student_identity_match_case": (
+        "*", {"status", "decided_by_user_id", "decided_at", "decision_reason", "evidence_reference"} | COMMON
+    ),
+    "student_identity_match_decision": ("*", set()),
+    "student_processing_purpose": ("*", {"status"} | COMMON),
+    "student_consent_decision": ("*", {"superseded_at"}),
+    "student_privacy_request": (
+        "*", {"status", "verification_reference", "verified_by_user_id", "verified_at", "disposition",
+              "decision_reason", "retention_assessment", "decided_by_user_id", "decided_at", "completion_evidence",
+              "completed_by_user_id", "completed_at"} | COMMON
+    ),
+    "student_privacy_request_event": ("*", set()),
+    "student_retention_policy": (
+        "*", {"status", "approval_reference", "approved_by_user_id", "approved_at"} | COMMON
+    ),
+    "student_retention_hold": (
+        "*", {"status", "released_by_user_id", "released_at", "release_reason"} | COMMON
+    ),
     "student_duplicate_case": (
         "*", {"status", "decided_by_user_id", "decided_at", "decision_reason"} | COMMON
     ),

@@ -106,6 +106,7 @@ from app.students import documents as doc_svc
 from app.students import enrollment as enr_svc
 from app.students import duplicates as dup_svc
 from app.students import register as reg_svc
+from app.students import privacy as privacy_svc
 from app.students import relationships as rel_svc
 from app.students import service as svc
 from app.students.service import UNSET, StudentView
@@ -590,17 +591,56 @@ def _person_of(session: Session, row):
     )
 
 
+def _reveal_contacts(
+    organization_id: int,
+    school_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> bool:
+    """STU-020: contact details are unmasked only for a holder of ``student_relationship.contact_view``."""
+    ctx = _ctx(session, auth_session, organization_id, "related_person.contact_view")
+    with session.begin():
+        return privacy_svc.can_see_contacts(session, ctx, school_id)
+
+
+def _mask_person(person: PersonOut) -> PersonOut:
+    return person.model_copy(update={
+        "mobile_number": privacy_svc.mask_phone(person.mobile_number), "email": privacy_svc.mask_email(person.email),
+        "alternate_number": privacy_svc.mask_phone(person.alternate_number), "address": None,
+    })
+
+
+def _person_out_m(reveal: bool, p) -> PersonOut:
+    out = _person_out(p)
+    return out if reveal else _mask_person(out)
+
+
+def _guardian_out_m(reveal: bool, row, person, current: bool) -> GuardianOut:
+    out = _guardian_out(row, person, current)
+    return out if reveal else out.model_copy(update={"person": _mask_person(out.person)})
+
+
+def _contact_out_m(reveal: bool, row, person, current: bool) -> EmergencyContactOut:
+    out = _contact_out(row, person, current)
+    return out if reveal else out.model_copy(update={"person": _mask_person(out.person)})
+
+
+def _guardian_action_m(reveal: bool, session, row) -> GuardianOut:
+    return _guardian_out_m(reveal, row, _person_of(session, row), row.status == "ACTIVE")
+
+
 @router.post("/related-persons", response_model=PersonOut, status_code=status.HTTP_201_CREATED)
 def create_related_person(
     organization_id: int,
     school_id: int,
     payload: PersonIn,
+    reveal: bool = Depends(_reveal_contacts),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> PersonOut:
     ctx = _ctx(session, auth_session, organization_id, "related_person.create")
     with service_transaction(session):
-        return _person_out(rel_svc.create_person(session, ctx, organization_id, school_id, **payload.model_dump()))
+        return _person_out_m(reveal, rel_svc.create_person(session, ctx, organization_id, school_id, **payload.model_dump()))
 
 
 @router.get("/related-persons", response_model=PersonSummaryListOut)
@@ -625,11 +665,12 @@ def get_related_person(
     organization_id: int,
     school_id: int,
     person_id: int,
+    reveal: bool = Depends(_reveal_contacts),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> PersonOut:
     ctx = _ctx(session, auth_session, organization_id, "related_person.get")
-    return _person_out(rel_svc.get_person(session, ctx, organization_id, school_id, person_id))
+    return _person_out_m(reveal, rel_svc.get_person(session, ctx, organization_id, school_id, person_id))
 
 
 @router.patch("/related-persons/{person_id}", response_model=PersonOut)
@@ -638,6 +679,7 @@ def update_related_person(
     school_id: int,
     person_id: int,
     payload: PersonUpdateIn,
+    reveal: bool = Depends(_reveal_contacts),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> PersonOut:
@@ -650,7 +692,7 @@ def update_related_person(
             email=_set(payload, "email"), alternate_number=_set(payload, "alternate_number"),
             address=_set(payload, "address"), status=_set(payload, "status"),
         )
-        return _person_out(row)
+        return _person_out_m(reveal, row)
 
 
 @router.get("/students/{student_id}/guardians", response_model=GuardianListOut)
@@ -660,6 +702,7 @@ def list_guardians(
     student_id: int,
     as_of: date | None = Query(default=None),
     include_history: bool = Query(default=False),
+    reveal: bool = Depends(_reveal_contacts),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> GuardianListOut:
@@ -667,7 +710,7 @@ def list_guardians(
     rows = rel_svc.list_guardians(
         session, ctx, organization_id, school_id, student_id, as_of=as_of, include_history=include_history
     )
-    return GuardianListOut(items=[_guardian_out(r, p, c) for r, p, c in rows])
+    return GuardianListOut(items=[_guardian_out_m(reveal, r, p, c) for r, p, c in rows])
 
 
 @router.post(
@@ -678,6 +721,7 @@ def add_guardian(
     school_id: int,
     student_id: int,
     payload: GuardianCreateIn,
+    reveal: bool = Depends(_reveal_contacts),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> GuardianOut:
@@ -688,11 +732,7 @@ def add_guardian(
             new_person=_new_person(payload.new_person), relationship_type=payload.relationship_type,
             is_primary=payload.is_primary, started_on=payload.started_on,
         )
-        return _guardian_out(row, _person_of(session, row), True)
-
-
-def _guardian_action(session, row) -> GuardianOut:
-    return _guardian_out(row, _person_of(session, row), row.status == "ACTIVE")
+        return _guardian_out_m(reveal, row, _person_of(session, row), True)
 
 
 @router.patch("/students/{student_id}/guardians/{relationship_id}", response_model=GuardianOut)
@@ -702,6 +742,7 @@ def update_guardian(
     student_id: int,
     relationship_id: int,
     payload: GuardianUpdateIn,
+    reveal: bool = Depends(_reveal_contacts),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> GuardianOut:
@@ -712,7 +753,7 @@ def update_guardian(
             expected_row_version=payload.expected_row_version,
             relationship_type=_set(payload, "relationship_type"), started_on=_set(payload, "started_on"),
         )
-        return _guardian_action(session, row)
+        return _guardian_action_m(reveal, session, row)
 
 
 @router.post("/students/{student_id}/guardians/{relationship_id}/verify", response_model=GuardianOut)
@@ -722,6 +763,7 @@ def verify_guardian(
     student_id: int,
     relationship_id: int,
     payload: GuardianVerifyIn,
+    reveal: bool = Depends(_reveal_contacts),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> GuardianOut:
@@ -732,7 +774,7 @@ def verify_guardian(
             expected_row_version=payload.expected_row_version, outcome=payload.outcome,
             evidence_document_id=payload.evidence_document_id,
         )
-        return _guardian_action(session, row)
+        return _guardian_action_m(reveal, session, row)
 
 
 @router.post("/students/{student_id}/guardians/{relationship_id}/primary", response_model=GuardianOut)
@@ -742,6 +784,7 @@ def set_primary_guardian(
     student_id: int,
     relationship_id: int,
     payload: PrimaryIn,
+    reveal: bool = Depends(_reveal_contacts),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> GuardianOut:
@@ -751,7 +794,7 @@ def set_primary_guardian(
             session, ctx, organization_id, school_id, student_id, relationship_id,
             expected_row_version=payload.expected_row_version, primary=payload.primary,
         )
-        return _guardian_action(session, row)
+        return _guardian_action_m(reveal, session, row)
 
 
 @router.post("/students/{student_id}/guardians/{relationship_id}/end", response_model=GuardianOut)
@@ -761,6 +804,7 @@ def end_guardian(
     student_id: int,
     relationship_id: int,
     payload: EndIn,
+    reveal: bool = Depends(_reveal_contacts),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> GuardianOut:
@@ -770,7 +814,7 @@ def end_guardian(
             session, ctx, organization_id, school_id, student_id, relationship_id,
             expected_row_version=payload.expected_row_version, ended_on=payload.ended_on,
         )
-        return _guardian_out(row, _person_of(session, row), False)
+        return _guardian_out_m(reveal, row, _person_of(session, row), False)
 
 
 @router.get("/students/{student_id}/emergency-contacts", response_model=EmergencyContactListOut)
@@ -780,6 +824,7 @@ def list_emergency_contacts(
     student_id: int,
     as_of: date | None = Query(default=None),
     include_history: bool = Query(default=False),
+    reveal: bool = Depends(_reveal_contacts),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> EmergencyContactListOut:
@@ -787,7 +832,7 @@ def list_emergency_contacts(
     rows = rel_svc.list_emergency_contacts(
         session, ctx, organization_id, school_id, student_id, as_of=as_of, include_history=include_history
     )
-    return EmergencyContactListOut(items=[_contact_out(r, p, c) for r, p, c in rows])
+    return EmergencyContactListOut(items=[_contact_out_m(reveal, r, p, c) for r, p, c in rows])
 
 
 @router.post(
@@ -800,6 +845,7 @@ def add_emergency_contact(
     school_id: int,
     student_id: int,
     payload: EmergencyContactCreateIn,
+    reveal: bool = Depends(_reveal_contacts),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> EmergencyContactOut:
@@ -811,7 +857,7 @@ def add_emergency_contact(
             priority=payload.priority, is_authorized_pickup=payload.is_authorized_pickup,
             started_on=payload.started_on,
         )
-        return _contact_out(row, _person_of(session, row), True)
+        return _contact_out_m(reveal, row, _person_of(session, row), True)
 
 
 @router.patch(
@@ -823,6 +869,7 @@ def update_emergency_contact(
     student_id: int,
     contact_id: int,
     payload: EmergencyContactUpdateIn,
+    reveal: bool = Depends(_reveal_contacts),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> EmergencyContactOut:
@@ -834,7 +881,7 @@ def update_emergency_contact(
             relationship_label=_set(payload, "relationship_label"), priority=_set(payload, "priority"),
             is_authorized_pickup=_set(payload, "is_authorized_pickup"),
         )
-        return _contact_out(row, _person_of(session, row), True)
+        return _contact_out_m(reveal, row, _person_of(session, row), True)
 
 
 @router.post(
@@ -846,6 +893,7 @@ def end_emergency_contact(
     student_id: int,
     contact_id: int,
     payload: EndIn,
+    reveal: bool = Depends(_reveal_contacts),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> EmergencyContactOut:
@@ -855,7 +903,7 @@ def end_emergency_contact(
             session, ctx, organization_id, school_id, student_id, contact_id,
             expected_row_version=payload.expected_row_version, ended_on=payload.ended_on,
         )
-        return _contact_out(row, _person_of(session, row), False)
+        return _contact_out_m(reveal, row, _person_of(session, row), False)
 
 
 # --- STU-004, STU-005, STU-018, STU-019: numbers, General Register, readmission gate ---

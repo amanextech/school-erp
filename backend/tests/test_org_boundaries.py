@@ -124,7 +124,7 @@ def test_application_routes_and_administrative_authentication() -> None:
     from fastapi.routing import APIRoute
     from fastapi.testclient import TestClient
 
-    from app.api import academic_planning, academics, extended_academics, facilities, foundation_ops, governance, legal, operations, organizations, platform, policies, student_academic_ops, student_lifecycle, students
+    from app.api import academic_planning, academics, extended_academics, facilities, foundation_ops, governance, legal, operations, organizations, platform, policies, student_academic_ops, student_governance, student_lifecycle, students
     from app.api.auth import auth_router
     from app.api.dependencies import require_authenticated_session
     from app.main import create_app
@@ -210,6 +210,35 @@ def test_application_routes_and_administrative_authentication() -> None:
         "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/enrollments/{student_enrollment_id}/subjects/{subject_enrollment_id}/end": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-years/{year_id}/student-capacity": {"GET"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-years/{year_id}/student-roster": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-imports": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-imports/{job_id}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-imports/{job_id}/rows": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-imports/{job_id}/rows/{row_number}/decision": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-imports/{job_id}/execute": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-imports/{job_id}/cancel": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/history": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/identity-matches/search": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-identity-matches": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-identity-matches/{case_id}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-identity-matches/{case_id}/review": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-identity-matches/{case_id}/decisions": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-processing-purposes": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-processing-purposes/{purpose_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/consents": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/consents/evaluate": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests/{request_id}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests/{request_id}/events": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests/{request_id}/verify": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests/{request_id}/decide": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests/{request_id}/complete": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests/{request_id}/withdraw": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-retention-policies": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-retention-policies/{policy_id}/activate": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-retention-policies/{policy_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/retention-holds": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-retention-holds/{hold_id}/release": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/retention-evaluation": {"GET"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-transfers": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-transfers/{transfer_id}": {"GET"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-transfers/{transfer_id}/decision": {"POST"},
@@ -540,7 +569,7 @@ def test_application_routes_and_administrative_authentication() -> None:
         for method in methods
     }
     authenticated = set()
-    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, operations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router, students.router, student_academic_ops.router, student_lifecycle.router):
+    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, operations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router, students.router, student_academic_ops.router, student_lifecycle.router, student_governance.router):
         for route in router.routes:
             if not isinstance(route, APIRoute):
                 continue

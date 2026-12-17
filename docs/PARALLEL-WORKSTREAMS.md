@@ -91,3 +91,7 @@ The shared-file contributions listed in §7 now exist for the first Student batc
 ## 10. Student lifecycle contribution (STU-IMPL-006)
 
 Candidate migration `0991` (eight tables, `TRANSFER` record origin, fourteen permissions, one router) extends the §7 shared files in the same delimited-block style. Details: [`STUDENT-FOUNDATION-001.md`](STUDENT-FOUNDATION-001.md). It is unactivated; it must precede any merge revision design that includes the Student chain.
+
+## 11. Student governance contribution (STU-IMPL-007)
+
+Candidate migration `0990` (ten tables, `IMPORT` record origin, fifteen permissions, one router, contact masking in the existing related-person responses) extends the §7 shared files in the same delimited-block style. Details: [`STUDENT-FOUNDATION-001.md`](STUDENT-FOUNDATION-001.md). It is unactivated and revises `0991`; Acer must regenerate `web/tests/contract/openapi.json` (35 new routes, multipart upload, masked contact fields).

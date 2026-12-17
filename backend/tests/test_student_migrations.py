@@ -25,6 +25,16 @@ STUDENT_TABLES = {
     "student_subject_enrollment", "student_eligibility_exception",
     "student_transfer", "student_promotion_batch", "student_promotion_item", "student_withdrawal",
     "student_certificate_config", "student_certificate", "student_certificate_version", "student_readmission",
+    "student_import_job",
+    "student_import_row",
+    "student_identity_match_case",
+    "student_identity_match_decision",
+    "student_processing_purpose",
+    "student_consent_decision",
+    "student_privacy_request",
+    "student_privacy_request_event",
+    "student_retention_policy",
+    "student_retention_hold",
 }
 PERMISSIONS = "SELECT COUNT(*) FROM permission WHERE code LIKE 'student%'"
 
@@ -39,9 +49,9 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
 ) -> None:
     config = _head_config(migrator_test_settings)
     command.upgrade(config, "head")
-    assert HEAD == "0991" and _revisions(migrator_engine) == ["0991"]
+    assert HEAD == "0990" and _revisions(migrator_engine) == ["0990"]
     assert STUDENT_TABLES <= _tables(migrator_engine)
-    assert _count(migrator_engine, PERMISSIONS) == 44
+    assert _count(migrator_engine, PERMISSIONS) == 59
     command.check(config)  # models and migrations agree
 
     tenant = sup.make_tenant(sessions, "MigStudent")
@@ -57,6 +67,13 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
          o=org, s=student, p=person)
 
     # Each revision refuses to drop a populated table and leaves the schema where it was.
+    _run(migrator_engine, "INSERT INTO student_processing_purpose (organization_id, purpose_code, description,"
+         " lawful_basis, policy_reference, status, row_version) VALUES (:o, 'SYNTH', 'Synthetic', 'CONSENT',"
+         " 'Synthetic policy', 'ACTIVE', 1)", o=org)
+    with pytest.raises(RuntimeError, match="Cannot downgrade 0990"):
+        command.downgrade(config, BASELINE)
+    assert _revisions(migrator_engine) == ["0990"]
+    _run(migrator_engine, "DELETE FROM student_processing_purpose")
     with migrator_engine.begin() as connection:  # a stand-in row: only the guard is under test here
         connection.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
         connection.execute(text(
@@ -111,7 +128,7 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
         command.downgrade(config, BASELINE)
     assert _revisions(migrator_engine) == ["0999"]
     command.upgrade(config, "head")
-    assert _revisions(migrator_engine) == ["0991"]
+    assert _revisions(migrator_engine) == ["0990"]
     _run(migrator_engine, "DELETE FROM audit_event WHERE subject_kind LIKE 'student%'")
     for table in ("student_school_record", "student"):
         _run(migrator_engine, f"DELETE FROM {table}")
@@ -122,8 +139,8 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
     assert not (STUDENT_TABLES & _tables(migrator_engine))
     assert _count(migrator_engine, PERMISSIONS) == 0
     command.upgrade(config, "head")
-    assert _revisions(migrator_engine) == ["0991"]
-    assert _count(migrator_engine, PERMISSIONS) == 44
+    assert _revisions(migrator_engine) == ["0990"]
+    assert _count(migrator_engine, PERMISSIONS) == 59
 
 
 def test_0994_keeps_existing_student_school_records_including_readmission_history(
@@ -146,7 +163,7 @@ def test_0994_keeps_existing_student_school_records_including_readmission_histor
          " started_on) VALUES (:o, :st, :s, 'ACTIVE', 'READMISSION', '2026-04-01')", o=org, st=student, s=school)
     before = _count(migrator_engine, "SELECT COUNT(*) FROM student_school_record")
     command.upgrade(config, "head")  # adds the key over the existing rows
-    assert _revisions(migrator_engine) == ["0991"] and before == 2
+    assert _revisions(migrator_engine) == ["0990"] and before == 2
     # 0991: a school record created by a transfer is history that the older schema cannot represent.
     _run(migrator_engine, "UPDATE student_school_record SET origin = 'TRANSFER' WHERE status = 'ACTIVE'")
     with pytest.raises(RuntimeError, match="created by a transfer"):
