@@ -637,6 +637,18 @@ def update_organization(
         _require_active(record)
         _check_version(record, expected_row_version)
         changed = changes_between(record, changes)
+        if "legal_name" in changed:
+            # TRUST-015: once a legal profile exists, the legal name changes only by an amendment,
+            # so that its history and evidence are kept in one place.
+            from app.legal_entity.models import OrganizationLegalProfile
+
+            if session.scalar(
+                select(OrganizationLegalProfile.id).where(
+                    OrganizationLegalProfile.organization_id == record.id,
+                    OrganizationLegalProfile.status == "CURRENT",
+                )
+            ) is not None:
+                raise Conflict("Change the legal name by recording an amendment to the legal entity profile.")
         for name, value in changes.items():
             setattr(record, name, value)
         if changed:

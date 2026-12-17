@@ -217,7 +217,7 @@ def test_populated_0028_to_0034_rehearsal_and_physical_schema(
     command.downgrade(cfg, "0034")
     command.upgrade(cfg, "0035")
 
-    # Reset cleanly back to head 0035 so verify-environment.ps1 post-checks pass
+    # Reset cleanly back to head 0040 so verify-environment.ps1 post-checks pass
     _reset_disposable_schema(migrator_engine)
     command.upgrade(cfg, "head")
-    assert _revisions(migrator_engine) == ["0035"]
+    assert _revisions(migrator_engine) == ["0041"]

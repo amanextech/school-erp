@@ -18,7 +18,7 @@ from app.errors import InvalidInput
 
 
 def test_permissions_unchanged_and_audit_subjects_registered() -> None:
-    assert len(CATALOGUE) == 43
+    assert len(CATALOGUE) == 55
     assert "academic.view" in DEFAULT_PRINCIPAL_PERMISSIONS
     assert "academic.manage" in DEFAULT_PRINCIPAL_PERMISSIONS
     assert "academic_calendar.manage" in DEFAULT_PRINCIPAL_PERMISSIONS

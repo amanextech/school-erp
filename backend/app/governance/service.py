@@ -284,7 +284,7 @@ def list_institutional_identifiers(
     else:
         if ctx.scope is ScopeType.SCHOOL:
             raise AccessDenied("School workspace cannot view Trust-level identifiers.")
-        resolve(session, ctx).require("school_regulatory.view", None)
+        resolve(session, ctx).require("trust_legal.view", None)  # TRUST-015: Trust-level authority
 
     stmt = select(InstitutionalIdentifier).where(
         InstitutionalIdentifier.organization_id == organization_id,
@@ -332,12 +332,19 @@ def create_institutional_identifier(
     else:
         if ctx.scope is ScopeType.SCHOOL:
             raise AccessDenied("School workspace cannot manage Trust identifiers.")
-        resolve(session, ctx).require("school_regulatory.manage", None)
+        resolve(session, ctx).require("trust_legal.manage", None)  # TRUST-015: Trust-level authority
 
     clean_type = identifier_type.strip().upper()
     if clean_type not in IDENTIFIER_TYPES:
         raise InvalidInput("Invalid identifier_type.")
     clean_val = identifier_value.strip()
+    if scope_type is ScopeType.TENANT:
+        # The registration number has one source, the legal-entity profile (TRUST-015).
+        if clean_type == "TRUST_REG_NO":
+            raise InvalidInput("Record the registration number in the legal entity profile.")
+        from app.legal_entity.service import normalise_identifier
+
+        clean_val = normalise_identifier(clean_type, clean_val) if clean_val else clean_val
     clean_auth = issuing_authority.strip()
     clean_reason = change_reason.strip()
     if not clean_val or not clean_auth or not clean_reason:
@@ -400,7 +407,7 @@ def _authorize_identifier_target(
     else:
         if ctx.scope is ScopeType.SCHOOL:
             raise AccessDenied("School workspace cannot manage Trust identifiers.")
-        resolve(session, ctx).require(permission, None)
+        resolve(session, ctx).require(permission.replace("school_regulatory.", "trust_legal."), None)
 
 
 def _lock_identifier(

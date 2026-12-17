@@ -357,6 +357,11 @@ class SchoolWorkingPattern(Tracked, Base):
         ),
         UniqueConstraint("organization_id", "school_id", "pattern_code", "revision_number", name="uq_working_pattern_code"),
         CheckConstraint("pattern_type IN ('WEEKLY', 'ALTERNATING_WEEKS', 'WEEK_OF_MONTH')", name="pattern_type"),
+        CheckConstraint(
+            "is_historical = 0 OR (effective_to IS NOT NULL AND historical_reason IS NOT NULL"
+            " AND CHAR_LENGTH(TRIM(historical_reason)) > 0 AND status <> 'ACTIVE')",
+            name="historical",
+        ),
         CheckConstraint("status IN ('DRAFT', 'ACTIVE', 'RETIRED', 'CANCELLED')", name="status"),
         CheckConstraint("effective_to IS NULL OR effective_to > effective_from", name="dates"),
         CheckConstraint(
@@ -388,6 +393,9 @@ class SchoolWorkingPattern(Tracked, Base):
     effective_from: Mapped[date] = mapped_column(Date)
     effective_to: Mapped[date | None] = mapped_column(Date)
     status: Mapped[str] = mapped_column(STATUS, default="DRAFT")
+    # 0036: a record of past configuration made at onboarding (always ended, never ACTIVE).
+    is_historical: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    historical_reason: Mapped[str | None] = mapped_column(String(500))
 
 
 class SchoolShift(Tracked, Base):
@@ -409,6 +417,11 @@ class SchoolShift(Tracked, Base):
         CheckConstraint("status IN ('DRAFT', 'ACTIVE', 'RETIRED', 'CANCELLED')", name="status"),
         CheckConstraint("effective_to IS NULL OR effective_to > effective_from", name="dates"),
         CheckConstraint("end_time_local > start_time_local", name="times"),
+        CheckConstraint(
+            "is_historical = 0 OR (effective_to IS NOT NULL AND historical_reason IS NOT NULL"
+            " AND CHAR_LENGTH(TRIM(historical_reason)) > 0 AND status <> 'ACTIVE')",
+            name="historical",
+        ),
         CheckConstraint(
             "CHAR_LENGTH(TRIM(shift_code)) > 0 AND CHAR_LENGTH(TRIM(name)) > 0",
             name="not_blank",
@@ -434,3 +447,6 @@ class SchoolShift(Tracked, Base):
     effective_from: Mapped[date] = mapped_column(Date)
     effective_to: Mapped[date | None] = mapped_column(Date)
     status: Mapped[str] = mapped_column(STATUS, default="DRAFT")
+    # 0036: a record of past configuration made at onboarding (always ended, never ACTIVE).
+    is_historical: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    historical_reason: Mapped[str | None] = mapped_column(String(500))

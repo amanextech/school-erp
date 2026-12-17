@@ -124,6 +124,9 @@ class BrandingProfileCreateIn(BaseModel):
     official_title_override: str | None = Field(default=None, max_length=200)
     primary_color_hex: str | None = Field(default=None, max_length=7)
     secondary_color_hex: str | None = Field(default=None, max_length=7)
+    accent_color_hex: str | None = Field(default=None, max_length=7)
+    secondary_display_name: str | None = Field(default=None, max_length=160)
+    tagline: str | None = Field(default=None, max_length=200)
     logo_document_id: int | None = Field(default=None, ge=1)
     logo_version_id: int | None = Field(default=None, ge=1)
     letterhead_json: dict[str, Any] | None = None
@@ -158,6 +161,9 @@ class BrandingProfileOut(BaseModel):
     official_title_override: str | None = None
     primary_color_hex: str | None = None
     secondary_color_hex: str | None = None
+    accent_color_hex: str | None = None
+    secondary_display_name: str | None = None
+    tagline: str | None = None
     logo_document_id: int | None = None
     logo_version_id: int | None = None
     letterhead_json: dict[str, Any] | None = None

@@ -35,6 +35,9 @@ IDENTIFIER_TYPES = frozenset(
         "TAX_TAN",
         "TAX_80G",
         "TAX_12A",
+        "TAX_GSTIN",
+        "FCRA_REG_NO",
+        "CSR1_REG_NO",
         "OTHER_INSTITUTIONAL",
     }
 )
@@ -53,6 +56,9 @@ BODY_TYPES = frozenset(
         "DISCIPLINARY_COMMITTEE",
         "FINANCE_COMMITTEE",
         "GOVERNING_BODY",
+        "BOARD_OF_TRUSTEES",
+        "MANAGING_COMMITTEE",
+        "ADVISORY_BODY",
         "CUSTOM",
     }
 )
@@ -85,7 +91,8 @@ class InstitutionalIdentifier(Tracked, Base):
         ),
         CheckConstraint(
             "identifier_type IN ('UDISE_PLUS', 'BOARD_SCHOOL_CODE', 'AFFILIATION_NO', 'RECOGNITION_NO', "
-            "'TRUST_REG_NO', 'TAX_PAN', 'TAX_TAN', 'TAX_80G', 'TAX_12A', 'OTHER_INSTITUTIONAL')",
+            "'TRUST_REG_NO', 'TAX_PAN', 'TAX_TAN', 'TAX_80G', 'TAX_12A', 'TAX_GSTIN', 'FCRA_REG_NO', "
+            "'CSR1_REG_NO', 'OTHER_INSTITUTIONAL')",
             name="type",
         ),
         CheckConstraint(
@@ -264,7 +271,8 @@ class InstitutionalBody(Tracked, Base):
         ),
         CheckConstraint(
             "body_type IN ('SMC', 'PTA', 'ACADEMIC_COMMITTEE', 'DISCIPLINARY_COMMITTEE', "
-            "'FINANCE_COMMITTEE', 'GOVERNING_BODY', 'CUSTOM')",
+            "'FINANCE_COMMITTEE', 'GOVERNING_BODY', 'BOARD_OF_TRUSTEES', 'MANAGING_COMMITTEE', "
+            "'ADVISORY_BODY', 'CUSTOM')",
             name="type",
         ),
         CheckConstraint("status IN ('ACTIVE', 'INACTIVE', 'RETIRED')", name="status"),
@@ -288,6 +296,7 @@ class InstitutionalBody(Tracked, Base):
     name: Mapped[str] = mapped_column(String(160))
     body_type: Mapped[str] = mapped_column(STATUS)
     description: Mapped[str | None] = mapped_column(String(500))
+    established_on: Mapped[date | None] = mapped_column(Date)
     status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
     created_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
 
@@ -332,6 +341,8 @@ class InstitutionalPerson(Tracked, Base):
     contact_email: Mapped[str | None] = mapped_column(String(254))
     contact_phone: Mapped[str | None] = mapped_column(String(32))
     notes: Mapped[str | None] = mapped_column(String(300))
+    occupation: Mapped[str | None] = mapped_column(String(120))
+    correspondence_address: Mapped[str | None] = mapped_column(String(300))
     status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
 
 
@@ -354,6 +365,19 @@ class InstitutionalAppointment(Tracked, Base):
         CheckConstraint("status IN ('ACTIVE', 'ENDED', 'CANCELLED')", name="status"),
         CheckConstraint("effective_to IS NULL OR effective_to >= effective_from", name="dates"),
         CheckConstraint("CHAR_LENGTH(TRIM(designation)) > 0", name="not_blank"),
+        CheckConstraint(
+            "(status = 'ACTIVE' AND cessation_kind IS NULL) "
+            "OR (status = 'ENDED' AND (cessation_kind IS NULL OR cessation_kind IN "
+            "('RESIGNED', 'REMOVED', 'TENURE_COMPLETED'))) "
+            "OR (status = 'CANCELLED' AND cessation_kind = 'CANCELLED')",
+            name="cessation",
+        ),
+        CheckConstraint(
+            "(is_authorized_representative = 1 AND representation_purpose IS NOT NULL "
+            "AND CHAR_LENGTH(TRIM(representation_purpose)) > 0) "
+            "OR (is_authorized_representative = 0 AND representation_purpose IS NULL)",
+            name="representative",
+        ),
         Index("ix_inst_appt_lookup", "organization_id", "body_id", "person_id", "status"),
         TABLE_OPTIONS,
     )
@@ -369,5 +393,11 @@ class InstitutionalAppointment(Tracked, Base):
     tenure_label: Mapped[str | None] = mapped_column(String(80))
     supporting_doc_ref: Mapped[str | None] = mapped_column(String(240))
     end_reason: Mapped[str | None] = mapped_column(String(300))
+    appointment_reference: Mapped[str | None] = mapped_column(String(120))
+    notes: Mapped[str | None] = mapped_column(String(500))
+    is_authorized_representative: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    representation_purpose: Mapped[str | None] = mapped_column(String(300))
+    planned_effective_to: Mapped[date | None] = mapped_column(Date)
+    cessation_kind: Mapped[str | None] = mapped_column(STATUS)
     status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
     created_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))

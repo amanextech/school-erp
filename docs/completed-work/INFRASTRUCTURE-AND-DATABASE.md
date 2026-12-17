@@ -190,6 +190,78 @@ Backups (restricted folder `D:\School-ERP-Verification-Evidence\DB-ACTIVATION-00
 
 Logs: `DB-ACTIVATION-0035\preflight\` and `\execute\`. After restoring the `0035` backup, run `python -m app.authz.clock_admin recover` before serving.
 
+### 17 December 2026 — `0036` activated on `school_erp_dev`
+
+Authority: Product Owner instruction of 17 December 2026 (acceptance of `SCH-014`/`SCH-027`, controlled activation of `0036`). Revision `0036` (`0036_approval_precedence_and_historical_records.py`, SHA-256 `D93F5B26F5C99A9A1C5B88FD6EE86B872C1CE379EECDACCCC50B9D2067E4A23C`); migrations `0001`–`0035` untouched. Evidence: `D:\School-ERP-Verification-Evidence\DB-ACTIVATION-0036\`.
+
+| Item | Result |
+|---|---|
+| Persistent `school_erp_dev` | **`0036`** (`95` tables, `43` permissions, `95` `role_permission`: unchanged) |
+| Preflight | Revision `0035`; no other connection; pre-migration backup restored on a throwaway MariaDB with `0` differences over `3,200` snapshot lines; source unchanged during the backup |
+| Execution | `alembic upgrade 0036` through the persistent-migration guard, one revision, no grant step |
+| Schema | Exactly `16` structure lines added (`is_mandatory`, `policy_rule_id`, `is_historical` and `historical_reason` on two tables, one unique key, one foreign key, three checks); nothing removed or altered; `alembic check`: no new operations |
+| Data | Row counts identical in all `95` tables; only `alembic_version` changed in checksum; the four altered tables were empty (`approval_policy_rule`, `approval_request`, `school_working_pattern`, `school_shift`), so no existing rule became mandatory and no request carries a rule |
+| Privileges | `0` privilege rows changed; no grant option; no column or table-wide `UPDATE` on the new columns (insert-only for the application account) |
+| Legacy `school_erp_test`, application code, services | Not touched; the persistent container was not restarted |
+| Not performed | Application sign-in and permission checks (no application was started); no backend regression (earlier evidence reused) |
+
+Two script defects in the verification step (a malformed assertion, then a check matching the unrelated `policy_version.is_mandatory`) stopped the verification after the upgrade had succeeded; the upgrade was not repeated and a verification-only script was run instead (`verify-run.log`, `alembic-check-run.log`).
+
+Backups (restricted folder `...\DB-ACTIVATION-0036\backup\`):
+
+| File | Bytes | SHA-256 | Restore check |
+|---|---:|---|---|
+| `school_erp_dev_pre_0036_20261217_091140.sql` (`0035`) | `443282` | `E3D50243DFD98D54BD57392EB3CCF720196BB49E6C42F1465FFA04013C8D2502` | Identical to source |
+| `school_erp_dev_post_0036_20261217_091305.sql` (`0036`) | `444425` | `6F7DB52607181C4342D4016A3B1730D3DCA739DE616E60F1B04FC4C76419D3F6` | Identical to source; every `0035` row present column for column (`94` tables) |
+
+After restoring a backup taken at `0035` or `0036`, run `python -m app.authz.clock_admin recover` before serving. Recovery from a failed activation remains restore from the pre-migration backup (§6A.5, §6A.8).
+
+### 17 December 2026 — `0037`–`0041` activated on `school_erp_dev` (Trust Foundation Database and Backend closure)
+
+Authority: Product Owner instruction of 17 December 2026 (acceptance of `TRUST-015`–`TRUST-019` as candidates; activation of `0037`–`0041` on `school_erp_dev` only). Migrations `0001`–`0036` untouched. Evidence: `D:\School-ERP-Verification-Evidence\DB-ACTIVATION-0041\` (`rehearsal\`, `preflight\`, `execute\`, `backup\`, `activation-dev-only-grants-0041.sql`).
+
+| Item | Result |
+|---|---|
+| Persistent `school_erp_dev` | **`0041`**: `97` tables (`+2`: `organization_legal_profile`, `institutional_document_validity`), `55` permissions (`+12`), `119` `role_permission` rows (`+24`, all Trust Super Administrator grants) |
+| Rehearsal | Fresh pre-activation backup restored on a disposable MariaDB (`3,216` snapshot lines, `0` differences), then `0037`–`0041` applied to a copy holding the **live** privileges. Upgraded schema = fresh install of the current source (`0` structural differences over columns, indexes, constraints, checks, triggers); `alembic check` clean on both; every `0036` row survives column for column (`94` tables, `28` non-empty); product-seeded templates and School branding rows preserved |
+| Privilege requirement proven | Without grant step A, `0040` is refused (`TRIGGER command denied`) and, because MariaDB DDL is not transactional, leaves a half-applied `0040` schema at revision `0039`; the recovery is restore from backup (§6A.8), so **step A must precede `0040`** |
+| Grants (`activation-dev-only-grants-0041.sql`, SHA-256 `E56B07A3FD0D40F60C1DE558CF89F4FD29DA224F1F2C7F3971D71FFBCD6B8E94`) | Step A: migrator `CREATE, TRIGGER` on `academic_template` and `academic_template_version` (`2` statements, before `0040`). Step B: `12` application-account statements (column-scoped `UPDATE` on the new and extended tables and columns; `INSERT` on `academic_template`, `academic_template_version`, `institutional_document_validity`, `organization_legal_profile`), after `0041`. Additive, `school_erp_dev` only, no grant option, nothing on `school_erp_test`; the complete provisioning script was **not** rerun against the persistent server. Result: `43` privilege rows added, `0` revoked; the copy holds every privilege of a fresh install; no `UPDATE` on template identity columns; the application account holds no DDL or `TRIGGER` |
+| Execution | Preflight (no other connection; data and privileges identical to the rehearsed source; migration files `0001`–`0035` untouched), step A, then `0037`, `0038`, `0039`, `0040`, `0041` one revision at a time through the persistent-migration guard (each confirmed in `alembic_version`), then step B. No failure |
+| Schema | Structure identical to the rehearsed `0041` (`195` lines added; the `14` altered lines are the intended widenings: `BRAND_LOGO` and Trust categories in `ck_institutional_document_category`, nullable `academic_template.board_id`, `uq_academic_template_code` replaced by the scoped key, nullable `school_id`/`document_version_id` on `institutional_document_link`, the template-version status check); both template guard triggers present; `alembic check`: no new operations |
+| Data | Row counts of the `94` pre-existing tables unchanged except `permission` and `role_permission`; the post-activation backup contains every `0036` row column for column |
+| Downgrade safeguards (rehearsed on the copy) | `0041` refuses while a Trust branding profile exists; succeeds on data-free `0041`; `0040` refuses while a Trust template exists. Recovery from an unwanted activation remains restore from backup |
+| Legacy `school_erp_test`, application code, services | Not touched; the persistent container was not restarted; no application was started |
+| Not performed | Full backend regression (not authorized); Frontend. Application sign-in on `0041` was verified afterwards on a disposable restore of the post-activation backup (`SIGNIN-VERIFY-0041`, `15/15`) |
+
+Backups (restricted folder `...\DB-ACTIVATION-0041\backup\`):
+
+| File | Bytes | SHA-256 | Restore check |
+|---|---:|---|---|
+| `school_erp_dev_pre_0037_20261217_150233.sql` (`0036`) | `444425` | `A9E71EA6FFCC5411AA13C8DB83AD3DFFD0B090A97F1AA1FBAD4EFF105CFCB9F8` | Identical to source |
+| `school_erp_dev_post_0041_20261217_152455.sql` (`0041`) | `467058` | `B8793B6771CD9639FAED55608A295D7068640AEE0D356B960915A042BD4DBC95` | Identical to source (`3,401` snapshot lines); every `0036` row present |
+
+Disposable resources were removed (no `school-erp-verify-*` containers, volumes, networks or work folders remain).
+
+### 17 December 2026 — candidate `0041` (`TRUST-019`), activated the same day (see above)
+
+Repository head `0041` (`0041_trust_branding_identity.py`); persistent `school_erp_dev` activated at `0041` (see the activation record above). Adds `secondary_display_name`, `tagline`, `accent_color_hex` to `institutional_branding_profile`, admits `BRAND_LOGO` among Trust document categories, and seeds `trust_branding.view`/`.manage` (`53` to `55`; Trust Super Administrator only). `infrastructure/provision-database.ps1` extends the branding UPDATE column list. No new grant step beyond `0040`'s. Downgrade refuses while Trust branding, new-column data, Trust logo documents or custom grants exist. See [TRUST-FOUNDATION.md](TRUST-FOUNDATION.md) §B6.
+
+### 17 December 2026 — candidate `0040` (`TRUST-018`), not activated
+
+Repository head `0040` (`0040_trust_template_ownership.py`); persistent `school_erp_dev` stays at `0036`, with `0037`–`0039` unactivated. Adds Trust ownership and a draft lifecycle to `academic_template` and `academic_template_version`, two guard triggers, and permissions `trust_template.view`/`.manage` (`51` to `53`). **Activation prerequisite:** the migration account needs `CREATE, TRIGGER` on `academic_template` and `academic_template_version` (added to `infrastructure/provision-database.ps1`; existing persistent databases take the two table-scoped grants from the activation grant file before `0040`; never rerun the unmodified provisioning script against a persistent server). Downgrade refuses while Trust templates, non-seed versions, drafts or custom grants exist. See [TRUST-FOUNDATION.md](TRUST-FOUNDATION.md) §B5.
+
+### 17 December 2026 — candidate `0039` (`TRUST-017`), not activated
+
+Repository head `0039` (`0039_trust_document_register.py`); persistent `school_erp_dev` stays at `0036`, with `0037` and `0038` also unactivated. Extends `institutional_document` and `institutional_document_link` at Trust scope, adds the append-only `institutional_document_validity` table, and permissions `trust_document.view`/`.manage`/`.download` (`48` to `51`; Trust Super Administrator only). `infrastructure/provision-database.ps1` adds the insert-only grant for the history table and the two descriptive columns to the document UPDATE list. Two foreign-key names are explicit and short (`fk_inst_doc_validity_org`, `fk_inst_doc_validity_user`) because the convention-generated names exceed MariaDB's 64-character identifier limit (found by the first disposable run). Downgrade refuses while Trust documents, no-file documents, Trust links, history rows or custom grants exist. Verified on a disposable environment: full chain, constraints, grants, clean setup, backup restore and restart.
+
+### 17 December 2026 — candidate `0038` (`TRUST-016`), not activated
+
+Repository head `0038` (`0038_trust_governance_register.py`); persistent `school_erp_dev` stays at `0036`, with `0037` also unactivated. Additive columns and checks on `institutional_body`, `institutional_person` and `institutional_appointment`; permissions `trust_governance.view`/`.manage` (`46` to `48`). `infrastructure/provision-database.ps1` extends the column-scoped UPDATE lists for the administrative columns only. Downgrade refuses while Trust-scope records, new body types, added-column data or custom-role grants exist. See [TRUST-FOUNDATION.md](TRUST-FOUNDATION.md) §B3.
+
+### 17 December 2026 — candidate `0037` (`TRUST-015`), not activated
+
+Repository head `0037` (`0037_trust_legal_entity_profile.py`); persistent `school_erp_dev` stays at `0036`. Adds `organization_legal_profile`, three identifier types, and permissions `trust_legal.view`/`.manage`/`.verify` (`43` to `46`; Trust Super Administrator only). `infrastructure/provision-database.ps1` grants insert on the new table and update on supersession and verification columns only (content is insert-only). When activated it needs no separate grant step. Downgrade refuses while profile rows, the added identifier types or custom-role grants exist. Verified on disposable MariaDB (fresh install, populated chain, downgrade refusal, `alembic check`, privilege map): see [TRUST-FOUNDATION.md](TRUST-FOUNDATION.md) §B2.
+
 ## I. Outstanding Gaps and Limitations
 - **Design Gap:** FastAPI does not check `alembic_version` against head at startup (`DB-ARCH-001`).
 - **Design Gap:** `SCHOOL_ERP_PERSISTENT_BACKUP_VERIFIED=1` is a boolean env flag rather than a verified dump-file check.
@@ -205,4 +277,4 @@ Logs: `DB-ACTIVATION-0035\preflight\` and `\execute\`. After restoring the `0035
 See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md) (`Checkpoint 001`, `Checkpoint 002`, `INC-001`, `FOUNDATION-RCA-002`, `DB-ARCH-001`, `DB-MIGRATION-001`, `FOUNDATION-CLOSURE-002`, `DB-MIGRATION-002`).
 
 ## L. Maintenance Metadata
-- **Last Updated:** 2026-12-16 | **Last Activity:** `0029`–`0035` activated on `school_erp_dev` under `MIG-EXCEPTION-0035` (earlier sections are dated history) | **Baseline:** `d30d033` | **Workstream:** Infrastructure & Database
+- **Last Updated:** 2026-12-17 | **Last Activity:** `0037`–`0041` activated on `school_erp_dev` (`TRUST-FOUNDATION-CLOSURE-001`), then runtime sign-in verified on a disposable restore (`SIGNIN-VERIFY-0041`); earlier: `0036` (17 December) and `0029`–`0035` (16 December, `MIG-EXCEPTION-0035`) (earlier sections are dated history) | **Baseline:** `397de05` + uncommitted | **Workstream:** Infrastructure & Database

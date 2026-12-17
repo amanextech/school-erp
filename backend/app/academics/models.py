@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Computed,
     Boolean,
     CheckConstraint,
     Date,
@@ -62,35 +63,52 @@ class AcademicBoard(Tracked, Base):
     status: Mapped[str] = mapped_column(STATUS, default=ACTIVE)
 
 
+TEMPLATE_VERSION_STATUSES = frozenset({"DRAFT", "ACTIVE", "INACTIVE"})
+TEMPLATE_ORIGINS = frozenset(
+    {"PRODUCT_SEED", "BLANK", "PRODUCT_COPY", "VERSION_COPY", "SCHOOL_SNAPSHOT"}
+)
+
+
 class AcademicTemplate(Tracked, Base):
-    """Starter academic template linked to a board."""
+    """Academic template: product-seeded (``organization_id`` NULL, read-only) or Trust-owned (TRUST-018)."""
 
     __tablename__ = "academic_template"
     __table_args__ = (
-        UniqueConstraint("template_code", name="uq_academic_template_code"),
+        UniqueConstraint("scope_key", "template_code", name="uq_academic_template_scope_code"),
         CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="status"),
         CheckConstraint(
             "CHAR_LENGTH(TRIM(template_code)) > 0 AND CHAR_LENGTH(TRIM(name)) > 0",
             name="not_blank",
         ),
+        CheckConstraint("organization_id IS NOT NULL OR board_id IS NOT NULL", name="product_board"),
         TABLE_OPTIONS,
     )
 
-    board_id: Mapped[int] = mapped_column(ID, ForeignKey("academic_board.id"))
+    organization_id: Mapped[int | None] = mapped_column(ID, ForeignKey("organization.id"))
+    scope_key: Mapped[int | None] = mapped_column(ID, Computed("COALESCE(organization_id, 0)", persisted=True))
+    board_id: Mapped[int | None] = mapped_column(ID, ForeignKey("academic_board.id"))
     template_code: Mapped[str] = mapped_column(String(64))
     name: Mapped[str] = mapped_column(String(160))
     description: Mapped[str | None] = mapped_column(String(500))
     status: Mapped[str] = mapped_column(STATUS, default=ACTIVE)
+    created_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    retired_at: Mapped[datetime | None] = mapped_column(INSTANT)
 
 
 class AcademicTemplateVersion(Tracked, Base):
-    """Immutable versioned payload for a starter academic template."""
+    """Versioned payload. Product versions and published Trust versions are immutable (DB trigger)."""
 
     __tablename__ = "academic_template_version"
     __table_args__ = (
         UniqueConstraint("template_id", "version_number", name="uq_academic_template_version_num"),
-        CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="status"),
+        UniqueConstraint("template_id", "draft_slot", name="uq_academic_template_version_draft"),
+        CheckConstraint("status IN ('DRAFT', 'ACTIVE', 'INACTIVE')", name="status"),
         CheckConstraint("version_number >= 1", name="version_positive"),
+        CheckConstraint(
+            "origin_kind IN ('PRODUCT_SEED', 'BLANK', 'PRODUCT_COPY', 'VERSION_COPY', 'SCHOOL_SNAPSHOT')",
+            name="origin_kind",
+        ),
+        CheckConstraint("status <> 'DRAFT' OR published_at IS NULL", name="draft_unpublished"),
         TABLE_OPTIONS,
     )
 
@@ -100,6 +118,15 @@ class AcademicTemplateVersion(Tracked, Base):
     structure_json: Mapped[dict[str, Any]] = mapped_column(JSON)
     disclaimer: Mapped[str] = mapped_column(String(500))
     status: Mapped[str] = mapped_column(STATUS, default=ACTIVE)
+    draft_slot: Mapped[int | None] = mapped_column(
+        INTEGER(unsigned=True), Computed("CASE WHEN status = 'DRAFT' THEN 1 END", persisted=True)
+    )
+    origin_kind: Mapped[str] = mapped_column(String(24), default="PRODUCT_SEED", server_default="PRODUCT_SEED")
+    origin_version_id: Mapped[int | None] = mapped_column(ID, ForeignKey("academic_template_version.id", name="fk_acad_tmpl_version_origin"))
+    change_note: Mapped[str | None] = mapped_column(String(500))
+    created_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    published_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    published_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
 
 
 class SchoolAcademicConfig(Tracked, Base):

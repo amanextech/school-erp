@@ -1255,7 +1255,7 @@ def test_roles_permissions_and_assignments_lifecycle_and_ceilings(
     # List permissions & initial system role.
     perms = client.get(f"/api/v1/organizations/{org_a}/permissions")
     assert perms.status_code == 200
-    assert perms.json()["total"] == 43  # Full institutional permission catalogue at head 0034
+    assert perms.json()["total"] == 55  # Full institutional permission catalogue at head 0041
 
     roles_list = client.get(f"/api/v1/organizations/{org_a}/roles")
     assert roles_list.status_code == 200

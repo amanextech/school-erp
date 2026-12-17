@@ -68,6 +68,7 @@ TABLES = {
 }
 BY_SEGMENT = {
     ("academic-templates", "template_id"): "academic_template",
+    ("trust-templates", "template_id"): "academic_template",
     ("approval-policy-rules", "rule_id"): "approval_policy_rule",
     ("academic-progression-rules", "rule_id"): "academic_progression_rule",
     ("approvals", "request_id"): "approval_request",
@@ -242,6 +243,9 @@ class World:
             values = {"o": self.org, "s": self.s1}
             if table == "school":
                 ids[table] = self.s1
+                continue
+            if table == "academic_template":  # the product-seeded catalogue; Trust templates are per Trust (TRUST-018)
+                ids[table] = sup.sql(self.sessions, "SELECT MIN(id) FROM academic_template WHERE organization_id IS NULL")[0][0]
                 continue
             if "organization_id" in columns:
                 clauses.append("organization_id = :o")

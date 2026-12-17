@@ -46,6 +46,11 @@ class ApprovalRequest(Tracked, Base):
         ),
         UniqueConstraint("organization_id", "id", name="uq_approval_request_org_id"),
         UniqueConstraint("organization_id", "correlation_id", name="uq_approval_request_corr"),
+        ForeignKeyConstraint(
+            ["organization_id", "policy_rule_id"],
+            ["approval_policy_rule.organization_id", "approval_policy_rule.id"],
+            name="fk_approval_request_policy_rule",
+        ),
         Index("ix_approval_request_org_status", "organization_id", "status"),
         CheckConstraint(
             "(scope_type = 'TENANT' AND school_id IS NULL)"
@@ -92,6 +97,9 @@ class ApprovalRequest(Tracked, Base):
     executed_at: Mapped[datetime | None] = mapped_column(INSTANT)
     executed_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
     correlation_id: Mapped[str] = mapped_column(String(36))
+    # 0036: the configured rule that governed this request when it was made (evidence). NULL for
+    # requests that predate 0036 or that use a registered server policy; never inferred afterwards.
+    policy_rule_id: Mapped[int | None] = mapped_column(ID)
 
 
 class ApprovalDecision(Created, Base):
@@ -137,6 +145,8 @@ class ApprovalPolicyRule(Tracked, Base):
             name="scope",
         ),
         CheckConstraint("status IN ('DRAFT', 'ACTIVE', 'RETIRED')", name="status"),
+        CheckConstraint("is_mandatory = 0 OR scope_type = 'TENANT'", name="mandatory_scope"),
+        UniqueConstraint("organization_id", "id", name="uq_approval_policy_rule_org_id"),
         CheckConstraint("required_steps >= 1 AND required_steps <= 3", name="steps"),
         CheckConstraint("validity_hours >= 1 AND validity_hours <= 720", name="validity"),
         CheckConstraint("effective_to IS NULL OR effective_to > effective_from", name="dates"),
@@ -179,3 +189,6 @@ class ApprovalPolicyRule(Tracked, Base):
     status: Mapped[str] = mapped_column(STATUS, default="DRAFT")
     change_reason: Mapped[str] = mapped_column(String(500))
     created_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    # 0036 (004-D-04): a mandatory Trust rule takes precedence over every School rule for the same
+    # request type. Set at creation only; the application account cannot update it.
+    is_mandatory: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))

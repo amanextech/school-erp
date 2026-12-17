@@ -39,7 +39,7 @@ def test_permission_catalogue_and_principal_defaults_unchanged() -> None:
         "numbering.view",
         "numbering.manage",
     }
-    assert len(CATALOGUE) == 43
+    assert len(CATALOGUE) == 55
     assert expected_new.issubset(CATALOGUE.keys())
 
     # New permissions must NOT be added to DEFAULT_PRINCIPAL_PERMISSIONS.

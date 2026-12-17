@@ -19,6 +19,8 @@ from app.api.policy_schemas import (
     ApprovalPolicyRuleCreateIn,
     ApprovalPolicyRuleListOut,
     ApprovalPolicyRuleOut,
+    ApprovalRuleCandidateOut,
+    ApprovalRuleResolutionOut,
     EffectivePolicyOut,
     EffectiveSettingsOut,
     PolicyDefinitionListOut,
@@ -354,6 +356,39 @@ def create_approval_policy_rule(
         effective_from=payload.effective_from,
         effective_to=payload.effective_to,
         change_reason=payload.change_reason,
+        is_mandatory=payload.is_mandatory,
+    )
+
+
+@router.get("/approval-policy-rules/resolve", response_model=ApprovalRuleResolutionOut)
+def resolve_approval_policy_rule(
+    organization_id: int,
+    rule_code: str = Query(min_length=1, max_length=64),
+    target_kind: str = Query(min_length=1, max_length=64),
+    action_code: str = Query(min_length=1, max_length=64),
+    school_id: int | None = Query(default=None),
+    as_of: date | None = Query(default=None),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> ApprovalRuleResolutionOut:
+    ctx = _ctx(session, auth_session, organization_id, "policy.view")
+    result = approvals_service.explain_approval_rule(
+        session,
+        ctx,
+        rule_code=rule_code,
+        target_kind=target_kind,
+        action_code=action_code,
+        school_id=school_id,
+        as_of=as_of,
+    )
+    return ApprovalRuleResolutionOut(
+        as_of=result.as_of,
+        governing_tier=result.tier,
+        governing_rule=None if result.rule is None else ApprovalPolicyRuleOut.model_validate(result.rule),
+        considered=[
+            ApprovalRuleCandidateOut(tier=tier, rule=ApprovalPolicyRuleOut.model_validate(rule))
+            for rule, tier in result.considered
+        ],
     )
 
 

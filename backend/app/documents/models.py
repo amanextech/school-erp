@@ -34,12 +34,38 @@ DOCUMENT_CATEGORIES = frozenset(
         "CUSTOM",
     }
 )
+# TRUST-017: the Trust-scope classification. These are organizational aids, never a statement that a
+# document is mandatory for every legal entity. School documents keep the set above.
+TRUST_DOCUMENT_CATEGORIES = frozenset(
+    {
+        "LEGAL_REGISTRATION",
+        "TRUST_DEED",
+        "TAX_STATUTORY",
+        "GOVERNANCE_EVIDENCE",
+        "REGULATORY_CERTIFICATE",
+        "FINANCIAL_COMPLIANCE",
+        "INSURANCE",
+        "GENERAL_INSTITUTIONAL",
+        "BRAND_LOGO",
+        "CUSTOM",
+    }
+)
+VALIDITY_ENTRY_KINDS = frozenset({"RENEWAL", "CORRECTION"})
 DOCUMENT_STATUSES = frozenset({"ACTIVE", "ARCHIVED", "RETIRED"})
 SCAN_STATUSES = frozenset({"UNSCANNED", "CLEAN", "REJECTED"})
 VERIFICATION_STATUSES = frozenset(
     {"INSTITUTION_PROVIDED", "INTERNALLY_REVIEWED", "EXTERNALLY_VERIFIED"}
 )
-LINK_RESOURCE_KINDS = frozenset({"SCHOOL_AFFILIATION", "INSTITUTIONAL_APPOINTMENT"})
+LINK_RESOURCE_KINDS = frozenset(
+    {
+        "SCHOOL_AFFILIATION",
+        "INSTITUTIONAL_APPOINTMENT",
+        "LEGAL_PROFILE",
+        "GOVERNING_BODY",
+        "GOVERNANCE_MEMBER",
+    }
+)
+TRUST_LINK_KINDS = frozenset({"LEGAL_PROFILE", "GOVERNING_BODY", "GOVERNANCE_MEMBER", "INSTITUTIONAL_APPOINTMENT"})
 LINK_ROLES = frozenset(
     {"EVIDENCE", "CERTIFICATE", "RENEWAL_PROOF", "APPOINTMENT_LETTER", "AUTHORIZATION", "OTHER"}
 )
@@ -76,10 +102,18 @@ class InstitutionalDocument(Tracked, Base):
             name="scope",
         ),
         CheckConstraint(
-            "category IN ('AFFILIATION_EVIDENCE', 'RECOGNITION_CERTIFICATE', 'BUILDING_SAFETY', "
-            "'FIRE_SAFETY', 'SANITATION', 'DRINKING_WATER', 'APPOINTMENT_LETTER', 'BRAND_LOGO', "
-            "'COMPLIANCE_OTHER', 'CUSTOM')",
-            name="category",
+            "(scope_type = 'SCHOOL' AND category IN ('AFFILIATION_EVIDENCE', 'RECOGNITION_CERTIFICATE', "
+            "'BUILDING_SAFETY', 'FIRE_SAFETY', 'SANITATION', 'DRINKING_WATER', 'APPOINTMENT_LETTER', "
+            "'BRAND_LOGO', 'COMPLIANCE_OTHER', 'CUSTOM')) "
+            "OR (scope_type = 'TENANT' AND category IN ('LEGAL_REGISTRATION', 'TRUST_DEED', 'TAX_STATUTORY', "
+            "'GOVERNANCE_EVIDENCE', 'REGULATORY_CERTIFICATE', 'FINANCIAL_COMPLIANCE', 'INSURANCE', "
+            "'GENERAL_INSTITUTIONAL', 'BRAND_LOGO', 'CUSTOM'))",
+            name="scope_category",
+        ),
+        CheckConstraint(
+            "scope_type = 'SCHOOL' OR category <> 'CUSTOM' "
+            "OR (category_label IS NOT NULL AND CHAR_LENGTH(TRIM(category_label)) > 0)",
+            name="custom_label",
         ),
         CheckConstraint(
             "verification_status IN ('INSTITUTION_PROVIDED', 'INTERNALLY_REVIEWED', 'EXTERNALLY_VERIFIED')",
@@ -87,7 +121,7 @@ class InstitutionalDocument(Tracked, Base):
         ),
         CheckConstraint("status IN ('ACTIVE', 'ARCHIVED', 'RETIRED')", name="status"),
         CheckConstraint("expiry_date IS NULL OR effective_from IS NULL OR expiry_date >= effective_from", name="dates"),
-        CheckConstraint("current_version_number >= 1", name="ver_positive"),
+        CheckConstraint("current_version_number >= 0", name="ver_nonneg"),
         CheckConstraint("CHAR_LENGTH(TRIM(title)) > 0", name="not_blank"),
         Index(
             "ix_inst_doc_lookup",
@@ -97,6 +131,7 @@ class InstitutionalDocument(Tracked, Base):
             "category",
             "status",
         ),
+        Index("ix_inst_doc_expiry", "organization_id", "scope_type", "status", "expiry_date"),
         TABLE_OPTIONS,
     )
 
@@ -109,6 +144,8 @@ class InstitutionalDocument(Tracked, Base):
         nullable=True,
     )
     category: Mapped[str] = mapped_column(String(40))
+    category_label: Mapped[str | None] = mapped_column(String(80))
+    description: Mapped[str | None] = mapped_column(String(500))
     title: Mapped[str] = mapped_column(String(200))
     issuing_authority: Mapped[str | None] = mapped_column(String(160))
     reference_number: Mapped[str | None] = mapped_column(String(100))
@@ -206,14 +243,44 @@ class InstitutionalDocumentLink(Tracked, Base):
             ["institutional_appointment.organization_id", "institutional_appointment.id"],
             name="fk_inst_doc_link_appt",
         ),
+        ForeignKeyConstraint(
+            ["organization_id", "legal_profile_id"],
+            ["organization_legal_profile.organization_id", "organization_legal_profile.id"],
+            name="fk_inst_doc_link_legal",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "body_id"],
+            ["institutional_body.organization_id", "institutional_body.id"],
+            name="fk_inst_doc_link_body",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "person_id"],
+            ["institutional_person.organization_id", "institutional_person.id"],
+            name="fk_inst_doc_link_person",
+        ),
         CheckConstraint(
-            "resource_kind IN ('SCHOOL_AFFILIATION', 'INSTITUTIONAL_APPOINTMENT')",
+            "resource_kind IN ('SCHOOL_AFFILIATION', 'INSTITUTIONAL_APPOINTMENT', 'LEGAL_PROFILE', "
+            "'GOVERNING_BODY', 'GOVERNANCE_MEMBER')",
             name="resource_kind",
         ),
         CheckConstraint(
-            "(resource_kind = 'SCHOOL_AFFILIATION' AND affiliation_id IS NOT NULL AND appointment_id IS NULL) "
-            "OR (resource_kind = 'INSTITUTIONAL_APPOINTMENT' AND appointment_id IS NOT NULL AND affiliation_id IS NULL)",
+            "(resource_kind = 'SCHOOL_AFFILIATION' AND affiliation_id IS NOT NULL AND appointment_id IS NULL "
+            "AND legal_profile_id IS NULL AND body_id IS NULL AND person_id IS NULL) "
+            "OR (resource_kind = 'INSTITUTIONAL_APPOINTMENT' AND appointment_id IS NOT NULL AND affiliation_id IS NULL "
+            "AND legal_profile_id IS NULL AND body_id IS NULL AND person_id IS NULL) "
+            "OR (resource_kind = 'LEGAL_PROFILE' AND legal_profile_id IS NOT NULL AND affiliation_id IS NULL "
+            "AND appointment_id IS NULL AND body_id IS NULL AND person_id IS NULL) "
+            "OR (resource_kind = 'GOVERNING_BODY' AND body_id IS NOT NULL AND affiliation_id IS NULL "
+            "AND appointment_id IS NULL AND legal_profile_id IS NULL AND person_id IS NULL) "
+            "OR (resource_kind = 'GOVERNANCE_MEMBER' AND person_id IS NOT NULL AND affiliation_id IS NULL "
+            "AND appointment_id IS NULL AND legal_profile_id IS NULL AND body_id IS NULL)",
             name="target",
+        ),
+        CheckConstraint(
+            "resource_kind = 'INSTITUTIONAL_APPOINTMENT' "
+            "OR (resource_kind = 'SCHOOL_AFFILIATION' AND school_id IS NOT NULL) "
+            "OR (resource_kind IN ('LEGAL_PROFILE', 'GOVERNING_BODY', 'GOVERNANCE_MEMBER') AND school_id IS NULL)",
+            name="scope_target",
         ),
         CheckConstraint(
             "link_role IN ('EVIDENCE', 'CERTIFICATE', 'RENEWAL_PROOF', 'APPOINTMENT_LETTER', 'AUTHORIZATION', 'OTHER')",
@@ -221,15 +288,92 @@ class InstitutionalDocumentLink(Tracked, Base):
         ),
         Index("ix_inst_doc_link_affil", "organization_id", "affiliation_id"),
         Index("ix_inst_doc_link_appt", "organization_id", "appointment_id"),
+        Index("ix_inst_doc_link_legal", "organization_id", "legal_profile_id"),
+        Index("ix_inst_doc_link_body", "organization_id", "body_id"),
+        Index("ix_inst_doc_link_person", "organization_id", "person_id"),
         TABLE_OPTIONS,
     )
 
     organization_id: Mapped[int] = mapped_column(ID, ForeignKey("organization.id"))
-    school_id: Mapped[int] = mapped_column(ID)
+    school_id: Mapped[int | None] = mapped_column(ID)  # NULL for a Trust-scope link (TRUST-017)
     document_id: Mapped[int] = mapped_column(ID)
-    document_version_id: Mapped[int] = mapped_column(ID)
+    document_version_id: Mapped[int | None] = mapped_column(ID)  # NULL: the link is to the document, not one version
     resource_kind: Mapped[str] = mapped_column(String(32))
     affiliation_id: Mapped[int | None] = mapped_column(ID)
     appointment_id: Mapped[int | None] = mapped_column(ID)
+    legal_profile_id: Mapped[int | None] = mapped_column(ID)
+    body_id: Mapped[int | None] = mapped_column(ID)
+    person_id: Mapped[int | None] = mapped_column(ID)
     link_role: Mapped[str] = mapped_column(STATUS, default="EVIDENCE")
     created_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+
+
+class InstitutionalDocumentValidity(Tracked, Base):
+    """Append-only history of a document's registration and validity details (TRUST-017).
+
+    Each renewal or correction keeps the details it replaced, so earlier validity periods are never
+    lost or silently rewritten. File versions are kept separately by ``InstitutionalDocumentVersion``.
+    """
+
+    __tablename__ = "institutional_document_validity"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "document_id"],
+            ["institutional_document.organization_id", "institutional_document.id"],
+            name="fk_inst_doc_validity_doc",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "document_id", "previous_version_id"],
+            [
+                "institutional_document_version.organization_id",
+                "institutional_document_version.document_id",
+                "institutional_document_version.id",
+            ],
+            name="fk_inst_doc_validity_prev",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "document_id", "new_version_id"],
+            [
+                "institutional_document_version.organization_id",
+                "institutional_document_version.document_id",
+                "institutional_document_version.id",
+            ],
+            name="fk_inst_doc_validity_new",
+        ),
+        UniqueConstraint("organization_id", "document_id", "entry_no", name="uq_inst_doc_validity_no"),
+        CheckConstraint("entry_kind IN ('RENEWAL', 'CORRECTION')", name="kind"),
+        CheckConstraint("entry_no >= 1", name="entry_positive"),
+        CheckConstraint("CHAR_LENGTH(TRIM(reason)) > 0", name="not_blank"),
+        CheckConstraint(
+            "entry_kind <> 'RENEWAL' OR renewed_on IS NOT NULL",
+            name="renewal_date",
+        ),
+        CheckConstraint(
+            "new_expiry_date IS NULL OR new_effective_from IS NULL OR new_expiry_date >= new_effective_from",
+            name="new_dates",
+        ),
+        Index("ix_inst_doc_validity_doc", "organization_id", "document_id", "entry_no"),
+        TABLE_OPTIONS,
+    )
+
+    organization_id: Mapped[int] = mapped_column(ID, ForeignKey("organization.id", name="fk_inst_doc_validity_org"))
+    document_id: Mapped[int] = mapped_column(ID)
+    entry_no: Mapped[int] = mapped_column(INTEGER(unsigned=True))
+    entry_kind: Mapped[str] = mapped_column(STATUS)
+    recorded_on: Mapped[date] = mapped_column(Date)
+    renewed_on: Mapped[date | None] = mapped_column(Date)
+    renewal_reference: Mapped[str | None] = mapped_column(String(120))
+    reason: Mapped[str] = mapped_column(String(500))
+    previous_reference_number: Mapped[str | None] = mapped_column(String(100))
+    previous_issue_date: Mapped[date | None] = mapped_column(Date)
+    previous_effective_from: Mapped[date | None] = mapped_column(Date)
+    previous_expiry_date: Mapped[date | None] = mapped_column(Date)
+    previous_renewal_due_on: Mapped[date | None] = mapped_column(Date)
+    previous_version_id: Mapped[int | None] = mapped_column(ID)
+    new_reference_number: Mapped[str | None] = mapped_column(String(100))
+    new_issue_date: Mapped[date | None] = mapped_column(Date)
+    new_effective_from: Mapped[date | None] = mapped_column(Date)
+    new_expiry_date: Mapped[date | None] = mapped_column(Date)
+    new_renewal_due_on: Mapped[date | None] = mapped_column(Date)
+    new_version_id: Mapped[int | None] = mapped_column(ID)
+    recorded_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id", name="fk_inst_doc_validity_user"))

@@ -166,6 +166,7 @@ ORGANIZATION_TABLES = (
     "policy_acceptance",
     "legal_document_version",
     "institutional_document_link",
+    "institutional_document_validity",
     "institutional_branding_profile",
     "institutional_document_version",
     "institutional_document",
@@ -178,8 +179,8 @@ ORGANIZATION_TABLES = (
     "school_affiliation",
     "school_regulatory_profile",
     "institutional_identifier",
+    "organization_legal_profile",
     "academic_progression_rule",
-    "approval_policy_rule",
     "school_setting",
     "policy_version",
     "workspace_context",
@@ -198,6 +199,7 @@ ORGANIZATION_TABLES = (
     "approval_decision",
     "academic_capacity_plan",
     "approval_request",
+    "approval_policy_rule",  # after approval_request: requests record the rule that governed them (0036)
     "support_access_grant_action",
     "support_access_grant",
     "role_assignment",
@@ -276,6 +278,17 @@ def _empty_organization_tables(engine: Engine) -> None:
             connection.execute(text("DELETE FROM suspension_review"))
         if "legal_document_version" in present:
             connection.execute(text("UPDATE legal_document_version SET supersedes_version_id = NULL"))
+        columns = "SHOW COLUMNS FROM academic_template LIKE 'organization_id'"
+        if "academic_template" in present and connection.execute(text(columns)).first():
+            # Trust-owned templates (TRUST-018); the product-seeded catalogue stays.
+            connection.execute(text("UPDATE school_academic_config SET source_template_version_id = NULL"))
+            connection.execute(
+                text(
+                    "DELETE FROM academic_template_version WHERE template_id IN "
+                    "(SELECT id FROM academic_template WHERE organization_id IS NOT NULL) ORDER BY id DESC"
+                )
+            )
+            connection.execute(text("DELETE FROM academic_template WHERE organization_id IS NOT NULL"))
         for table in ORGANIZATION_TABLES:
             if table in present:
                 connection.execute(text(f"DELETE FROM {table}"))

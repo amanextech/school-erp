@@ -100,6 +100,11 @@ APP_WRITES = {
     ),
     "campus": ("*", {"campus_code", "name", "address_json", "status"} | COMMON),
     "school_campus_assignment": ("*", {"ends_on", "status"} | COMMON),
+    "academic_template": ("*", {"name", "description", "board_id", "status", "retired_at"} | COMMON),
+    "academic_template_version": (
+        "*",
+        {"version_label", "structure_json", "change_note", "status", "published_at", "published_by_user_id"} | COMMON,
+    ),
     "school_academic_config": (
         "*",
         {
@@ -149,6 +154,13 @@ APP_WRITES = {
         "*",
         {"status", "change_reason"} | COMMON,
     ),
+    "organization_legal_profile": (
+        "*",
+        {
+            "status", "effective_to", "verification_status", "verified_by_user_id",
+            "verified_at", "verification_notes",
+        } | COMMON,
+    ),
     "institutional_identifier": (
         "*",
         {
@@ -177,17 +189,18 @@ APP_WRITES = {
     ),
     "institutional_body": (
         "*",
-        {"name", "body_type", "description", "status"} | COMMON,
+        {"name", "body_type", "description", "established_on", "status"} | COMMON,
     ),
     "institutional_person": (
         "*",
-        {"full_name", "contact_email", "contact_phone", "notes", "status"} | COMMON,
+        {"full_name", "contact_email", "contact_phone", "notes", "occupation", "correspondence_address", "status"} | COMMON,
     ),
     "institutional_appointment": (
         "*",
         {
             "designation", "is_office_bearer", "effective_from", "effective_to",
-            "tenure_label", "supporting_doc_ref", "end_reason", "status",
+            "tenure_label", "supporting_doc_ref", "end_reason", "appointment_reference", "notes",
+            "representation_purpose", "cessation_kind", "status",
         } | COMMON,
     ),
     "institutional_document": (
@@ -195,6 +208,7 @@ APP_WRITES = {
         {
             "title", "category", "issuing_authority", "reference_number", "issue_date",
             "effective_from", "expiry_date", "renewal_due_on", "renewal_reminder_days",
+            "category_label", "description",
             "responsible_membership_id", "retention_classification", "current_version_id",
             "current_version_number", "verification_status", "verified_by_user_id",
             "verified_at", "verification_notes", "conditions_text", "status",
@@ -205,12 +219,13 @@ APP_WRITES = {
         {"verification_status", "verified_by_user_id", "verified_at"} | COMMON,
     ),
     "institutional_document_link": ("*", set()),
+    "institutional_document_validity": ("*", set()),
     "institutional_branding_profile": (
         "*",
         {
             "replaces_profile_id", "replaced_effective_to",
             "profile_name", "official_title_override", "primary_color_hex",
-            "secondary_color_hex", "logo_document_id", "logo_version_id",
+            "secondary_color_hex", "secondary_display_name", "tagline", "accent_color_hex", "logo_document_id", "logo_version_id",
             "letterhead_json", "header_text", "footer_text", "contact_override_json",
             "signatories_json", "allow_school_override", "effective_from",
             "effective_to", "status", "change_reason",
@@ -398,8 +413,6 @@ READ_ONLY = {
     "legal_document",
     "processing_purpose",
     "academic_board",
-    "academic_template",
-    "academic_template_version",
     "policy_definition",
 }
 EVERY_TABLE = sorted(APP_WRITES.keys() | AUTHORITY_WRITES.keys() | READ_ONLY)
@@ -625,6 +638,11 @@ def test_migrator_grants_stop_at_the_school_erp_databases(migrator_engine: Engin
             # TRIGGER exists on the clock's guard table and nowhere else.
             f"GRANT CREATE, TRIGGER ON `{DEV_DATABASE}`.`authorization_clock` TO `{user}`@`%`",
             f"GRANT CREATE, TRIGGER ON `{TEST_DATABASE}`.`authorization_clock` TO `{user}`@`%`",
+            # TRUST-018 (0040): the template tables' ownership and immutability guards.
+            f"GRANT CREATE, TRIGGER ON `{DEV_DATABASE}`.`academic_template` TO `{user}`@`%`",
+            f"GRANT CREATE, TRIGGER ON `{DEV_DATABASE}`.`academic_template_version` TO `{user}`@`%`",
+            f"GRANT CREATE, TRIGGER ON `{TEST_DATABASE}`.`academic_template` TO `{user}`@`%`",
+            f"GRANT CREATE, TRIGGER ON `{TEST_DATABASE}`.`academic_template_version` TO `{user}`@`%`",
         ]
     )
 

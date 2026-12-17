@@ -6,7 +6,7 @@
 
 > **FOUNDATION-CLOSURE-002 — 10 December 2026 (Claude).** Adds `POST /auth/login/password` (unified password sign-in), `GET /auth/me` → `platform_activation_pending`, capture-only non-production email/SMS delivery, the `activate-owner` CLI, platform-authority gating on a verified owner email, and session revocation on operator deactivation / role revocation. No migration (head remains `0020`). Details in Part I §2, §2a and §9a below.
 
-**Current status (`INDEPENDENT-AUTHORITY-REMEDIATION-001`, 15 December 2026 — DB & Backend focused-verified; persistent `school_erp_dev` at `0026`; repository candidate head `0027`; `web/` untouched):** Persistent `school_erp_dev` is at **`0026`** (`0026_authority_alignment_001.py`, activated 15 December 2026); repository Alembic head is **`0027`** (`0027_workspace_context_integrity.py`, rehearsed on disposable MariaDB). `INDEPENDENT-AUTHORITY-REMEDIATION-001` closed all 13 independent assessment findings (`F-01`–`F-13`), enforcing `X-Workspace-Context` across approval and support-grant routes (`F-01`), `CHOICE` + multi-school context isolation (`F-03`), durable/non-self `CampusAdministrator` delegation (`F-04`), `FOR UPDATE` Campus locking in `assign_campus` (`F-05`), `revoke_assignment` filter (`F-06`), `set_membership_status` TENANT-only enforcement (`F-09`), DB `UTC_NOW` timezone consistency (`F-10`), `WorkspaceContext` user-session FK & expiry index (`0027`, `F-11`), atomic `update_role_bundle` & strict `revoke_governing_principal_for_user` (`F-12`), and active-only `PlatformOperator` workspace entry (`F-13`). **Deferred Frontend Contract Sync (`F-07`/`F-08`):** [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json) was intentionally **not** updated (Frontend excluded); the live Backend OpenAPI schema is the authoritative contract, and Claude Code will regenerate `web/tests/contract/openapi.json` at the start of its consolidated Frontend assignment.
+**Current revision state (reconciled 17 December 2026):** persistent `school_erp_dev` and the repository head are at **`0041`** (committed baseline `397de05`; `0036`–`0041` uncommitted). The Trust templates and Trust branding contracts below are activated on the development database; `web/tests/contract/openapi.json` synchronization for them and for the School Foundation routes is outstanding for the Frontend pass. *Historical status as recorded on 15 December 2026 (`INDEPENDENT-AUTHORITY-REMEDIATION-001`; persistent `school_erp_dev` then at `0026`; repository candidate head then `0027`; `web/` untouched):* Persistent `school_erp_dev` is at **`0026`** (`0026_authority_alignment_001.py`, activated 15 December 2026); repository Alembic head is **`0027`** (`0027_workspace_context_integrity.py`, rehearsed on disposable MariaDB). `INDEPENDENT-AUTHORITY-REMEDIATION-001` closed all 13 independent assessment findings (`F-01`–`F-13`), enforcing `X-Workspace-Context` across approval and support-grant routes (`F-01`), `CHOICE` + multi-school context isolation (`F-03`), durable/non-self `CampusAdministrator` delegation (`F-04`), `FOR UPDATE` Campus locking in `assign_campus` (`F-05`), `revoke_assignment` filter (`F-06`), `set_membership_status` TENANT-only enforcement (`F-09`), DB `UTC_NOW` timezone consistency (`F-10`), `WorkspaceContext` user-session FK & expiry index (`0027`, `F-11`), atomic `update_role_bundle` & strict `revoke_governing_principal_for_user` (`F-12`), and active-only `PlatformOperator` workspace entry (`F-13`). **Deferred Frontend Contract Sync (`F-07`/`F-08`):** [`web/tests/contract/openapi.json`](../web/tests/contract/openapi.json) was intentionally **not** updated (Frontend excluded); the live Backend OpenAPI schema is the authoritative contract, and Claude Code will regenerate `web/tests/contract/openapi.json` at the start of its consolidated Frontend assignment.
 - **Implemented HTTP endpoints:** Auth/session/workspaces/profile (`GET /auth/workspaces`, `POST /auth/workspaces/select`, `PATCH /auth/me/profile`), Trust/School CRUD (`GET/PATCH /organizations/{id}/schools/{school_id}` with `timezone` override), Campus, Shared-Campus Delegation & Assignment APIs (`/organizations/{id}/campuses*`, `/organizations/{id}/campuses/{campus_id}/administrators*`, `/organizations/{id}/campus-assignments*`, `/organizations/{id}/schools/{school_id}/campuses*`, `/organizations/{id}/schools/{school_id}/campus-assignments*`), School-owned Roles & Governing Principals (`/organizations/{id}/roles*`, `/organizations/{id}/schools/{school_id}/governing-principals*`), School Staff Removal (`/organizations/{id}/schools/{school_id}/members/{id}/remove`), Legal/Privacy (`/legal/*`, `/account/*`, `/organizations/{id}/privacy-requests*`, `/platform/legal/*`, `/platform/privacy-requests*`), and Platform Administration (`/platform/*`).
 - **Internal service-only functions (no HTTP API or UI exposed):** `add_member`/`new_member`.
 - **Unimplemented HTTP/UI capabilities:** Remaining School settings, academic structure configuration, and Frontend UI/contract sync for `SCHOOL-FOUNDATION-003` & `AUTHORITY-ALIGNMENT-001` APIs ([SCHOOL-FOUNDATION.md](completed-work/SCHOOL-FOUNDATION.md)).
@@ -407,6 +407,9 @@ Pending Frontend work (not implemented in Backend-only passes): workspace discov
 - `GET /api/v1/organizations/{organization_id}/policies`, `POST .../policies`, `PATCH .../policies/{version_id}`, `POST .../policies/{version_id}/activate`, `POST .../policies/{version_id}/retire`, `GET .../policies/resolve` (`policy.view` / `policy.manage`, 6-tier precedence)
 - `GET /api/v1/organizations/{organization_id}/school-settings`, `POST .../school-settings`, `POST .../school-settings/{setting_id}/retire`, `GET .../school-settings/resolve` (`policy.view` / `policy.manage`)
 - `GET /api/v1/organizations/{organization_id}/approval-policy-rules`, `POST .../approval-policy-rules`, `POST .../approval-policy-rules/{rule_id}/activate`, `POST .../approval-policy-rules/{rule_id}/retire` (`policy.view` / `approval_policy.manage`)
+  - **`0036` candidate (`SCH-014`, decision `004-D-04`).** Create accepts `is_mandatory` (default `false`; **Trust (`TENANT`) rules only**, otherwise `422`); responses carry `is_mandatory`. The designation is set at creation and cannot be edited. A mandatory Trust rule governs over every School rule with the same `rule_code`: a School rule that overlaps an active mandatory rule is refused at creation and activation (`409`), and one activated before the mandatory rule is displaced, not changed, while it is in force. Precedence, strongest first: mandatory Trust rule, School rule, ordinary Trust rule; then later `effective_from`, then higher id. A School administrator cannot create, activate or retire Trust rules (`403`).
+  - `GET .../approval-policy-rules/resolve?rule_code=&target_kind=&action_code=&school_id=&as_of=` (`policy.view`; School workspaces see only their own School): read-only preview returning `governing_tier`, `governing_rule` and every `considered` rule, strongest first. `as_of` defaults to the School's local date.
+  - Approval requests (`ApprovalRequestOut`) carry `policy_rule_id`, the configured rule that governed the request when it was made (`null` for requests made before `0036` or under a registered server policy). A request keeps the permission and rule it was made with; later configuration never re-decides it.
 
 ---
 
@@ -434,6 +437,9 @@ Permissions: `academic.view` / `manage`, `academic_calendar.manage`.
 - `S/teaching-mediums` (`GET`, `POST`, `PATCH`); `S/academic-configs/{config_id}/medium-assignments` (`GET`, `POST`, `retire`); `GET` `.../effective-mediums`
 - `S/subjects` (`GET`, `POST`, `PATCH`); under a configuration, `curriculum-offerings` and `subject-groups` (`GET`, `POST`, `PATCH`, `retire`; group `items` add and retire)
 - `S/working-patterns` and `S/shifts` (`GET`, `POST`, `PATCH`, `activate`, `retire`); `GET` `S/working-day-resolution`
+  - **`0036` candidate (`SCH-027`).** Create accepts `historical` and `historical_reason` on patterns and shifts: a record of past configuration made at onboarding. It needs `school.administer` in addition to the normal permission, a reason, and an `effective_to` no later than today (School-local) and no later than the first prospective record of its kind, so it can only fill dates that were resolved from defaults. Activating it sets status `RETIRED` (it has ended; the database refuses an `ACTIVE` historical record). Responses carry `is_historical` and `historical_reason`; `working-day-resolution` returns `from_historical_record`.
+  - `POST S/working-patterns/{id}/void-historical` and `POST S/shifts/{id}/void-historical` (`expected_row_version`, `change_reason`; `school.administer`): withdraws a recorded historical record (kept, status `CANCELLED`, audited with its previous values) so a corrected one can be recorded under the same code. Operational records are not corrected this way; retire them. Recorded history cannot be retired.
+  - `PATCH` accepts `clear_effective_to`, `clear_campus` (and `clear_academic_year` for patterns) on a draft. `retire` on a record already retired with a future end date shortens that end (never extends it, never before today). Calendar entries of a `DRAFT` academic year do not affect resolution until the year is activated; naming the year in `working-day-resolution` previews it. `calendar_settings_json` rejects reserved schedule keys at any depth, in any case or spacing.
 
 ### Facilities, associations and capacity (`SCH-025`, `035`, `026`)
 - Under `/organizations/{organization_id}/campuses/{campus_id}`: `buildings` (`GET`, `POST`, `PATCH`), `buildings/{building_id}/floors` (`GET`, `POST`, `PATCH`), `facilities` (`GET`, `POST`, `PATCH`); Campus authority applies
@@ -458,3 +464,125 @@ Permissions: `academic.view` / `manage`, `academic_calendar.manage`.
 | Bulk data | Canonical export file name; errors do not echo input; department codes returned as stored (normalized, not upper-cased) |
 | Boundaries (`SCH-015`) | Catalogue and template routes need School read access; document-link lists return `404` for a parent outside the School |
 | Authorization clock | `409 TIME_UNVERIFIED` when a write or protective check needs a verified time; time-limited assignments are not honoured until one exists; health reports `degraded` |
+
+## Part VIII — Trust Foundation APIs (`TRUST-015`, candidate `0037`)
+
+Base `O` = `/api/v1/organizations/{organization_id}/legal-entity`. Trust-level only: a School workspace is refused (`403`). Permissions are the new, non-School `trust_legal.view`, `trust_legal.manage` and `trust_legal.verify` (held by the Trust Super Administrator; nothing implies another, and `organization.*` or `school_regulatory.*` grants nothing here).
+
+### Legal entity profile (append-only revisions)
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| `GET` | `O` | view | Current revision (or `null`), `revision_count`, derived `registration_state` (a `REGISTERED` entity past `registration_valid_until` reads `EXPIRED`) |
+| `GET` | `O/entity-types` | view | Entity types (informational `registration_expected`, `suggested_identifier_types`), registration statuses, amendment kinds. Nothing is ever required by type |
+| `GET` | `O/revisions` | view | Full history, newest first |
+| `POST` | `O/revisions` | manage | First statement (`amendment_kind=INITIAL`, no `expected_revision_no`) or an amendment (`expected_revision_no` of the current revision). Fields left out carry over; `null` clears. Returns `201` |
+| `POST` | `O/verify` | verify | `expected_row_version`, `verification_status`, `verification_notes`; verifies the current revision without changing its content |
+
+- **Rules (`422`):** unknown `entity_type`; `OTHER` needs `entity_type_other` (and only `OTHER` may carry it); `REGISTERED` needs `registration_number` and `registering_authority`; `NOT_REQUIRED` carries no number or date; `registration_date` not in the future; `registration_valid_until` not before it; two-letter `office_country_code`; control characters; an amendment that changes nothing, or none of the fields of its `amendment_kind`; `effective_from` in the future or before the revision it amends; a second `INITIAL`, or a first revision that is not `INITIAL`.
+- **Conflicts (`409`):** stale or missing `expected_revision_no`; concurrent first statements (exactly one wins); stale `expected_row_version`.
+- **History:** a superseded revision keeps its recorded content, reason and amendment reference; its `effective_to` is the successor's `effective_from`. `organization.legal_name` remains the single live name and follows the current revision. Once a profile exists, `PATCH /organizations/{id}` with a changed `legal_name` is `409` (amend the profile instead); other organization fields are unaffected. The correspondence address remains `organization.contact_address`.
+- **Audit:** `organization_legal_profile.recorded` / `.verified`: revision number, kind, changed field names and (for names) from and to; never identifier values.
+
+### Statutory identifiers (Trust scope of `institutional_identifier`)
+| Method | Path | Permission |
+|---|---|---|
+| `GET`, `POST` | `O/identifiers` | view; manage |
+| `POST` | `O/identifiers/{identifier_id}/verify` | verify |
+| `POST` | `O/identifiers/{identifier_id}/retire` | manage |
+
+- Types: `TAX_PAN`, `TAX_TAN`, `TAX_GSTIN` (format-checked, normalised to upper case without spaces), `TAX_80G`, `TAX_12A`, `FCRA_REG_NO`, `CSR1_REG_NO`, `OTHER_INSTITUTIONAL`. `TRUST_REG_NO` is refused at Trust scope (`422`): the registration number lives only in the profile.
+- **Sensitive values:** PAN, TAN and GSTIN are returned masked (last four characters, `value_masked: true`) to callers who hold only `trust_legal.view`; callers who manage or verify see the full value. List and detail responses carry `effective_status`.
+- The School-scope identifier routes and their `school_regulatory.*` permissions are unchanged.
+
+### Trust document register (`TRUST-017`, candidate `0039`)
+
+Base `T` = `/api/v1/organizations/{organization_id}/trust-documents`. Trust-level only (a School workspace is refused with `403`). Permissions: non-School `trust_document.view`, `trust_document.manage` and `trust_document.download` (Trust Super Administrator). `document.*` grants nothing here. `view` never returns file content.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| `GET` | `T/options` | view | Categories, validity states, link kinds and roles, allowed media types, maximum upload size |
+| `GET` | `T` | view | Paginated (`limit` 1–100, `offset`; `total`). Filters: `category`, `status` (`ACTIVE` default, `RETIRED`, `ALL`), `validity` (`VALID`, `UPCOMING_RENEWAL`, `RENEWAL_DUE`, `EXPIRED`, `NO_EXPIRY`), `attention`, `expiring_within_days`, `expiry_from/to`, `renewal_due_from/to`, `q` (title or reference, wildcards literal), `has_file`, `legal_profile_id`, `body_id`, `person_id`, `appointment_id` |
+| `POST` | `T` | manage | Record without a file: `category` (nine Trust categories; `CUSTOM` needs `category_label`), `title`, optional reference, issuing authority, issue, effective, expiry and renewal-due dates, `renewal_reminder_days`, `responsible_membership_id`. `422` when expiry precedes issue or effective date |
+| `GET` | `T/{id}` | view | Document with `renewal_state`, versions (no storage key), links and validity history |
+| `PATCH` | `T/{id}` | manage | `expected_row_version`; a change to the reference or a validity date needs `change_reason` and is kept as a `CORRECTION` entry. A retired document is closed (`409`) |
+| `POST` | `T/{id}/versions` | manage | Multipart `file`, `expected_row_version`, `change_reason`. First upload makes version 1; later uploads replace the current version and keep the earlier ones. Invalid, mismatched or oversized files `422`/`413`; stale version or lost race `409` |
+| `POST` | `T/{id}/renewals` | manage | Multipart: `renewed_on` (not future), `reason`, optional `renewal_reference`, new reference and dates, optional `file`. A new expiry must be later than the current one. Records a `RENEWAL` entry holding the previous details and version |
+| `GET` | `T/{id}/download?version_id=` | download | Current or a chosen earlier version, also for a retired document; `404` with no file; attachment, `nosniff`, `no-store` |
+| `POST` | `T/{id}/retire` | manage | `expected_row_version`, `change_reason`; leaves active lists, keeps history |
+| `POST` | `T/{id}/links` | manage | `resource_kind` `LEGAL_PROFILE`, `GOVERNING_BODY`, `GOVERNANCE_MEMBER` or `INSTITUTIONAL_APPOINTMENT`, `target_id` (same Trust, else `404`), optional `document_version_id`, `link_role`; duplicate `409`. Never changes the linked record |
+
+No deletion route exists (`405`). Validity is resolved from the dates and the Trust-local day; there are no notifications.
+
+### Governing bodies, members and appointments (`TRUST-016`, candidate `0038`)
+
+Base `G` = `/api/v1/organizations/{organization_id}/governance-register`. Trust-level only (a School workspace is refused with `403`). Permissions are the new non-School `trust_governance.view` and `trust_governance.manage`, held by the Trust Super Administrator; `committee.*`, `organization.*` and `trust_legal.*` grant nothing here, and the permissions cannot be held for one School. The records are the shared `SCH-028` body, person and appointment tables at Trust (`TENANT`) scope, so no parallel register exists. **A record never creates an account, grants a permission or confers signing authority, and ending one never changes access.**
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| `GET` | `G/options` | view | Body types, **suggested** designations (free text is allowed), cessation kinds, tenure states |
+| `GET` | `G/overview?as_of=` | view | Every body (retired included) with the appointments in force on `as_of` (default today, organization-local) |
+| `GET`, `POST` | `G/bodies` | view; manage | `body_code` (unique per Trust, upper-cased; `409` on a duplicate, also for a retired body), `name`, `body_type`, `description`, `established_on` |
+| `GET`, `PATCH` | `G/bodies/{id}` | view; manage | PATCH with `expected_row_version`: name, description, body type, establishment date. The code is permanent. A retired body is closed (`409`) |
+| `POST` | `G/bodies/{id}/retire` | manage | `409` while the body has a current or future ACTIVE appointment; nothing is ended automatically |
+| `GET`, `POST` | `G/members` | view; manage | Reusable profile: name, optional contact, occupation, correspondence address, notes, optional `membership_id` (a link, never a grant). No account, Aadhaar, PAN or banking data |
+| `GET`, `PATCH` | `G/members/{id}` | view; manage | Deactivation is refused (`409`) while the member has a current or future appointment |
+| `GET`, `POST` | `G/appointments` | view; manage | List filters `body_id`, `person_id`, `state` (`CURRENT`, `FUTURE`, `PAST`, `CANCELLED`), `as_of`, `representatives_only`, `office_bearers_only`. Each item carries a derived `tenure_state` |
+| `GET`, `PATCH` | `G/appointments/{id}` | view; manage | PATCH: reference, notes, tenure label, office-bearer flag, representation purpose, or the recorded end of an ACTIVE tenure with `change_reason`. Designation, start, body and member never change |
+| `POST` | `G/appointments/{id}/end` | manage | `cessation_kind` `RESIGNED`, `REMOVED` or `TENURE_COMPLETED`, `cessation_date` (last day of tenure, not in the future), `reason` (optional only for completion) |
+| `POST` | `G/appointments/{id}/cancel` | manage | A future appointment only; the record is kept |
+
+- **Interval convention:** `effective_to` is the last day of tenure; `effective_to >= effective_from` (`422` otherwise). Two periods overlap when they share any day.
+- **Overlap (`409`):** the same member, body and designation (case and spacing ignored) in an overlapping period, counting ACTIVE and ENDED records and ignoring CANCELLED ones. A body-level lock serialises concurrent writers. Different designations, adjacent periods and different bodies are allowed; there is no single-holder rule or minimum count.
+- **Dates (`422`):** not before 1900, not more than five years ahead, not before the body's `established_on`; `appointed_on` (default the start) cannot follow the start. Past starts and ends are accepted (historical onboarding); a past tenure that was never closed reads `PAST`, never `CURRENT`.
+- **Reappointment:** always a new record; the ended one keeps its dates, `planned_effective_to`, `cessation_kind` and `end_reason`.
+- **Representatives:** `is_authorized_representative` with a mandatory `representation_purpose` on an ordinary appointment; filter with `representatives_only`.
+- **Not provided:** deletion (`405`), meetings, minutes, voting, signatures, documents (`TRUST-017`).
+- **Audit:** `governance_body.created/updated/retired`, `governance_member.created/updated`, `governance_appointment.recorded/updated/ended/cancelled`: identifiers, designation, dates, changed field names; never names or contact details.
+
+### Trust templates and adoption (`TRUST-018`, candidate `0040`)
+
+`T` = `/api/v1/organizations/{organization_id}/trust-templates` (Trust level; a School workspace is refused with `403`). `S` = `/api/v1/organizations/{organization_id}/schools/{school_id}/trust-templates` (School workspace). New non-School permissions `trust_template.view` and `trust_template.manage` (Trust Super Administrator only). School-side calls reuse `academic.view` (list, history) and `academic.manage` (preview, adopt). A Trust's templates are visible only inside that Trust; product-seeded templates (`organization_id` NULL) stay read-only and visible to all. Lifecycle names: `DRAFT`, `PUBLISHED` (database `ACTIVE`), `RETIRED` (database `INACTIVE`).
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| `GET` | `T/product-templates` | view | Product starters (template, board, current version id) that may be copied |
+| `GET` | `T` | view | Paginated; filters `q`, `status` (`ACTIVE`, `RETIRED`), `board_id`; shows latest published version and whether a draft exists |
+| `POST` | `T` | manage | `template_code` (unique in the Trust, case-insensitive), `name`, `source_kind` `BLANK` (with `structure`), `PRODUCT_COPY` (`product_version_id`) or `SCHOOL_SNAPSHOT` (`school_id`, `config_id`, same Trust, source unchanged, codes only). Creates the template and its draft version 1 |
+| `GET` / `PATCH` | `T/{template_id}` | view / manage | Detail with versions; `PATCH` name, description, board (`expected_row_version`); a retired template is closed (`409`) |
+| `GET` / `PATCH` | `T/{template_id}/versions/{version_id}` | view / manage | Version with `structure`, `validation_errors`; only a draft can be edited (`409` otherwise). A draft may be incomplete; publishing re-validates |
+| `POST` | `T/{template_id}/versions` | manage | New draft copied from a published version (`from_version_id`); one draft at a time (`409`) |
+| `POST` | `T/{template_id}/versions/{version_id}/publish` | manage | Validates, then makes the version immutable (service and database trigger); invalid or empty `422` |
+| `POST` | `T/{template_id}/retire` | manage | `reason`; blocks new adoption, keeps versions, history and adopted configurations |
+| `GET` | `T/adoptions` | view | Adoption history across the Trust; filters `template_id`, `school_id` |
+| `GET` | `S` | `academic.view` | Published Trust templates available for adoption |
+| `POST` | `S/preview` | `academic.manage` | `template_version_id`, `config_code`, `name`, `effective_from`, optional `effective_to`, `activate`: `will_create`, `will_reuse`, `conflicts`, `can_adopt`, `next_config_version`; writes nothing |
+| `POST` | `S/adopt` | `academic.manage` | Same body. Atomic: a new School-owned configuration plus masters; any conflict returns `409` and changes nothing |
+| `GET` | `S/adoptions` | `academic.view` | This School's adoption history |
+
+- **Structure format:** the SCH-010 keys (`departments`, `streams`, `levels`, `classes` with `sections`) plus `mediums`, `subjects`, `medium_assignments` (CONFIG, CLASS or STREAM targets), `offerings` (with an in-template `ref`) and `groups` (items are offering refs). Everything is addressed by business code; no ids. Settings, policies, working patterns, shifts, calendar, years, terms, fees and unknown keys are refused (`422`). Progression rules and section-level curriculum are not templated.
+- **Conflicts:** a School master with the same code is reused only when it is active with the same name (and category for subjects); otherwise (`EXISTS_DIFFERENT`, `EXISTS_NOT_ACTIVE`, `EXISTS_INACTIVE`) adoption is refused. An active locked configuration blocks an overlapping activation (`ACTIVE_OVERLAP_LOCKED`). Nothing is merged automatically.
+- **Provenance and history:** `school_academic_config.source_template_version_id`, creator and date; history is derived from it (no new table). The legacy `POST .../academic-configs/from-template` still works, now limited to product templates and the caller's own Trust templates; Trust templates use the strict conflict rules.
+- **Audit:** `academic_template.created/updated/retired`, `academic_template_version.created/updated/published` (subject: the template), `academic.config.adopt_template`.
+
+### Trust branding and official institutional identity (`TRUST-019`, activated as `0041` on `school_erp_dev`, 17 December 2026)
+
+`B` = `/api/v1/organizations/{organization_id}/trust-branding` (Trust level; a School workspace is refused with `403`). Permissions: non-School `trust_branding.view` and `trust_branding.manage` (Trust Super Administrator only; managing does not imply viewing). School `branding.*` and `trust_document.*` grants give no access here. The SCH-030 branding table and lifecycle are reused at Trust scope: a branding version is `DRAFT`, then `ACTIVE` (effective-dated; a later version replaces the earlier from its `effective_from` with `replace_active`), then `RETIRED`. A change is a new version; an activated version is never edited.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| `GET` | `B` | view | All versions, newest first |
+| `POST` | `B` | manage | New `DRAFT`: `display_name`, `secondary_display_name`, `tagline`, `primary_color_hex`, `secondary_color_hex`, `accent_color_hex` (`#RRGGBB`), `logo_version_id`, `website` (http/https), `header_text`, `footer_text`, `letterhead_json`, `effective_from`, `effective_to`, `change_reason`. Legal name, registration, address, phone and email are refused (`422`) |
+| `GET` / `PATCH` | `B/{profile_id}` | view / manage | `PATCH` edits a `DRAFT` only (`expected_row_version`); an activated version is `409` |
+| `POST` | `B/{profile_id}/activate` | manage | `expected_row_version`, `replace_active`; overlapping active version without it `409` |
+| `POST` | `B/{profile_id}/retire` | manage | Only a draft or a not-yet-effective version; history is kept |
+| `POST` | `B/logo` | manage | Multipart `file` (PNG or JPEG, content-checked, 5 MiB), `change_reason`. Appends the next version of the Trust logo (a Trust `BRAND_LOGO` document); it applies only when a branding version references it, so a rejected or failed upload changes nothing |
+| `GET` | `B/logo/versions` | view | Every logo version with `used_by_branding` |
+| `GET` | `B/logo?version_id=` | view | The logo in effect today, or a chosen earlier version; `404` when none; `nosniff`, `no-store`, no storage details |
+| `GET` | `B/identity?as_of=` | view | Official identity for future documents: display names and presentation from branding; `registered_name`, `address_lines`, telephone and email read from the Trust legal profile revision in force (else the Organization record) with their sources; nothing is copied or stored |
+| `GET` | `/api/v1/organizations/{organization_id}/schools/{school_id}/branding/effective?as_of=` | School `branding.view` | Effective presentation values per School: own value first, then the Trust's, for `logo`, colours and `tagline` only, each with `sources` (`SCHOOL`, `TRUST`, `NONE`). `identity` is always the School's own legal name, display name, contact, header and footer |
+| `GET` | `.../branding/effective/logo` | School `branding.view` | Bytes of the logo that applies (own or inherited) |
+
+- **Precedence and flags:** a School's own presentation value always wins; Trust branding is never mandatory. `allow_school_override` is stored but **currently inactive** (it does not affect resolution).
+- **Concurrency:** concurrent first logo uploads serialize on the organization lock; both succeed (`201`) and produce versions `1` and `2` of one Trust logo document.
+- **SCH-030 compatible:** School profiles gain optional `secondary_display_name`, `tagline`, `accent_color_hex`; everything else is unchanged.
+- **Audit:** `institutional_branding_profile.created/updated/activated/retired`, plus the shared document events for logo uploads and downloads (no file names, paths or keys).

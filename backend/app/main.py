@@ -23,6 +23,11 @@ from app.api.extended_academics import router as extended_academics_router
 from app.api.facilities import router as facilities_router
 from app.api.foundation_ops import router as foundation_ops_router
 from app.api.governance import router as governance_router
+from app.api.legal_entity import router as legal_entity_router
+from app.api.trust_documents import router as trust_documents_router
+from app.api.trust_branding import router as trust_branding_router, school_router as trust_branding_school_router
+from app.api.trust_templates import router as trust_templates_router, school_router as trust_templates_school_router
+from app.api.trust_governance import router as trust_governance_router
 from app.api.operations import router as operations_router
 from app.api.organizations import router as organizations_router
 from app.api.policies import router as policies_router
@@ -357,6 +362,13 @@ def create_app(
     app.include_router(foundation_ops_router, prefix="/api/v1")
     app.include_router(policies_router, prefix="/api/v1")
     app.include_router(governance_router, prefix="/api/v1")
+    app.include_router(legal_entity_router, prefix="/api/v1")
+    app.include_router(trust_governance_router, prefix="/api/v1")
+    app.include_router(trust_documents_router, prefix="/api/v1")
+    app.include_router(trust_branding_router, prefix="/api/v1")
+    app.include_router(trust_branding_school_router, prefix="/api/v1")
+    app.include_router(trust_templates_router, prefix="/api/v1")
+    app.include_router(trust_templates_school_router, prefix="/api/v1")
     app.include_router(operations_router, prefix="/api/v1")
     app.include_router(legal_api.public_router, prefix="/api/v1")
     app.include_router(legal_api.account_router, prefix="/api/v1")

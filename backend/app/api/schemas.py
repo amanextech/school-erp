@@ -1076,6 +1076,7 @@ class ApprovalRequestOut(BaseModel):
     executed_at: datetime | None = None
     executed_by_user_id: int | None = None
     correlation_id: str
+    policy_rule_id: int | None = None
     created_at: datetime
     updated_at: datetime
     row_version: int

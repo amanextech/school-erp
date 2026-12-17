@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.audit.denials import guarded
@@ -87,6 +88,83 @@ def assert_rule_supported(rule: ApprovalPolicyRule) -> None:
         raise Conflict("The governing approval rule does not require the protected approval permission.")
 
 
+# Precedence tiers for configured approval rules (decision 004-D-04), strongest first:
+# a mandatory Trust rule, then a School rule, then an ordinary Trust rule. Within a tier the later
+# effective_from and then the higher id wins; activation already forbids overlapping rules of one
+# scope and request type, so ties arise only across tiers.
+TIER_MANDATORY_TRUST = "MANDATORY_TRUST"
+TIER_SCHOOL = "SCHOOL"
+TIER_TRUST = "TRUST"
+_TIER_RANK = {TIER_MANDATORY_TRUST: 0, TIER_SCHOOL: 1, TIER_TRUST: 2}
+
+
+def rule_tier(rule: ApprovalPolicyRule) -> str:
+    if rule.scope_type == ScopeType.SCHOOL.value:
+        return TIER_SCHOOL
+    return TIER_MANDATORY_TRUST if rule.is_mandatory else TIER_TRUST
+
+
+@dataclass(frozen=True)
+class RuleResolution:
+    """The governing rule for one request type on one date, with everything it displaced."""
+
+    rule: ApprovalPolicyRule | None
+    tier: str | None
+    as_of: date
+    considered: tuple[tuple[ApprovalPolicyRule, str], ...]  # strongest first
+
+
+def resolve_governing_rule(
+    session: Session,
+    organization_id: int,
+    *,
+    rule_code: str,
+    target_kind: str,
+    action_code: str,
+    scope: ScopeType,
+    school_id: int | None,
+    as_of: date | None = None,
+) -> RuleResolution:
+    """Deterministically choose the one configured rule that governs a request (004-D-04).
+
+    Only ACTIVE rules in effect on ``as_of`` (the School's local date by default) are candidates:
+    Trust rules, and the School's own rules for a School request. A mandatory Trust rule beats any
+    School rule, so a School can never bypass, weaken or disable it; a School rule beats an
+    ordinary Trust rule (a permitted override). Past requests are never re-resolved: a request
+    keeps the permission and rule recorded when it was made.
+    """
+    from app.policies.service import _resolve_local_today
+
+    on = as_of or _resolve_local_today(session, organization_id, school_id)
+    rows = session.scalars(
+        select(ApprovalPolicyRule).where(
+            ApprovalPolicyRule.organization_id == organization_id,
+            ApprovalPolicyRule.rule_code == rule_code,
+            ApprovalPolicyRule.target_kind == target_kind,
+            ApprovalPolicyRule.action_code == action_code,
+            ApprovalPolicyRule.status == "ACTIVE",
+            ApprovalPolicyRule.effective_from <= on,
+            or_(ApprovalPolicyRule.effective_to.is_(None), ApprovalPolicyRule.effective_to > on),
+            or_(
+                ApprovalPolicyRule.scope_type == ScopeType.TENANT.value,
+                and_(
+                    ApprovalPolicyRule.scope_type == ScopeType.SCHOOL.value,
+                    ApprovalPolicyRule.school_id == school_id,
+                    scope is ScopeType.SCHOOL,
+                ),
+            ),
+        )
+    ).all()
+    ranked = sorted(
+        rows,
+        key=lambda r: (_TIER_RANK[rule_tier(r)], -r.effective_from.toordinal(), -r.id),
+    )
+    considered = tuple((r, rule_tier(r)) for r in ranked)
+    if not ranked:
+        return RuleResolution(None, None, on, considered)
+    return RuleResolution(ranked[0], rule_tier(ranked[0]), on, considered)
+
+
 @guarded("approval.request.create")
 def create_approval_request(
     session: Session,
@@ -139,27 +217,16 @@ def create_approval_request(
         if static_policy is None:
             clean_kind = canonical_discriminator(clean_kind, "target_kind")
             clean_action = canonical_discriminator(clean_action, "requested_action")
-            now_date = session.scalar(select(UTC_NOW)).date()
-            rule = session.scalar(
-                select(ApprovalPolicyRule)
-                .where(
-                    ApprovalPolicyRule.organization_id == org.id,
-                    ApprovalPolicyRule.rule_code == clean_type,
-                    ApprovalPolicyRule.target_kind == clean_kind,
-                    ApprovalPolicyRule.action_code == clean_action,
-                    ApprovalPolicyRule.status == "ACTIVE",
-                    ApprovalPolicyRule.effective_from <= now_date,
-                    or_(ApprovalPolicyRule.effective_to.is_(None), ApprovalPolicyRule.effective_to > now_date),
-                    or_(
-                        and_(ApprovalPolicyRule.scope_type == scope.value, ApprovalPolicyRule.school_id == school_id),
-                        and_(ApprovalPolicyRule.scope_type == ScopeType.TENANT.value, ApprovalPolicyRule.school_id.is_(None)),
-                    ),
-                )
-                .order_by(
-                    case((ApprovalPolicyRule.scope_type == scope.value, 1), else_=2),
-                    ApprovalPolicyRule.id.desc(),
-                )
+            resolution = resolve_governing_rule(
+                session,
+                org.id,
+                rule_code=clean_type,
+                target_kind=clean_kind,
+                action_code=clean_action,
+                scope=scope,
+                school_id=school_id,
             )
+            rule = resolution.rule
             if rule is None:
                 raise InvalidInput("Unknown or inactive approval request_type.")
             assert_rule_supported(rule)
@@ -176,6 +243,8 @@ def create_approval_request(
             )
         else:
             policy = static_policy
+            rule = None
+            resolution = None
         access.require(policy.create_permission, school_id)
         if school_id is not None:
             school = session.scalar(
@@ -232,6 +301,7 @@ def create_approval_request(
             status=PENDING,
             expires_at=clean_expires,
             correlation_id=corr_id,
+            policy_rule_id=None if rule is None else rule.id,
         )
         session.add(req)
         session.flush()
@@ -247,6 +317,11 @@ def create_approval_request(
                 "required_permission": policy.approve_permission,
                 "scope_type": scope.value,
                 "school_id": school_id,
+                "policy_rule_id": None if rule is None else rule.id,
+                "policy_rule_tier": None if resolution is None else resolution.tier,
+                "displaced_rule_ids": []
+                if resolution is None
+                else [r.id for r, _ in resolution.considered[1:]],
             },
         )
         return req
@@ -711,6 +786,39 @@ def _rule_overlaps(a_from: date, a_to: date | None, b_from: date, b_to: date | N
     return True
 
 
+def _refuse_mandatory_override(
+    session: Session,
+    organization_id: int,
+    *,
+    scope: str,
+    rule_code: str,
+    effective_from: date,
+    effective_to: date | None,
+    lock: bool = False,
+) -> None:
+    """A School may not write a rule where a mandatory Trust rule governs the same request type.
+
+    This is early feedback. The guarantee itself is ``resolve_governing_rule``: if a mandatory rule
+    is activated after (or concurrently with) a School rule, the mandatory rule still governs and
+    the School rule stays inert, so the School cannot bypass it by winning a race.
+    """
+    if scope != ScopeType.SCHOOL.value:
+        return
+    stmt = select(ApprovalPolicyRule).where(
+        ApprovalPolicyRule.organization_id == organization_id,
+        ApprovalPolicyRule.scope_type == ScopeType.TENANT.value,
+        ApprovalPolicyRule.rule_code == rule_code,
+        ApprovalPolicyRule.is_mandatory.is_(True),
+        ApprovalPolicyRule.status == "ACTIVE",
+    )
+    for mandatory in session.scalars(stmt.with_for_update() if lock else stmt).all():
+        if _rule_overlaps(mandatory.effective_from, mandatory.effective_to, effective_from, effective_to):
+            raise Conflict(
+                "A mandatory Trust-level approval rule governs this request type for that period; "
+                "a School cannot override, weaken or disable it."
+            )
+
+
 def list_approval_policy_rules(
     session: Session,
     context: AuthContext,
@@ -749,6 +857,48 @@ def list_approval_policy_rules(
     return list(session.scalars(stmt.order_by(ApprovalPolicyRule.rule_code, ApprovalPolicyRule.id.desc())).all())
 
 
+def explain_approval_rule(
+    session: Session,
+    context: AuthContext,
+    *,
+    rule_code: str,
+    target_kind: str,
+    action_code: str,
+    school_id: int | None = None,
+    as_of: date | None = None,
+) -> RuleResolution:
+    """Read-only preview of which configured rule would govern a request, and what it displaces."""
+    context = _tenant_user(context)
+    scope = ScopeType.SCHOOL if school_id is not None else ScopeType.TENANT
+    if context.scope is ScopeType.SCHOOL:
+        if school_id is None:
+            school_id = next(iter(context.school_ids), None)
+            scope = ScopeType.SCHOOL
+        elif school_id not in context.school_ids:
+            raise AccessDenied("Workspace context does not match target school.")
+    clean_code = text_value(rule_code, "rule_code", 64)
+    clean_kind = canonical_discriminator(target_kind, "target_kind")
+    clean_action = canonical_discriminator(action_code, "action_code")
+    access = resolve(session, context)
+    access.require("policy.view", school_id)
+    if school_id is not None:
+        school = session.scalar(
+            select(School).where(School.organization_id == context.organization_id, School.id == school_id)
+        )
+        if school is None:
+            raise NotFound("School not found.")
+    return resolve_governing_rule(
+        session,
+        context.organization_id,
+        rule_code=clean_code,
+        target_kind=clean_kind,
+        action_code=clean_action,
+        scope=scope,
+        school_id=school_id,
+        as_of=as_of,
+    )
+
+
 def create_approval_policy_rule(
     session: Session,
     context: AuthContext,
@@ -767,9 +917,14 @@ def create_approval_policy_rule(
     effective_from: date,
     effective_to: date | None = None,
     change_reason: str,
+    is_mandatory: bool = False,
 ) -> ApprovalPolicyRule:
     context = _tenant_user(context)
     _enforce_approval_rule_context(context, scope, school_id)
+    if not isinstance(is_mandatory, bool):
+        raise InvalidInput("is_mandatory must be true or false.")
+    if is_mandatory and scope is not ScopeType.TENANT:
+        raise InvalidInput("Only a Trust-level (TENANT) approval rule can be designated mandatory.")
     clean_rule_code = text_value(rule_code, "rule_code", 64)
     # NR-03: one canonical (upper-case) spelling, so the pinned-permission check below and every
     # database match agree regardless of how the caller cased the input.
@@ -811,6 +966,14 @@ def create_approval_policy_rule(
                 raise NotFound("School not found.")
             if school.status != ACTIVE:
                 raise Conflict("The school is not active.")
+        _refuse_mandatory_override(
+            session,
+            org.id,
+            scope=scope.value,
+            rule_code=clean_rule_code,
+            effective_from=effective_from,
+            effective_to=effective_to,
+        )
 
         row = ApprovalPolicyRule(
             organization_id=org.id,
@@ -830,6 +993,7 @@ def create_approval_policy_rule(
             status="DRAFT",
             change_reason=clean_reason,
             created_by_user_id=context.actor_user_id,
+            is_mandatory=is_mandatory,
         )
         session.add(row)
         session.flush()
@@ -838,7 +1002,12 @@ def create_approval_policy_rule(
             context,
             "approval_policy_rule.created",
             row,
-            changes={"rule_code": clean_rule_code, "scope_type": row.scope_type, "school_id": school_id},
+            changes={
+                "rule_code": clean_rule_code,
+                "scope_type": row.scope_type,
+                "school_id": school_id,
+                "is_mandatory": is_mandatory,
+            },
         )
         return row
 
@@ -852,7 +1021,26 @@ def activate_approval_policy_rule(
 ) -> ApprovalPolicyRule:
     context = _tenant_user(context)
     with service_transaction(session):
-        lock_organization(session, context.organization_id, exclusive=False)  # F-49: before any read
+        # Serialize activations of one scope (as the policies service does): Trust-scope writers take the
+        # organization exclusively, School-scope writers the School row, so two overlapping activations
+        # (or a mandatory rule and a School override) cannot both pass the overlap checks.
+        scope_row = session.execute(
+            select(ApprovalPolicyRule.scope_type, ApprovalPolicyRule.school_id).where(
+                ApprovalPolicyRule.organization_id == context.organization_id,
+                ApprovalPolicyRule.id == rule_id,
+            )
+        ).first()
+        if scope_row is None:
+            lock_organization(session, context.organization_id, exclusive=False)  # F-49: before any read
+        elif scope_row.school_id is None:
+            lock_organization(session, context.organization_id, exclusive=True)
+        else:
+            lock_organization(session, context.organization_id, exclusive=False)
+            session.scalar(
+                select(School.id)
+                .where(School.organization_id == context.organization_id, School.id == scope_row.school_id)
+                .with_for_update()
+            )
         row = session.scalar(
             select(ApprovalPolicyRule)
             .where(
@@ -863,6 +1051,8 @@ def activate_approval_policy_rule(
         )
         if row is None:
             raise NotFound("Approval policy rule not found.")
+        if scope_row is not None and (row.scope_type, row.school_id) != (scope_row.scope_type, scope_row.school_id):
+            raise Conflict("Approval policy rule was modified concurrently.")
         _enforce_approval_rule_context(context, ScopeType(row.scope_type), row.school_id)
         access = resolve(session, context)
         access.require("approval_policy.manage", row.school_id)
@@ -897,6 +1087,34 @@ def activate_approval_policy_rule(
         for peer in peers:
             if _rule_overlaps(peer.effective_from, peer.effective_to, row.effective_from, row.effective_to):
                 raise Conflict("An active approval policy rule already covers an overlapping period at this scope.")
+        _refuse_mandatory_override(
+            session,
+            context.organization_id,
+            scope=row.scope_type,
+            rule_code=row.rule_code,
+            effective_from=row.effective_from,
+            effective_to=row.effective_to,
+            lock=True,
+        )
+        # A mandatory Trust rule displaces overlapping School rules without deleting or rewriting
+        # them: they stay as recorded and are simply never chosen while it is in force.
+        displaced: list[int] = []
+        if row.is_mandatory:
+            school_rules = session.scalars(
+                select(ApprovalPolicyRule)
+                .where(
+                    ApprovalPolicyRule.organization_id == context.organization_id,
+                    ApprovalPolicyRule.scope_type == ScopeType.SCHOOL.value,
+                    ApprovalPolicyRule.rule_code == row.rule_code,
+                    ApprovalPolicyRule.status == "ACTIVE",
+                )
+                .with_for_update()
+            ).all()
+            displaced = sorted(
+                r.id
+                for r in school_rules
+                if _rule_overlaps(r.effective_from, r.effective_to, row.effective_from, row.effective_to)
+            )
 
         row.status = "ACTIVE"
         row.row_version += 1
@@ -906,7 +1124,7 @@ def activate_approval_policy_rule(
             context,
             "approval_policy_rule.activated",
             row,
-            changes={"rule_code": row.rule_code},
+            changes={"rule_code": row.rule_code, "is_mandatory": row.is_mandatory, "displaced_school_rule_ids": displaced},
         )
         return row
 
@@ -956,6 +1174,6 @@ def retire_approval_policy_rule(
             context,
             "approval_policy_rule.retired",
             row,
-            changes={"rule_code": row.rule_code},
+            changes={"rule_code": row.rule_code, "is_mandatory": row.is_mandatory},
         )
         return row

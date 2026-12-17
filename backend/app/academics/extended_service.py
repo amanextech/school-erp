@@ -1628,8 +1628,14 @@ def _validate_pattern_year(
     academic_year_id: int | None,
     effective_from: date,
     effective_to: date | None,
+    *,
+    historical: bool = False,
 ) -> None:
-    """F-13: a year-specific pattern must belong to an open year and fit its bounds (exclusive end)."""
+    """F-13: a year-specific pattern must belong to an open year and fit its bounds (exclusive end).
+
+    A historical record instead belongs to a year that actually took effect (it was activated), which
+    may since have been closed or archived; a year that never took effect has no history to record.
+    """
     if academic_year_id is None:
         return
     yr = session.scalar(
@@ -1641,7 +1647,10 @@ def _validate_pattern_year(
     )
     if yr is None:
         raise NotFound("Academic year not found in this School.")
-    if yr.status in (CLOSED, ARCHIVED):
+    if historical:
+        if yr.activated_at is None:
+            raise Conflict("A historical working pattern needs an academic year that took effect.")
+    elif yr.status in (CLOSED, ARCHIVED):
         raise Conflict("Cannot associate a working pattern with a closed or archived academic year.")
     if effective_from < yr.starts_on or effective_from > yr.ends_on or (
         effective_to is not None and effective_to > yr.ends_on + timedelta(days=1)
@@ -1668,6 +1677,123 @@ def _end_operational_record(row: Any, local_today: date, effective_to: date | No
     if row.effective_to is None or row.effective_to > end:
         row.effective_to = end
     row.status = RETIRED
+
+
+def _require_historical_authority(session: Session, ctx: AuthContext, school_id: int) -> None:
+    """Recording or correcting the past is a School-administrator act, on top of the ordinary
+    configuration permission. It is never implied by the permission to configure the future."""
+    resolve(session, ctx).require("school.administer", school_id)
+
+
+def _clean_historical_reason(reason: str | None) -> str:
+    clean = (reason or "").strip()
+    if not clean or len(clean) > 500:
+        raise InvalidInput("A historical record needs a reason of 1 to 500 characters.")
+    return clean
+
+
+def _check_historical_window(
+    session: Session,
+    organization_id: int,
+    school: School,
+    model: Any,
+    effective_to: date | None,
+) -> None:
+    """A historical record must end before anything the School has actually been operating on.
+
+    It ends no later than today (School-local) and no later than the first prospective record of
+    its kind ever made, so it can only fill dates that were resolved from defaults. It therefore
+    never changes a date an operational record already governed.
+    """
+    if effective_to is None:
+        raise InvalidInput("A historical record needs an effective_to date.")
+    today = _local_today(session, organization_id, school)
+    first_operational = session.scalar(
+        select(func.min(model.effective_from)).where(
+            model.organization_id == organization_id,
+            model.school_id == school.id,
+            model.status.in_(OPERATIONAL_HISTORY),
+            model.is_historical.is_(False),
+        )
+    )
+    ceiling = today if first_operational is None else min(today, first_operational)
+    if effective_to > ceiling:
+        raise Conflict(
+            "A historical record must end before the School's operating history begins "
+            f"(on or before {ceiling.isoformat()}); it cannot change dates already governed."
+        )
+
+
+def _void_historical(
+    session: Session,
+    ctx: AuthContext,
+    organization_id: int,
+    school_id: int,
+    model: Any,
+    row_id: int,
+    *,
+    kind: str,
+    expected_row_version: int,
+    change_reason: str,
+) -> Any:
+    """Correct a recorded history: withdraw the record (kept, flagged CANCELLED) so a corrected one
+    can be recorded in its place. Only historical records, only by a School administrator."""
+    lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
+    _enforce_school_ctx(ctx, school_id)
+    resolve(session, ctx).require("academic_calendar.manage" if kind == "working_pattern" else "academic.manage", school_id)
+    _require_historical_authority(session, ctx, school_id)
+    _require_school(session, organization_id, school_id, require_active=True)
+    reason = _clean_historical_reason(change_reason)
+    row = session.scalar(
+        select(model)
+        .where(model.organization_id == organization_id, model.school_id == school_id, model.id == row_id)
+        .with_for_update()
+    )
+    if row is None:
+        raise NotFound("Record not found.")
+    if row.row_version != expected_row_version:
+        raise Conflict("Record was modified concurrently.")
+    if not row.is_historical:
+        raise Conflict("Only a historical record can be corrected this way; retire an operational record instead.")
+    if row.status not in (DRAFT, RETIRED):
+        raise Conflict("This historical record has already been withdrawn.")
+    before = {
+        "status": row.status,
+        "effective_from": row.effective_from.isoformat(),
+        "effective_to": row.effective_to.isoformat() if row.effective_to else None,
+        "recorded_reason": row.historical_reason,
+    }
+    row.status = CANCELLED
+    row.row_version += 1
+    session.flush()
+    tenant_event(
+        session,
+        ctx,
+        f"school_{kind}.historical_voided",
+        row,
+        changes={"before": before, "correction_reason": reason},
+    )
+    return row
+
+
+def _retire_operational(row: Any, local_today: date, effective_to: date | None, label: str) -> None:
+    """Retire an operational record, or bring forward the end of one already scheduled to end.
+
+    A record retired with a future end date still governs the days until then; it may be ended
+    sooner (never later, and never before today), so a scheduled retirement can be advanced
+    without rewriting any past day. Recorded history is corrected, not retired.
+    """
+    if row.is_historical:
+        raise Conflict(f"{label} is recorded history; correct it with the historical correction operation.")
+    if row.status in (DRAFT, ACTIVE):
+        _end_operational_record(row, local_today, effective_to)
+        return
+    if row.status == RETIRED and row.effective_to is not None and row.effective_to > local_today:
+        if effective_to is None or effective_to >= row.effective_to:
+            raise InvalidInput("effective_to must be earlier than the scheduled end to bring it forward.")
+        _end_operational_record(row, local_today, effective_to)
+        return
+    raise Conflict(f"{label} is already retired.")
 
 
 def list_working_patterns(
@@ -1705,11 +1831,19 @@ def create_working_pattern(
     academic_year_id: int | None = None,
     effective_from: date,
     effective_to: date | None = None,
+    historical: bool = False,
+    historical_reason: str | None = None,
 ) -> SchoolWorkingPattern:
     lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
     _enforce_school_ctx(ctx, school_id)
     resolve(session, ctx).require("academic_calendar.manage", school_id)
-    _require_school(session, organization_id, school_id, require_active=True)
+    school = _require_school(session, organization_id, school_id, require_active=True)
+    clean_historical_reason = None
+    if historical:
+        _require_historical_authority(session, ctx, school_id)
+        clean_historical_reason = _clean_historical_reason(historical_reason)
+    elif historical_reason is not None:
+        raise InvalidInput("historical_reason applies only to a historical record.")
 
     code = _clean_code(pattern_code, "pattern_code")
     clean_name = name.strip()
@@ -1725,9 +1859,13 @@ def create_working_pattern(
         p_type, weekdays, anchor_date, alternate_weekdays, week_of_month_rules
     )
 
+    if historical:
+        _check_historical_window(session, organization_id, school, SchoolWorkingPattern, effective_to)
     if campus_id is not None:
         _validate_campus_for_school(session, organization_id, school_id, campus_id, effective_from, effective_to)
-    _validate_pattern_year(session, organization_id, school_id, academic_year_id, effective_from, effective_to)
+    _validate_pattern_year(
+        session, organization_id, school_id, academic_year_id, effective_from, effective_to, historical=historical
+    )
 
     # F-32: a code is reusable as the next revision once every earlier revision is retired or
     # cancelled, so a pattern can be corrected without inventing a new code.
@@ -1760,6 +1898,8 @@ def create_working_pattern(
         effective_from=effective_from,
         effective_to=effective_to,
         status=DRAFT,
+        is_historical=historical,
+        historical_reason=clean_historical_reason,
     )
     session.add(row)
     session.flush()
@@ -1768,7 +1908,12 @@ def create_working_pattern(
         ctx,
         "school_working_pattern.created",
         row,
-        changes={"pattern_code": code, "pattern_type": p_type},
+        changes={
+            "pattern_code": code,
+            "pattern_type": p_type,
+            "is_historical": historical,
+            "historical_reason": clean_historical_reason,
+        },
     )
     return row
 
@@ -1802,14 +1947,21 @@ def activate_working_pattern(
         raise Conflict("Working pattern was modified concurrently.")
     if row.status != DRAFT:
         raise Conflict("Only DRAFT working patterns can be activated.")
+    school = _require_school(session, organization_id, school_id)
+    if row.is_historical:
+        _require_historical_authority(session, ctx, school_id)
+        _check_historical_window(session, organization_id, school, SchoolWorkingPattern, row.effective_to)
     # F-13: the year and campus may have changed since the draft was written.
-    _validate_pattern_year(session, organization_id, school_id, row.academic_year_id, row.effective_from, row.effective_to)
+    _validate_pattern_year(
+        session, organization_id, school_id, row.academic_year_id, row.effective_from, row.effective_to,
+        historical=row.is_historical,
+    )
     if row.campus_id is not None:
         _validate_campus_for_school(session, organization_id, school_id, row.campus_id, row.effective_from, row.effective_to)
-    # F-13: past days already resolved through broader scopes or setting defaults; a pattern
-    # starting in the past would silently change them.
-    school = _require_school(session, organization_id, school_id)
-    if row.effective_from < _local_today(session, organization_id, school):
+    # F-13: past days already resolved through broader scopes or setting defaults; a prospective
+    # pattern starting in the past would silently change them. Recorded history (checked above)
+    # is the one way to describe the past, and it cannot reach a date an operational record governed.
+    if not row.is_historical and row.effective_from < _local_today(session, organization_id, school):
         raise Conflict("A working pattern cannot take effect in the past; update its effective_from.")
 
     # History-aware overlap: a backdated pattern may not override days another pattern governed.
@@ -1833,15 +1985,17 @@ def activate_working_pattern(
         ):
             raise Conflict("An overlapping ACTIVE or historically effective working pattern exists at this scope level.")
 
-    row.status = ACTIVE
+    # Recorded history has ended, so it is never ACTIVE: it is RETIRED on arrival and still
+    # resolves its past dates.
+    row.status = RETIRED if row.is_historical else ACTIVE
     row.row_version += 1
     session.flush()
     tenant_event(
         session,
         ctx,
-        "school_working_pattern.activated",
+        "school_working_pattern.historical_recorded" if row.is_historical else "school_working_pattern.activated",
         row,
-        changes={"status": ACTIVE},
+        changes={"status": row.status, "is_historical": row.is_historical},
     )
     return row
 
@@ -1863,12 +2017,19 @@ def update_working_pattern(
     academic_year_id: int | None = None,
     effective_from: date | None = None,
     effective_to: date | None = None,
+    clear_effective_to: bool = False,
+    clear_campus: bool = False,
+    clear_academic_year: bool = False,
     expected_row_version: int,
 ) -> SchoolWorkingPattern:
     lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
     _enforce_school_ctx(ctx, school_id)
     resolve(session, ctx).require("academic_calendar.manage", school_id)
-    _require_school(session, organization_id, school_id, require_active=True)
+    school = _require_school(session, organization_id, school_id, require_active=True)
+    if (clear_effective_to and effective_to is not None) or (clear_campus and campus_id is not None) or (
+        clear_academic_year and academic_year_id is not None
+    ):
+        raise InvalidInput("A field cannot be both set and cleared.")
 
     row = session.scalar(
         select(SchoolWorkingPattern)
@@ -1885,18 +2046,26 @@ def update_working_pattern(
         raise Conflict("Working pattern was modified concurrently.")
     if row.status != DRAFT:
         raise Conflict("Only DRAFT working patterns can be updated.")
+    if row.is_historical:
+        _require_historical_authority(session, ctx, school_id)
+        if clear_effective_to:
+            raise InvalidInput("A historical record must keep its effective_to date.")
 
     eff_from = effective_from if effective_from is not None else row.effective_from
-    eff_to = effective_to if effective_to is not None else row.effective_to
+    eff_to = None if clear_effective_to else (effective_to if effective_to is not None else row.effective_to)
     if eff_to is not None and eff_to <= eff_from:
         raise InvalidInput("effective_to must be after effective_from.")
+    if row.is_historical:
+        _check_historical_window(session, organization_id, school, SchoolWorkingPattern, eff_to)
 
-    new_campus_id = campus_id if campus_id is not None else row.campus_id
+    new_campus_id = None if clear_campus else (campus_id if campus_id is not None else row.campus_id)
     if new_campus_id is not None:
         _validate_campus_for_school(session, organization_id, school_id, new_campus_id, eff_from, eff_to)
 
-    new_year_id = academic_year_id if academic_year_id is not None else row.academic_year_id
-    _validate_pattern_year(session, organization_id, school_id, new_year_id, eff_from, eff_to)
+    new_year_id = None if clear_academic_year else (academic_year_id if academic_year_id is not None else row.academic_year_id)
+    _validate_pattern_year(
+        session, organization_id, school_id, new_year_id, eff_from, eff_to, historical=row.is_historical
+    )
 
     new_type = row.pattern_type
     if pattern_type is not None:
@@ -1960,10 +2129,8 @@ def retire_working_pattern(
         raise NotFound("Working pattern not found.")
     if row.row_version != expected_row_version:
         raise Conflict("Working pattern was modified concurrently.")
-    if row.status not in (DRAFT, ACTIVE):
-        raise Conflict("Working pattern is already retired.")
     school = _require_school(session, organization_id, school_id)
-    _end_operational_record(row, _local_today(session, organization_id, school), effective_to)
+    _retire_operational(row, _local_today(session, organization_id, school), effective_to, "Working pattern")
     row.row_version += 1
     session.flush()
     tenant_event(
@@ -2000,11 +2167,19 @@ def create_school_shift(
     campus_id: int | None = None,
     effective_from: date,
     effective_to: date | None = None,
+    historical: bool = False,
+    historical_reason: str | None = None,
 ) -> SchoolShift:
     lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
     _enforce_school_ctx(ctx, school_id)
     resolve(session, ctx).require("academic.manage", school_id)
-    _require_school(session, organization_id, school_id, require_active=True)
+    school = _require_school(session, organization_id, school_id, require_active=True)
+    clean_historical_reason = None
+    if historical:
+        _require_historical_authority(session, ctx, school_id)
+        clean_historical_reason = _clean_historical_reason(historical_reason)
+    elif historical_reason is not None:
+        raise InvalidInput("historical_reason applies only to a historical record.")
 
     code = _clean_code(shift_code, "shift_code")
     clean_name = name.strip()
@@ -2016,6 +2191,8 @@ def create_school_shift(
         raise InvalidInput("end_time_local must be after start_time_local (overnight shifts are not supported).")
     if effective_to is not None and effective_to <= effective_from:
         raise InvalidInput("effective_to must be after effective_from.")
+    if historical:
+        _check_historical_window(session, organization_id, school, SchoolShift, effective_to)
     if campus_id is not None:
         _validate_campus_for_school(session, organization_id, school_id, campus_id, effective_from, effective_to)
 
@@ -2044,6 +2221,8 @@ def create_school_shift(
         effective_from=effective_from,
         effective_to=effective_to,
         status=DRAFT,
+        is_historical=historical,
+        historical_reason=clean_historical_reason,
     )
     session.add(row)
     session.flush()
@@ -2052,7 +2231,13 @@ def create_school_shift(
         ctx,
         "school_shift.created",
         row,
-        changes={"shift_code": code, "start_time_local": start_t, "end_time_local": end_t},
+        changes={
+            "shift_code": code,
+            "start_time_local": start_t,
+            "end_time_local": end_t,
+            "is_historical": historical,
+            "historical_reason": clean_historical_reason,
+        },
     )
     return row
 
@@ -2086,11 +2271,14 @@ def activate_school_shift(
         raise Conflict("School shift was modified concurrently.")
     if row.status != DRAFT:
         raise Conflict("Only DRAFT shifts can be activated.")
+    school = _require_school(session, organization_id, school_id)
+    if row.is_historical:
+        _require_historical_authority(session, ctx, school_id)
+        _check_historical_window(session, organization_id, school, SchoolShift, row.effective_to)
     if row.campus_id is not None:
         _validate_campus_for_school(session, organization_id, school_id, row.campus_id, row.effective_from, row.effective_to)
-    school = _require_school(session, organization_id, school_id)
     local_today = _local_today(session, organization_id, school)
-    if row.effective_from < local_today:
+    if not row.is_historical and row.effective_from < local_today:
         # F-13: past days already resolved through other shifts or the default operating hours.
         raise Conflict("A shift cannot take effect in the past; update its effective_from.")
 
@@ -2112,15 +2300,15 @@ def activate_school_shift(
         ):
             raise Conflict("An earlier revision of this shift still applies on those dates.")
 
-    row.status = ACTIVE
+    row.status = RETIRED if row.is_historical else ACTIVE
     row.row_version += 1
     session.flush()
     tenant_event(
         session,
         ctx,
-        "school_shift.activated",
+        "school_shift.historical_recorded" if row.is_historical else "school_shift.activated",
         row,
-        changes={"status": ACTIVE},
+        changes={"status": row.status, "is_historical": row.is_historical},
     )
     return row
 
@@ -2138,12 +2326,16 @@ def update_school_shift(
     campus_id: int | None = None,
     effective_from: date | None = None,
     effective_to: date | None = None,
+    clear_effective_to: bool = False,
+    clear_campus: bool = False,
     expected_row_version: int,
 ) -> SchoolShift:
     lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
     _enforce_school_ctx(ctx, school_id)
     resolve(session, ctx).require("academic.manage", school_id)
-    _require_school(session, organization_id, school_id, require_active=True)
+    school = _require_school(session, organization_id, school_id, require_active=True)
+    if (clear_effective_to and effective_to is not None) or (clear_campus and campus_id is not None):
+        raise InvalidInput("A field cannot be both set and cleared.")
 
     row = session.scalar(
         select(SchoolShift)
@@ -2160,6 +2352,10 @@ def update_school_shift(
         raise Conflict("School shift was modified concurrently.")
     if row.status != DRAFT:
         raise Conflict("Only DRAFT shifts can be updated.")
+    if row.is_historical:
+        _require_historical_authority(session, ctx, school_id)
+        if clear_effective_to:
+            raise InvalidInput("A historical record must keep its effective_to date.")
 
     start_t = _validate_hhmm(start_time_local, "start_time_local") if start_time_local is not None else row.start_time_local
     end_t = _validate_hhmm(end_time_local, "end_time_local") if end_time_local is not None else row.end_time_local
@@ -2167,11 +2363,13 @@ def update_school_shift(
         raise InvalidInput("end_time_local must be after start_time_local.")
 
     eff_from = effective_from if effective_from is not None else row.effective_from
-    eff_to = effective_to if effective_to is not None else row.effective_to
+    eff_to = None if clear_effective_to else (effective_to if effective_to is not None else row.effective_to)
     if eff_to is not None and eff_to <= eff_from:
         raise InvalidInput("effective_to must be after effective_from.")
+    if row.is_historical:
+        _check_historical_window(session, organization_id, school, SchoolShift, eff_to)
 
-    new_campus_id = campus_id if campus_id is not None else row.campus_id
+    new_campus_id = None if clear_campus else (campus_id if campus_id is not None else row.campus_id)
     if new_campus_id is not None:
         _validate_campus_for_school(session, organization_id, school_id, new_campus_id, eff_from, eff_to)
 
@@ -2225,10 +2423,8 @@ def retire_school_shift(
         raise NotFound("School shift not found.")
     if row.row_version != expected_row_version:
         raise Conflict("School shift was modified concurrently.")
-    if row.status not in (DRAFT, ACTIVE):
-        raise Conflict("School shift is already retired.")
     school = _require_school(session, organization_id, school_id)
-    _end_operational_record(row, _local_today(session, organization_id, school), effective_to)
+    _retire_operational(row, _local_today(session, organization_id, school), effective_to, "School shift")
     row.row_version += 1
     session.flush()
     tenant_event(session, ctx, "school_shift.retired", row, changes={"status": row.status, "effective_to": row.effective_to})
@@ -2357,7 +2553,14 @@ def resolve_working_day_and_shifts(
         session, organization_id, school_id, target_date
     )
 
-    def _result(is_working: bool, source: str, *, pattern_id: int | None = None, entry_id: int | None = None) -> dict[str, Any]:
+    def _result(
+        is_working: bool,
+        source: str,
+        *,
+        pattern_id: int | None = None,
+        entry_id: int | None = None,
+        historical: bool = False,
+    ) -> dict[str, Any]:
         windows = (
             [
                 {
@@ -2391,6 +2594,7 @@ def resolve_working_day_and_shifts(
             "resolution_source": source,
             "working_pattern_id": pattern_id,
             "calendar_entry_id": entry_id,
+            "from_historical_record": historical,
             "operating_windows": windows,
         }
 
@@ -2404,15 +2608,14 @@ def resolve_working_day_and_shifts(
                 AcademicCalendarEntry.status == ACTIVE,
                 AcademicCalendarEntry.starts_on <= target_date,
                 AcademicCalendarEntry.ends_on >= target_date,
-                # A year archived straight from DRAFT never took effect (D-02), so its entries
-                # decide nothing unless that year is asked for by name.
+                # A year that has not taken effect (still DRAFT, or archived straight from DRAFT, D-02)
+                # decides nothing: a School can prepare next year's calendar without touching the
+                # days now governed. Asking for that year by name previews it.
                 AcademicCalendarEntry.academic_year_id.in_(
                     select(AcademicYear.id).where(
                         AcademicYear.organization_id == organization_id,
                         AcademicYear.school_id == school_id,
-                        (AcademicYear.status != ARCHIVED)
-                        | AcademicYear.activated_at.is_not(None)
-                        | (AcademicYear.id == academic_year_id),
+                        AcademicYear.activated_at.is_not(None) | (AcademicYear.id == academic_year_id),
                     )
                 ),
             )
@@ -2458,8 +2661,45 @@ def resolve_working_day_and_shifts(
             reverse=True,
         )
         chosen = eligible[0]
-        return _result(_evaluate_pattern_for_date(chosen, target_date), "WORKING_PATTERN", pattern_id=chosen.id)
+        return _result(
+            _evaluate_pattern_for_date(chosen, target_date),
+            "WORKING_PATTERN",
+            pattern_id=chosen.id,
+            historical=chosen.is_historical,
+        )
 
     # 3. School working_days default setting fallback
     wd_code = VALID_WEEKDAYS[target_date.weekday()]
     return _result(wd_code in default_days, "SCHOOL_SETTING_DEFAULT")
+
+
+def void_historical_working_pattern(
+    session: Session,
+    ctx: AuthContext,
+    organization_id: int,
+    school_id: int,
+    pattern_id: int,
+    *,
+    expected_row_version: int,
+    change_reason: str,
+) -> SchoolWorkingPattern:
+    return _void_historical(
+        session, ctx, organization_id, school_id, SchoolWorkingPattern, pattern_id,
+        kind="working_pattern", expected_row_version=expected_row_version, change_reason=change_reason,
+    )
+
+
+def void_historical_school_shift(
+    session: Session,
+    ctx: AuthContext,
+    organization_id: int,
+    school_id: int,
+    shift_id: int,
+    *,
+    expected_row_version: int,
+    change_reason: str,
+) -> SchoolShift:
+    return _void_historical(
+        session, ctx, organization_id, school_id, SchoolShift, shift_id,
+        kind="shift", expected_row_version=expected_row_version, change_reason=change_reason,
+    )

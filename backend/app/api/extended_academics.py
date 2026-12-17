@@ -34,6 +34,7 @@ from app.api.extended_academic_schemas import (
     SchoolShiftCreateIn,
     SchoolShiftListOut,
     SchoolShiftOut,
+    HistoricalCorrectionIn,
     SchoolShiftRetireIn,
     SchoolShiftUpdateIn,
     SubjectGroupActionIn,
@@ -614,6 +615,8 @@ def create_working_pattern(
             academic_year_id=payload.academic_year_id,
             effective_from=payload.effective_from,
             effective_to=payload.effective_to,
+            historical=payload.historical,
+            historical_reason=payload.historical_reason,
         )
         return WorkingPatternOut.model_validate(row)
 
@@ -667,7 +670,33 @@ def update_working_pattern(
             academic_year_id=payload.academic_year_id,
             effective_from=payload.effective_from,
             effective_to=payload.effective_to,
+            clear_effective_to=payload.clear_effective_to,
+            clear_campus=payload.clear_campus,
+            clear_academic_year=payload.clear_academic_year,
             expected_row_version=payload.expected_row_version,
+        )
+        return WorkingPatternOut.model_validate(row)
+
+
+@router.post("/working-patterns/{pattern_id}/void-historical", response_model=WorkingPatternOut)
+def void_historical_working_pattern(
+    organization_id: int,
+    school_id: int,
+    pattern_id: int,
+    payload: HistoricalCorrectionIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> WorkingPatternOut:
+    ctx = _ctx(session, auth_session, organization_id, "academic_calendar.manage")
+    with service_transaction(session):
+        row = ext_svc.void_historical_working_pattern(
+            session,
+            ctx,
+            organization_id,
+            school_id,
+            pattern_id,
+            expected_row_version=payload.expected_row_version,
+            change_reason=payload.change_reason,
         )
         return WorkingPatternOut.model_validate(row)
 
@@ -729,6 +758,8 @@ def create_school_shift(
             campus_id=payload.campus_id,
             effective_from=payload.effective_from,
             effective_to=payload.effective_to,
+            historical=payload.historical,
+            historical_reason=payload.historical_reason,
         )
         return SchoolShiftOut.model_validate(row)
 
@@ -778,7 +809,32 @@ def update_school_shift(
             campus_id=payload.campus_id,
             effective_from=payload.effective_from,
             effective_to=payload.effective_to,
+            clear_effective_to=payload.clear_effective_to,
+            clear_campus=payload.clear_campus,
             expected_row_version=payload.expected_row_version,
+        )
+        return SchoolShiftOut.model_validate(row)
+
+
+@router.post("/shifts/{shift_id}/void-historical", response_model=SchoolShiftOut)
+def void_historical_school_shift(
+    organization_id: int,
+    school_id: int,
+    shift_id: int,
+    payload: HistoricalCorrectionIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> SchoolShiftOut:
+    ctx = _ctx(session, auth_session, organization_id, "academic.manage")
+    with service_transaction(session):
+        row = ext_svc.void_historical_school_shift(
+            session,
+            ctx,
+            organization_id,
+            school_id,
+            shift_id,
+            expected_row_version=payload.expected_row_version,
+            change_reason=payload.change_reason,
         )
         return SchoolShiftOut.model_validate(row)
 

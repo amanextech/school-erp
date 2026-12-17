@@ -14,10 +14,10 @@ Four states are reported separately and none implies another.
 
 | State | School Foundation today |
 |---|---|
-| **Implemented** | Database and Backend for `SCH-001`–`SCH-035` (tracker: `SCH-014`, `SCH-024`, `SCH-027` Backend still marked Pending). Migrations `0029`–`0035` are activated on the development database. |
+| **Implemented** | Database and Backend for `SCH-001`–`SCH-035` (saved tracker, read-only check 17 December 2026: Backend `35`/35 Completed, including `SCH-014`, `SCH-024`, `SCH-027`; Frontend `4`/35). Migrations `0029`–`0036` are activated on the development database. Backend for `SCH-014` and `SCH-027` accepted by the Product Owner (17 December 2026). |
 | **Verified** | On disposable MariaDB only. The last full Backend suite (`2,041` passed) predates later changes; later changes were verified by focused selections (§H). |
-| **Persistently activated** | Through **`0035`** on `school_erp_dev` (16 December 2026, `MIG-EXCEPTION-0035`), ahead of acceptance. |
-| **Accepted** | As before (`SCH-015` `R1` technical closure). The residual remediation, the `SCH-015`/`024`/`027` corrections, the authorization clock and the two `0035` corrections await acceptance. The Stage 6 milestone is **not** accepted. |
+| **Persistently activated** | Through **`0036`** for School Foundation on `school_erp_dev` (`0037`–`0041` are Trust Foundation; the database is at `0041`) (`0035` on 16 December 2026 under `MIG-EXCEPTION-0035`; `0036` on 17 December 2026 with Product Owner approval; see [INFRASTRUCTURE-AND-DATABASE.md](INFRASTRUCTURE-AND-DATABASE.md)). |
+| **Accepted** | As before (`SCH-015` `R1` technical closure). The residual remediation, the `SCH-015`/`024`/`027` corrections, the authorization clock and the two `0035` corrections await acceptance. **17 December 2026:** the Product Owner accepted `SCH-014`/`SCH-027` and recorded closure of the School Foundation **Database and Backend milestone** (see §H3), with the risks below retained. |
 | **Production ready** | **No.** See §I. |
 
 Git: `d30d033` (committed and pushed, 16 December) contains this work. The `Migration state` column below names the revision that introduced each capability; all are now applied to `school_erp_dev`.
@@ -41,7 +41,7 @@ Git: `d30d033` (committed and pushed, 16 December) contains this work. The `Migr
 | SCH-011 | Academic years and calendars | C | C | P | 0028; draft-year calendar entries: decision open | None |
 | SCH-012 | Academic levels, classes, sections and streams | C | C | P | 0028 | None |
 | SCH-013 | Class progression and promotion rules | C | C | P | Candidate 0029 | None |
-| SCH-014 | School-specific approval policies and settings | C | P | P | Candidate 0029; L-3 and L-4 open | Backend: keep Pending until L-3/L-4 are decided |
+| SCH-014 | School-specific approval policies and settings | C | P | P | Candidates 0029, 0036; L-3 closed (mandatory Trust rules, 004-D-04) | Backend: tracker shows Completed (read-only check, 17 December 2026); historical note follows (see §H2, Product Owner acceptance) |
 | SCH-015 | School data access & administrative workflows | C | C | P | Boundary remediation verified (SCH-015/F-33); acceptance of that pass pending | None |
 | SCH-016 | Historic school–campus assignment lifecycle | C | C | P | 0026–0028 | None |
 | SCH-017 | School departments, streams and editable academic units | C | C | P | 0028; hierarchy guards added (SCH-024/F-31) | None |
@@ -51,10 +51,10 @@ Git: `d30d033` (committed and pushed, 16 December) contains this work. The `Migr
 | SCH-021 | School Statutory & Regulatory Profile | C | C | P | Candidate 0030 | None |
 | SCH-022 | Board Affiliation & Recognition History | C | C | P | Candidate 0030 | None |
 | SCH-023 | Medium of Instruction & Language Configuration | C | C | P | Candidate 0032 | None |
-| SCH-024 | Subject Master & Curriculum Configuration | C | P | P | Candidate 0032; F-31 correction verified | Backend: ready to mark Completed |
+| SCH-024 | Subject Master & Curriculum Configuration | C | P | P | Candidate 0032; F-31 correction verified | Backend: tracker shows Completed (read-only check, 17 December 2026); historical note follows |
 | SCH-025 | Campus Buildings, Rooms & Facilities Management | C | C | P | Candidate 0033 | None |
 | SCH-026 | Academic Capacity & Seat Planning | C | C | P | Candidate 0033; RISK-SF-001, G-6 | None |
-| SCH-027 | School Working Patterns, Shifts & Calendar Configuration | C | P | P | Candidate 0032; history corrections verified; L-4, RISK-SF-002 | Backend: ready to mark Completed once L-4 and the draft-year question are decided |
+| SCH-027 | School Working Patterns, Shifts & Calendar Configuration | C | P | P | Candidates 0032, 0036; L-4 and draft-year question closed; RISK-SF-002 reconciled | Backend: tracker shows Completed (read-only check, 17 December 2026); historical note follows (see §H2, Product Owner acceptance) |
 | SCH-028 | School Management Committees & Membership Register | C | C | P | Candidate 0030 | None |
 | SCH-029 | School Compliance Documents & Renewal Tracking | C | C | P | Candidate 0031; production storage and scanner not selected | None |
 | SCH-030 | School Branding & Official Document Identity | C | C | P | Candidate 0031 | None |
@@ -171,6 +171,19 @@ Evidence root: `D:\School-ERP-Verification-Evidence\`. Counts overlap and must n
 | `SCH-015`/`024`/`027` final verification | `1,219` passed, `0` failed | 28-file selection |
 | `0035` corrections | `870` run: `867` passed, `3` test-side failures; `11` rerun passed | 6 files |
 
+| `SCH-014`/`SCH-027` precedence and historical records (candidate `0036`) | Run 4 (broad, 20 min): `1,198` passed, `2` test-side failures (route inventory; a test relying on draft-year entries), both corrected. Final run `school-erp-verify-f4132614` (port 3333, `0036 (head)`): **`1,136` passed, `0` failed** (400 s), 12 files, followed by backup/restore, restart and damaged-backup drills (verified) and removal of the environment | Selection |
+
+### H2. `SCH-014` / `SCH-027` correction (candidate `0036`, not activated)
+- **`SCH-014`:** `approval_policy_rule.is_mandatory` (Trust scope only; check constraint). Resolution is deterministic: mandatory Trust > School > Trust, ties by later `effective_from`, then higher id. A School rule overlapping an active mandatory rule is refused at creation and activation; a later mandatory rule displaces School rules without rewriting them (audited). `approval_request.policy_rule_id` records the governing rule; earlier requests stay `NULL` and are never reinterpreted. `GET /approval-policy-rules/resolve` previews. Rule dates use the School-local date. Activation is serialized per scope (organization exclusive for Trust, School row for School). `F-01`, `F-03`, `F-15`, `F-16` re-verified passing.
+- **`SCH-027`:** `is_historical`/`historical_reason` on patterns and shifts. They need `school.administer`, a reason, an end date not later than School-local today or the earliest operational record, and are stored RETIRED. Correction is `void-historical` (audited). Draft-year calendar entries no longer affect resolution unless the year is named in a preview. Scheduled retirements can be brought forward; draft end date, Campus and year can be cleared. `calendar_settings_json` rejects reserved keys at any depth (`RISK-SF-002`: no competing source). `F-12`, `F-13`, `F-30` confirmed.
+- Downgrade of `0036` refuses while mandatory rules, linked requests or historical records exist. Web `openapi.json` synchronization is outstanding for the Frontend pass.
+
+### H3. Milestone closure and `0036` activation (17 December 2026)
+- **Product Owner decisions recorded:** acceptance of `SCH-014` and `SCH-027` (Backend); closure of the School Foundation Database and Backend milestone; controlled activation of `0036` on `school_erp_dev`.
+- **Residual backend regression (disposable, port 3334):** `899` tests in `67` files not covered by the two runs above: `898` passed, `1` failed (`test_platform_audit_remediation_001.py::test_a02_11_restore_and_replace_recovery_execution`, "Recovery is only for a suspended only administrator"). The file alone (`10`) and with the authorization-clock, delegation and suspension files before it (`107`) passed. Not reproduced; cause not established; no source involved was changed. Recorded as an intermittent Platform recovery test under `RISK-002` for investigation during Platform Administration development (not reopened now). Of `2,144` collected tests, `1,245` (`26` files) were excluded as covered on the current source and `899` run; no single full-suite run exists.
+- **Activation:** `0036` applied to `school_erp_dev` with restore-verified pre and post backups; schema, data, privileges and `alembic check` verified (record in [INFRASTRUCTURE-AND-DATABASE.md](INFRASTRUCTURE-AND-DATABASE.md)). Application sign-in on `0036` has not been run.
+- **Retained, not resolved by closure:** `RISK-002` (including `RISK-002-B` and the new intermittent test), `RISK-SF-001`, `RISK-SF-002` (reconciliation accepted with `SCH-027`; keep monitoring), decision L-6 and the earlier open decisions, independent re-check of the two `0035` corrections, a single full-suite run on the final source, production time-source qualification, Frontend and browser acceptance.
+
 **No full-suite run exists on the final source.** No Frontend or browser verification of these capabilities exists.
 
 ## I. Outstanding Gaps and Limitations
@@ -179,7 +192,7 @@ Evidence root: `D:\School-ERP-Verification-Evidence\`. Counts overlap and must n
 - Independent re-check of the two `0035` corrections; acceptance of the other 16 December passes.
 - Assessment finding F4 and the known limitations below.
 - `RISK-SF-001` and `RISK-SF-002` remain open.
-- Application sign-in and permission checks on `0035` have not been run.
+- Application sign-in and permission checks on `0035` were not run at the time. The three QA accounts were later verified on `0041` in a disposable restore (`SIGNIN-VERIFY-0041`, `15/15`), a separate runtime exercise; it does not resolve the outstanding targeted independent re-check of the two `0035` corrections.
 
 **Product Owner decisions open** (none approved)
 
@@ -187,18 +200,16 @@ Evidence root: `D:\School-ERP-Verification-Evidence\`. Counts overlap and must n
 |---|---|
 | L-1 (`F-46`) | Default Principal permissions |
 | L-2 | A person with only an ended School appointment is still assigned to that School by the `0031` backfill (no effect on current dev data) |
-| L-3 | May a School approval rule override a Trust rule? Today it does. Options: keep; a "mandatory" flag (new revision); refuse the School rule |
-| L-4 | Backdating is refused; how is history recorded at onboarding? |
+| L-3 | **Closed by `004-D-04` (candidate `0036`)**: a mandatory Trust rule wins; Schools override only non-mandatory Trust rules |
+| L-4 | **Closed (candidate `0036`)**: historical onboarding records are explicit, administrator-authorised, audited and cannot reach operational dates |
 | L-5 | Accept the `0026` downgrade limitation (restore from backup) |
-| — | Should a draft year's calendar entries affect real dates? (today: yes) |
-| — | Should an open-ended Campus working pattern apply again when the Campus is reassigned? |
+| — | Draft-year calendar entries: **closed** — they never affect real dates unless that year is named in a preview |
+| L-6 | Should an open-ended Campus working pattern apply again when the same Campus is reassigned? Pinned by a test as current behaviour; awaiting confirmation |
 | — | Should retiring a subject affect its offerings? |
 
 Earlier open decisions stand: `G-2`–`G-7`, Governing Principal cardinality, School-level privacy ownership, permanent School closure, board-template validation, mandatory regulatory documents.
 
 **Known functional limitations (backlog)**
-- A scheduled future retirement cannot be brought forward.
-- A draft pattern or shift cannot have its end date, Campus or year cleared (retire and recreate).
 - Existing contradictory curriculum records are not repaired.
 - Numbering allocation has no production caller; a future caller must own retry.
 - Platform support grants still compare against the database clock.
@@ -211,12 +222,12 @@ Earlier open decisions stand: `G-2`–`G-7`, Governing Principal cardinality, Sc
 ## J. Dependencies and Next Work
 1. Independent re-check of the two `0035` corrections.
 2. Product Owner decisions above, at least those that could change the schema (L-3).
-3. Acceptance of the School Foundation Database and Backend milestone (Stage 6). Activation of `0029`–`0035` was done ahead of it by exception.
-4. Expanded Trust Foundation (`TRUST-015`–`019`, Stages 7–8), then the consolidated Foundation Frontend (Stage 9, starting with `web/tests/contract/openapi.json` synchronization) and final acceptance (Stage 10).
+3. ~~Acceptance of the School Foundation Database and Backend milestone (Stage 6)~~ — recorded closed by the Product Owner on 17 December 2026 (§H3); `0029`–`0036` are activated.
+4. ~~Expanded Trust Foundation (`TRUST-015`–`019`, Stages 7–8)~~ — Database and Backend complete and activated on 17 December 2026 ([TRUST-FOUNDATION.md](TRUST-FOUNDATION.md)); remaining: the consolidated Foundation Frontend (Stage 9, starting with `web/tests/contract/openapi.json` synchronization), browser acceptance, production qualification and final acceptance (Stage 10).
 - **Cross-module dependencies:** `OPS-003` durable jobs are not implemented. Admissions, Student Management and Fees are not started.
 
 ## K. Relevant Milestone History
 See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md) (`FOUNDATION-FIX-001`, `DB-MIGRATION-001`, `FOUNDATION-REGRESSION-REMEDIATION-001`).
 
 ## L. Maintenance Metadata
-- **Last Updated:** 2026-12-16 | **Last Activity:** activation of `0029`–`0035` recorded | **Baseline:** `d30d033` | **Workstream:** School Foundation
+- **Last Updated:** 2026-12-17 | **Last Activity:** `SCH-014`/`SCH-027` acceptance, `0036` activation and milestone closure recorded; `0037`–`0041` activated; independent School and Trust Foundation assessment (`35` School activities within `54`; `0` confirmed defects; PASS recommendations at workstream level) and `SIGNIN-VERIFY-0041` recorded as separate exercises, neither resolving the retained risks or the `0035` re-check | **Baseline:** `397de05` + uncommitted | **Workstream:** School Foundation

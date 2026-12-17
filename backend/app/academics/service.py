@@ -364,9 +364,9 @@ def list_boards_and_templates_for_user(
         ).all()
         templates = session.scalars(
             select(AcademicTemplate)
-            .where(AcademicTemplate.status == ACTIVE)
+            .where(AcademicTemplate.status == ACTIVE, AcademicTemplate.organization_id.is_(None))
             .order_by(AcademicTemplate.id)
-        ).all()
+        ).all()  # product-seeded starters; Trust-owned templates have their own listing (TRUST-018)
         versions = session.scalars(
             select(AcademicTemplateVersion)
             .where(AcademicTemplateVersion.status == ACTIVE)
@@ -419,12 +419,12 @@ def list_template_versions_for_user(
     with session.begin():
         _require_school(session, ctx, school_id, "academic.view")
         tmpl = session.get(AcademicTemplate, template_id)
-        if tmpl is None:
+        if tmpl is None or not template_visible(tmpl, organization_id):
             raise NotFound("Academic template not found.")
         return list(
             session.scalars(
                 select(AcademicTemplateVersion)
-                .where(AcademicTemplateVersion.template_id == template_id)
+                .where(AcademicTemplateVersion.template_id == template_id, AcademicTemplateVersion.status != DRAFT)
                 .order_by(AcademicTemplateVersion.version_number.desc())
             ).all()
         )
@@ -466,149 +466,212 @@ def create_config_from_template_for_user(
 
     with service_transaction(session):
         _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
-        tv = session.get(AcademicTemplateVersion, template_version_id)
-        if tv is None or tv.status != ACTIVE:
-            raise NotFound("Active academic template version not found.")
-        tmpl = session.get(AcademicTemplate, tv.template_id)
-        if tmpl is None or tmpl.status != ACTIVE:
-            raise NotFound("Active academic template not found.")
+        cfg, _summary = apply_template_in_transaction(
+            session, ctx, user_id, organization_id, school_id,
+            template_version_id=template_version_id, code=code, clean_name=clean_name,
+            effective_from=effective_from, effective_to=effective_to, activate=activate,
+        )
+        return cfg
 
-        now = session.scalar(select(UTC_NOW))
-        ver = _next_config_version(session, organization_id, school_id, code)
-        cfg = SchoolAcademicConfig(
+
+def template_visible(tmpl: AcademicTemplate, organization_id: int) -> bool:
+    """Product-seeded templates are visible to everyone; Trust-owned ones only inside their Trust (BR-01)."""
+    return tmpl.organization_id is None or tmpl.organization_id == organization_id
+
+
+def apply_template_in_transaction(
+    session: Session,
+    ctx: AuthContext,
+    user_id: int,
+    organization_id: int,
+    school_id: int,
+    *,
+    template_version_id: int,
+    code: str,
+    clean_name: str,
+    effective_from: date,
+    effective_to: date | None,
+    activate: bool,
+    strict: bool | None = None,
+) -> tuple[SchoolAcademicConfig, dict[str, Any]]:
+    """Copy a published template version into a new School-owned configuration (SCH-010, TRUST-018).
+
+    Runs inside the caller's transaction after the School has been authorized and locked. Returns the new
+    configuration and a summary of what was created and reused. Nothing references the template afterwards
+    except the provenance column ``source_template_version_id``.
+    """
+    _require_school(session, ctx, school_id, "academic.manage")  # defence in depth; callers have already done so
+    tv = session.get(AcademicTemplateVersion, template_version_id)
+    if tv is None or tv.status != ACTIVE:
+        raise NotFound("Active academic template version not found.")
+    tmpl = session.get(AcademicTemplate, tv.template_id)
+    if tmpl is None or tmpl.status != ACTIVE or not template_visible(tmpl, organization_id):
+        raise NotFound("Active academic template not found.")
+    # Trust-owned templates and the TRUST-018 adoption path refuse any clash with existing School masters.
+    if strict is None:
+        strict = tmpl.organization_id is not None
+    payload = tv.structure_json or {}
+    plan: dict[str, Any] | None = None
+    if strict:
+        from app.academics.trust_templates import plan_adoption, require_valid_structure
+
+        payload = require_valid_structure(payload)
+        plan = plan_adoption(
+            session, organization_id, school_id, payload, config_code=code,
+            effective_from=effective_from, effective_to=effective_to, activate=activate,
+        )
+        if plan["conflicts"]:
+            raise Conflict(
+                "The template cannot be adopted: "
+                + "; ".join(f"{c['kind']} {c['code']} ({c['reason']})" for c in plan["conflicts"][:8])
+            )
+
+    now = session.scalar(select(UTC_NOW))
+    ver = _next_config_version(session, organization_id, school_id, code)
+    cfg = SchoolAcademicConfig(
+        organization_id=organization_id,
+        school_id=school_id,
+        config_code=code,
+        name=clean_name,
+        version_number=ver,
+        source_board_id=tmpl.board_id,
+        source_template_version_id=tv.id,
+        status=ACTIVE if activate else DRAFT,
+        effective_from=effective_from,
+        effective_to=effective_to,
+        activated_at=now if activate else None,
+        is_locked_for_history=False,
+        created_by_user_id=user_id,
+        row_version=1,
+    )
+    session.add(cfg)
+    session.flush()
+    if activate:
+        _assert_no_active_lineage_overlap(session, cfg)
+
+    # 1. Departments (long-lived at school level; reuse existing by code)
+    dept_map: dict[str, tuple[int, str]] = {
+        d.department_code: (d.id, d.name)
+        for d in session.scalars(
+            select(AcademicDepartment).where(
+                AcademicDepartment.organization_id == organization_id,
+                AcademicDepartment.school_id == school_id,
+            )
+        ).all()
+    }
+    for idx, d in enumerate(payload.get("departments", ()), start=1):
+        d_code = code_value(d["department_code"], "department_code", 40)
+        if d_code not in dept_map:
+            d_name = text_value(d["name"], "name", 160)
+            dept = AcademicDepartment(
+                organization_id=organization_id,
+                school_id=school_id,
+                department_code=d_code,
+                name=d_name,
+                display_order=int(d.get("display_order", idx)),
+                status=ACTIVE,
+                row_version=1,
+            )
+            session.add(dept)
+            session.flush()
+            dept_map[d_code] = (dept.id, d_name)
+
+    # 2. Streams (config-scoped)
+    stream_map: dict[str, int] = {}
+    for idx, st in enumerate(payload.get("streams", ()), start=1):
+        s_code = code_value(st["stream_code"], "stream_code", 40)
+        dept_info = dept_map.get(st.get("department_code", ""))
+        stream = AcademicStream(
             organization_id=organization_id,
             school_id=school_id,
-            config_code=code,
-            name=clean_name,
-            version_number=ver,
-            source_board_id=tmpl.board_id,
-            source_template_version_id=tv.id,
-            status=ACTIVE if activate else DRAFT,
-            effective_from=effective_from,
-            effective_to=effective_to,
-            activated_at=now if activate else None,
-            is_locked_for_history=False,
-            created_by_user_id=user_id,
+            config_id=cfg.id,
+            department_id=dept_info[0] if dept_info else None,
+            department_name_snapshot=dept_info[1] if dept_info else None,
+            stream_code=s_code,
+            name=text_value(st["name"], "name", 160),
+            display_order=int(st.get("display_order", idx)),
+            status=ACTIVE,
             row_version=1,
         )
-        session.add(cfg)
+        session.add(stream)
         session.flush()
-        if activate:
-            _assert_no_active_lineage_overlap(session, cfg)
+        stream_map[s_code] = stream.id
 
-        payload = tv.structure_json or {}
-        # 1. Departments (long-lived at school level; reuse existing by code)
-        dept_map: dict[str, tuple[int, str]] = {
-            d.department_code: (d.id, d.name)
-            for d in session.scalars(
-                select(AcademicDepartment).where(
-                    AcademicDepartment.organization_id == organization_id,
-                    AcademicDepartment.school_id == school_id,
-                )
-            ).all()
-        }
-        for idx, d in enumerate(payload.get("departments", ()), start=1):
-            d_code = code_value(d["department_code"], "department_code", 40)
-            if d_code not in dept_map:
-                d_name = text_value(d["name"], "name", 160)
-                dept = AcademicDepartment(
-                    organization_id=organization_id,
-                    school_id=school_id,
-                    department_code=d_code,
-                    name=d_name,
-                    display_order=int(d.get("display_order", idx)),
-                    status=ACTIVE,
-                    row_version=1,
-                )
-                session.add(dept)
-                session.flush()
-                dept_map[d_code] = (dept.id, d_name)
-
-        # 2. Streams (config-scoped)
-        stream_map: dict[str, int] = {}
-        for idx, st in enumerate(payload.get("streams", ()), start=1):
-            s_code = code_value(st["stream_code"], "stream_code", 40)
-            dept_info = dept_map.get(st.get("department_code", ""))
-            stream = AcademicStream(
-                organization_id=organization_id,
-                school_id=school_id,
-                config_id=cfg.id,
-                department_id=dept_info[0] if dept_info else None,
-                department_name_snapshot=dept_info[1] if dept_info else None,
-                stream_code=s_code,
-                name=text_value(st["name"], "name", 160),
-                display_order=int(st.get("display_order", idx)),
-                status=ACTIVE,
-                row_version=1,
-            )
-            session.add(stream)
-            session.flush()
-            stream_map[s_code] = stream.id
-
-        # 3. Levels (config-scoped)
-        level_map: dict[str, int] = {}
-        for idx, lv in enumerate(payload.get("levels", ()), start=1):
-            l_code = code_value(lv["level_code"], "level_code", 40)
-            level = AcademicLevel(
-                organization_id=organization_id,
-                school_id=school_id,
-                config_id=cfg.id,
-                parent_level_id=level_map.get(lv.get("parent_level_code", "")),
-                level_code=l_code,
-                name=text_value(lv["name"], "name", 160),
-                display_order=int(lv.get("display_order", idx)),
-                status=ACTIVE,
-                row_version=1,
-            )
-            session.add(level)
-            session.flush()
-            level_map[l_code] = level.id
-
-        # 4. Classes & Sections (config-scoped)
-        for idx, cl in enumerate(payload.get("classes", ()), start=1):
-            c_code = code_value(cl["class_code"], "class_code", 40)
-            dept_info = dept_map.get(cl.get("department_code", ""))
-            cls = AcademicClass(
-                organization_id=organization_id,
-                school_id=school_id,
-                config_id=cfg.id,
-                level_id=level_map.get(cl.get("level_code", "")),
-                department_id=dept_info[0] if dept_info else None,
-                department_name_snapshot=dept_info[1] if dept_info else None,
-                class_code=c_code,
-                name=text_value(cl["name"], "name", 160),
-                display_order=int(cl.get("display_order", idx)),
-                allows_streams=bool(cl.get("allows_streams", False)),
-                status=ACTIVE,
-                row_version=1,
-            )
-            session.add(cls)
-            session.flush()
-            for s_idx, sec in enumerate(cl.get("sections", ()), start=1):
-                section = AcademicSection(
-                    organization_id=organization_id,
-                    school_id=school_id,
-                    config_id=cfg.id,
-                    class_id=cls.id,
-                    stream_id=stream_map.get(sec.get("stream_code", "")),
-                    section_code=code_value(sec["section_code"], "section_code", 40),
-                    name=text_value(sec["name"], "name", 160),
-                    display_order=int(sec.get("display_order", s_idx)),
-                    capacity=sec.get("capacity"),
-                    status=ACTIVE,
-                    row_version=1,
-                )
-                session.add(section)
-
-        tenant_event(session, ctx, "academic.config.apply_template", cfg, changes={
-                "config_code": cfg.config_code,
-                "version_number": cfg.version_number,
-                "template_version_id": tv.id,
-                "status": cfg.status,
-            })
+    # 3. Levels (config-scoped)
+    level_map: dict[str, int] = {}
+    for idx, lv in enumerate(payload.get("levels", ()), start=1):
+        l_code = code_value(lv["level_code"], "level_code", 40)
+        level = AcademicLevel(
+            organization_id=organization_id,
+            school_id=school_id,
+            config_id=cfg.id,
+            parent_level_id=level_map.get(lv.get("parent_level_code", "")),
+            level_code=l_code,
+            name=text_value(lv["name"], "name", 160),
+            display_order=int(lv.get("display_order", idx)),
+            status=ACTIVE,
+            row_version=1,
+        )
+        session.add(level)
         session.flush()
-        session.refresh(cfg)
-        return cfg
+        level_map[l_code] = level.id
+
+    # 4. Classes & Sections (config-scoped)
+    class_ids: dict[str, int] = {}
+    for idx, cl in enumerate(payload.get("classes", ()), start=1):
+        c_code = code_value(cl["class_code"], "class_code", 40)
+        dept_info = dept_map.get(cl.get("department_code", ""))
+        cls = AcademicClass(
+            organization_id=organization_id,
+            school_id=school_id,
+            config_id=cfg.id,
+            level_id=level_map.get(cl.get("level_code", "")),
+            department_id=dept_info[0] if dept_info else None,
+            department_name_snapshot=dept_info[1] if dept_info else None,
+            class_code=c_code,
+            name=text_value(cl["name"], "name", 160),
+            display_order=int(cl.get("display_order", idx)),
+            allows_streams=bool(cl.get("allows_streams", False)),
+            status=ACTIVE,
+            row_version=1,
+        )
+        session.add(cls)
+        session.flush()
+        class_ids[c_code] = cls.id
+        for s_idx, sec in enumerate(cl.get("sections", ()), start=1):
+            section = AcademicSection(
+                organization_id=organization_id,
+                school_id=school_id,
+                config_id=cfg.id,
+                class_id=cls.id,
+                stream_id=stream_map.get(sec.get("stream_code", "")),
+                section_code=code_value(sec["section_code"], "section_code", 40),
+                name=text_value(sec["name"], "name", 160),
+                display_order=int(sec.get("display_order", s_idx)),
+                capacity=sec.get("capacity"),
+                status=ACTIVE,
+                row_version=1,
+            )
+            session.add(section)
+
+    from app.academics.trust_templates import apply_curriculum_payload
+
+    summary = apply_curriculum_payload(
+        session, organization_id, school_id, cfg, payload,
+        dept_map=dept_map, stream_map=stream_map, level_map=level_map,
+        class_codes=class_ids, strict=strict,
+    )
+    tenant_event(session, ctx, "academic.config.apply_template", cfg, changes={
+            "config_code": cfg.config_code,
+            "version_number": cfg.version_number,
+            "template_version_id": tv.id,
+            "status": cfg.status,
+        })
+    session.flush()
+    session.refresh(cfg)
+    if plan is not None:
+        summary = {"created": plan["will_create"], "reused": plan["will_reuse"]}
+    return cfg, summary
 
 
 # ---------------------------------------------------------------------------
@@ -1374,12 +1437,33 @@ _RESERVED_CALENDAR_SETTING_KEYS = frozenset(
 )
 
 
+def _reserved_keys_in(value: Any, depth: int = 0) -> list[str]:
+    """Reserved operating-schedule keys anywhere in the JSON, whatever their case or spacing.
+
+    Free-form calendar settings are descriptive only; they must not become a second place where
+    working days, hours, shifts or patterns are decided (RISK-SF-002).
+    """
+    found: list[str] = []
+    if depth > 8:
+        raise InvalidInput("calendar_settings_json is nested too deeply.")
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            normalised = str(key).strip().lower().replace("-", "_").replace(" ", "_")
+            if normalised in _RESERVED_CALENDAR_SETTING_KEYS:
+                found.append(str(key))
+            found.extend(_reserved_keys_in(inner, depth + 1))
+    elif isinstance(value, list):
+        for inner in value:
+            found.extend(_reserved_keys_in(inner, depth + 1))
+    return found
+
+
 def _validate_calendar_settings_json(payload: dict[str, Any] | None) -> dict[str, Any] | None:
     if payload is None:
         return None
     if not isinstance(payload, dict):
         raise InvalidInput("calendar_settings_json must be a JSON object.")
-    blocked = sorted(k for k in payload if k in _RESERVED_CALENDAR_SETTING_KEYS)
+    blocked = sorted(set(_reserved_keys_in(payload)))
     if blocked:
         raise InvalidInput(
             f"Reserved working-pattern keys ({', '.join(blocked)}) must be configured via typed School settings/policies."

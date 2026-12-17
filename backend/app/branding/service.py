@@ -91,6 +91,17 @@ def _validate_flat_json(value: dict[str, Any] | None, field: str) -> dict[str, A
     return clean
 
 
+def _clean_text(value: str | None, field: str, limit: int) -> str | None:
+    if value is None:
+        return None
+    clean = " ".join(value.split())
+    if len(clean) > limit:
+        raise InvalidInput(f"{field} must be at most {limit} characters.")
+    if any(ord(ch) < 32 for ch in value.replace("\n", " ")):
+        raise InvalidInput(f"{field} contains control characters.")
+    return clean or None
+
+
 def _validate_letterhead(value: dict[str, Any] | None) -> dict[str, Any] | None:
     clean = _validate_flat_json(value, "letterhead_json")
     if clean is not None and "layout" in clean:
@@ -230,6 +241,9 @@ def create_school_branding_profile(
     official_title_override: str | None = None,
     primary_color_hex: str | None = None,
     secondary_color_hex: str | None = None,
+    accent_color_hex: str | None = None,
+    secondary_display_name: str | None = None,
+    tagline: str | None = None,
     logo_document_id: int | None = None,
     logo_version_id: int | None = None,
     letterhead_json: dict[str, Any] | None = None,
@@ -255,6 +269,9 @@ def create_school_branding_profile(
 
     p_hex = _validate_hex(primary_color_hex, "primary_color_hex")
     s_hex = _validate_hex(secondary_color_hex, "secondary_color_hex")
+    a_hex = _validate_hex(accent_color_hex, "accent_color_hex")
+    second_name = _clean_text(secondary_display_name, "secondary_display_name", 160)
+    clean_tagline = _clean_text(tagline, "tagline", 200)
     doc_id, ver_id = _validate_logo(session, organization_id, school_id, logo_document_id, logo_version_id)
     letterhead_json = _validate_letterhead(letterhead_json)
     contact_override_json = _validate_contact(contact_override_json)
@@ -277,6 +294,9 @@ def create_school_branding_profile(
         official_title_override=official_title_override.strip() if official_title_override else None,
         primary_color_hex=p_hex,
         secondary_color_hex=s_hex,
+        accent_color_hex=a_hex,
+        secondary_display_name=second_name,
+        tagline=clean_tagline,
         logo_document_id=doc_id,
         logo_version_id=ver_id,
         letterhead_json=letterhead_json,
@@ -303,24 +323,29 @@ def create_school_branding_profile(
     return row
 
 
-def _branding_today(session: Session, organization_id: int, school_id: int) -> date:
+def _branding_today(session: Session, organization_id: int, school_id: int | None) -> date:
     from app.organizations.models import Organization
     from app.organizations.timezones import local_date_for_timezone
 
-    school = _require_school(session, organization_id, school_id, require_active=False)
+    school = _require_school(session, organization_id, school_id, require_active=False) if school_id else None
     org = session.get(Organization, organization_id)
-    return local_date_for_timezone(school.timezone or (org.timezone if org else None) or "Asia/Kolkata")
+    zone = (school.timezone if school is not None else None) or (org.timezone if org else None) or "Asia/Kolkata"
+    return local_date_for_timezone(zone)
 
 
 def _lock_profile(
-    session: Session, organization_id: int, school_id: int, profile_id: int
+    session: Session, organization_id: int, school_id: int | None, profile_id: int
 ) -> InstitutionalBrandingProfile:
+    """The profile row of one scope: a School, or (``school_id`` None) the Trust (TRUST-019)."""
     row = session.scalar(
         select(InstitutionalBrandingProfile)
         .where(
             InstitutionalBrandingProfile.organization_id == organization_id,
-            InstitutionalBrandingProfile.scope_type == ScopeType.SCHOOL.value,
-            InstitutionalBrandingProfile.school_id == school_id,
+            InstitutionalBrandingProfile.scope_type
+            == (ScopeType.SCHOOL.value if school_id is not None else ScopeType.TENANT.value),
+            InstitutionalBrandingProfile.school_id == school_id
+            if school_id is not None
+            else InstitutionalBrandingProfile.school_id.is_(None),
             InstitutionalBrandingProfile.id == profile_id,
         )
         .with_for_update()
@@ -348,7 +373,23 @@ def activate_school_branding_profile(
     _enforce_school_ctx(ctx, school_id)
     resolve(session, ctx).require("branding.manage", school_id)
     _require_school(session, organization_id, school_id, require_active=True)
+    return activate_profile_in_scope(
+        session, ctx, organization_id, school_id, profile_id,
+        expected_row_version=expected_row_version, replace_active=replace_active,
+    )
 
+
+def activate_profile_in_scope(
+    session: Session,
+    ctx: AuthContext,
+    organization_id: int,
+    school_id: int | None,
+    profile_id: int,
+    *,
+    expected_row_version: int,
+    replace_active: bool = False,
+) -> InstitutionalBrandingProfile:
+    """The activation rules, shared by School and Trust (``school_id`` None). The caller has authorized."""
     row = _lock_profile(session, organization_id, school_id, profile_id)
     if row.row_version != expected_row_version:
         raise Conflict("Branding profile was modified concurrently.")
@@ -363,7 +404,7 @@ def activate_school_branding_profile(
         select(InstitutionalBrandingProfile)
         .where(
             InstitutionalBrandingProfile.organization_id == organization_id,
-            InstitutionalBrandingProfile.scope_key == school_id,
+            InstitutionalBrandingProfile.scope_key == (school_id or 0),
             InstitutionalBrandingProfile.status == "ACTIVE",
             InstitutionalBrandingProfile.id != row.id,
         )
@@ -421,6 +462,21 @@ def retire_school_branding_profile(
     _enforce_school_ctx(ctx, school_id)
     resolve(session, ctx).require("branding.manage", school_id)
     _require_school(session, organization_id, school_id, require_active=True)
+    return retire_profile_in_scope(
+        session, ctx, organization_id, school_id, profile_id, expected_row_version=expected_row_version
+    )
+
+
+def retire_profile_in_scope(
+    session: Session,
+    ctx: AuthContext,
+    organization_id: int,
+    school_id: int | None,
+    profile_id: int,
+    *,
+    expected_row_version: int,
+) -> InstitutionalBrandingProfile:
+    """The retirement rules, shared by School and Trust (``school_id`` None). The caller has authorized."""
     row = _lock_profile(session, organization_id, school_id, profile_id)
     if row.row_version != expected_row_version:
         raise Conflict("Branding profile was modified concurrently.")

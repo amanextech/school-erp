@@ -1,7 +1,7 @@
 # VEENAKSHARA — Current Project Handover & Continuation Guide
 
-**Prepared:** 2026-12-16 (`0029`–`0035` activated on `school_erp_dev` by development-only exception; School Foundation **not accepted, not production ready**)
-**Repository:** `D:\School-ERP` (branch `main`, `d30d033` pushed; activation documentation uncommitted)
+**Prepared:** 2026-12-17, reconciled by `PRE-COMMIT-DOCUMENTATION-RECONCILIATION-0041` (`0029`–`0041` activated on `school_erp_dev`; School Foundation and Trust Foundation (`TRUST-015`–`TRUST-019`) Database and Backend milestones closed for development scope, risks retained; **not production ready**)
+**Repository:** `D:\School-ERP` (branch `main`, committed baseline `397de05`, level with `origin/main` when checked on 17 December 2026; the `0036`–`0041` migrations, related application, test and infrastructure changes and this documentation are **uncommitted** pending the Product Owner's Git checkpoint)
 **Authority:** Self-contained continuation document for a new Solution Architect (ChatGPT) conversation or implementation agent. **Do not reopen accepted milestones or repeat completed codebase audits without new evidence of a regression.**
 
 ---
@@ -19,8 +19,8 @@
 
 ## 2. Current Database Revision & Schema Status
 
-- **Repository Alembic Head:** **`0035`**, activated on `school_erp_dev` on 16 December 2026 (`MIG-EXCEPTION-0035`). Never rewrite `0029`–`0035`.
-- **Persistent `school_erp_dev` (`school-erp-mariadb`):** **`0035`**, `95` tables, `43` permissions, `95` `role_permission` rows, authorization clock with 2 triggers, `alembic check` clean; pre and post backups restore-verified ([INFRASTRUCTURE-AND-DATABASE.md](completed-work/INFRASTRUCTURE-AND-DATABASE.md)). Application sign-in is not yet checked on `0035`. Do not run code older than `d30d033` against it.
+- **Repository Alembic Head:** **`0041`**, activated on `school_erp_dev` on 17 December 2026 (`0036` earlier that day; `0035` on 16 December under `MIG-EXCEPTION-0035`). Never rewrite `0029`–`0041`.
+- **Persistent `school_erp_dev` (`school-erp-mariadb`):** **`0041`**, `97` tables, `55` permissions, `119` `role_permission` rows, authorization clock with 2 triggers, `alembic check` clean; pre and post backups restore-verified ([INFRASTRUCTURE-AND-DATABASE.md](completed-work/INFRASTRUCTURE-AND-DATABASE.md)). Application sign-in of the three QA accounts (Platform Owner, Trustee, Principal) was verified on a disposable restore of the post-activation `0041` backup (`SIGNIN-VERIFY-0041`, `15/15`); that exercise did not touch this database. The `0036`–`0041` code is uncommitted; do not run code older than it against this database.
 - **Legacy `school_erp_test`:** Untouched at `0019` (`38` tables, `25` table grants); retirement deferred.
 
 ---
@@ -63,8 +63,8 @@
 
 ## 5. Recommended Next Milestone & Pending Qualification
 
-- **Current position (16 December 2026):** Stage 6 acceptance has not passed. Migrations were activated ahead of it by exception. All 35 School activities have Database work (tracker: DB 35, Backend 32, Frontend 4). The independent assessment's High finding and the destructive `0035` downgrade are corrected and self-verified, not yet re-checked. Details: [SCHOOL-FOUNDATION.md](completed-work/SCHOOL-FOUNDATION.md).
-- **Next:** application sign-in check → re-check of the corrections → Product Owner decisions → milestone acceptance → Trust Foundation (`TRUST-015`–`019`) → consolidated Frontend → final acceptance.
+- **Current position (17 December 2026):** the School Foundation and Trust Foundation (`TRUST-015`–`019`) **Database and Backend milestones are closed for development scope** by the Product Owner; migrations `0029`–`0041` are activated on `school_erp_dev`. Saved tracker (read-only check, 17 December): School DB `35`/35, Backend `35`/35, Frontend `4`/35; Trust `TRUST-001`–`019` Database and Backend complete, Frontend complete for `001`–`014` and pending for `015`–`019`. **Frontend implementation, browser acceptance and production qualification remain separate and outstanding.** Three separate exercises are on record: (1) an independent School and Trust Foundation assessment (54 activities: 35 School and 19 Trust; zero confirmed defects; four workstream-level PASS recommendations; supplied by the Product Owner on 17 December, the report itself is not stored in the repository); (2) `SIGNIN-VERIFY-0041` (disposable runtime verification of the three QA accounts, `15/15`); (3) the persistent activation of `0037`–`0041` (`TRUST-FOUNDATION-CLOSURE-001`). Zero confirmed defects does not remove the open risks (`RISK-001`, `RISK-002`/`002-B`, `RISK-SF-001`/`002`), the outstanding targeted independent re-check of the two `0035` corrections, open Product Owner decisions or the production limitations. Details: [SCHOOL-FOUNDATION.md](completed-work/SCHOOL-FOUNDATION.md), [TRUST-FOUNDATION.md](completed-work/TRUST-FOUNDATION.md).
+- **Next:** Product Owner Git checkpoint of the uncommitted `0036`–`0041` work → targeted independent re-check of the `0035` corrections (not explicitly resolved by the assessment evidence on record) → open Product Owner decisions → consolidated Foundation Frontend (starting with `web/tests/contract/openapi.json` synchronization for `SCH-*` and `TRUST-015`–`019`) → browser acceptance → production qualification and final acceptance.
 
   No Admissions, Student Management or Student Fees implementation is authorized.
 - **Operating model (`AGENTS.md`):**

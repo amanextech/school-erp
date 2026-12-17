@@ -24,6 +24,7 @@ from app.organizations import models as _organization_models  # noqa: F401
 from app.platform import models as _platform_models  # noqa: F401
 from app.policies import models as _policy_models  # noqa: F401
 from app.governance import models as _governance_models  # noqa: F401
+from app.legal_entity import models as _legal_entity_models  # noqa: F401
 from app.documents import models as _document_models  # noqa: F401
 from app.branding import models as _branding_models  # noqa: F401
 from app.numbering import models as _numbering_models  # noqa: F401

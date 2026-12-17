@@ -266,6 +266,9 @@ class WorkingPatternCreateIn(BaseModel):
     academic_year_id: int | None = Field(default=None, ge=1)
     effective_from: date
     effective_to: date | None = None
+    # Records past configuration made at onboarding (needs effective_to and a reason; see SCH-027).
+    historical: bool = False
+    historical_reason: str | None = Field(default=None, max_length=500)
 
 
 class WorkingPatternActionIn(BaseModel):
@@ -288,6 +291,16 @@ class WorkingPatternUpdateIn(BaseModel):
     academic_year_id: int | None = Field(default=None, ge=1)
     effective_from: date | None = None
     effective_to: date | None = None
+    clear_effective_to: bool = False
+    clear_campus: bool = False
+    clear_academic_year: bool = False
+
+
+class HistoricalCorrectionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_row_version: int = Field(ge=1)
+    change_reason: str = Field(min_length=1, max_length=500)
 
 
 class WorkingPatternRetireIn(BaseModel):
@@ -316,6 +329,8 @@ class WorkingPatternOut(BaseModel):
     effective_from: date
     effective_to: date | None = None
     status: str
+    is_historical: bool = False
+    historical_reason: str | None = None
     row_version: int
 
 
@@ -333,6 +348,8 @@ class SchoolShiftCreateIn(BaseModel):
     campus_id: int | None = Field(default=None, ge=1)
     effective_from: date
     effective_to: date | None = None
+    historical: bool = False
+    historical_reason: str | None = Field(default=None, max_length=500)
 
 
 class SchoolShiftActionIn(BaseModel):
@@ -351,6 +368,8 @@ class SchoolShiftUpdateIn(BaseModel):
     campus_id: int | None = Field(default=None, ge=1)
     effective_from: date | None = None
     effective_to: date | None = None
+    clear_effective_to: bool = False
+    clear_campus: bool = False
 
 
 class SchoolShiftRetireIn(BaseModel):
@@ -375,6 +394,8 @@ class SchoolShiftOut(BaseModel):
     effective_from: date
     effective_to: date | None = None
     status: str
+    is_historical: bool = False
+    historical_reason: str | None = None
     row_version: int
 
 
@@ -398,4 +419,5 @@ class WorkingDayResolutionOut(BaseModel):
     resolution_source: str
     working_pattern_id: int | None = None
     calendar_entry_id: int | None = None
+    from_historical_record: bool = False
     operating_windows: list[OperatingWindowOut]

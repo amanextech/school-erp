@@ -124,7 +124,7 @@ def test_application_routes_and_administrative_authentication() -> None:
     from fastapi.routing import APIRoute
     from fastapi.testclient import TestClient
 
-    from app.api import academic_planning, academics, extended_academics, facilities, foundation_ops, governance, legal, operations, organizations, platform, policies
+    from app.api import academic_planning, academics, extended_academics, facilities, foundation_ops, governance, legal, legal_entity, operations, trust_documents, trust_governance, trust_branding, trust_templates, organizations, platform, policies
     from app.api.auth import auth_router
     from app.api.dependencies import require_authenticated_session
     from app.main import create_app
@@ -190,10 +190,12 @@ def test_application_routes_and_administrative_authentication() -> None:
         "/api/v1/organizations/{organization_id}/schools/{school_id}/working-patterns/{pattern_id}": {"PATCH"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/working-patterns/{pattern_id}/activate": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/working-patterns/{pattern_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/working-patterns/{pattern_id}/void-historical": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/shifts": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/shifts/{shift_id}": {"PATCH"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/shifts/{shift_id}/activate": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/shifts/{shift_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/shifts/{shift_id}/void-historical": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/working-day-resolution": {"GET"},
         "/api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings/{building_id}": {"PATCH"},
@@ -268,6 +270,54 @@ def test_application_routes_and_administrative_authentication() -> None:
         "/api/v1/organizations/{organization_id}/approval-policy-rules": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/approval-policy-rules/{rule_id}/activate": {"POST"},
         "/api/v1/organizations/{organization_id}/approval-policy-rules/{rule_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/approval-policy-rules/resolve": {"GET"},
+        "/api/v1/organizations/{organization_id}/legal-entity": {"GET"},
+        "/api/v1/organizations/{organization_id}/trust-documents": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/trust-branding": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/trust-branding/identity": {"GET"},
+        "/api/v1/organizations/{organization_id}/trust-branding/logo": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/trust-branding/logo/versions": {"GET"},
+        "/api/v1/organizations/{organization_id}/trust-branding/{profile_id}": {"GET", "PATCH"},
+        "/api/v1/organizations/{organization_id}/trust-branding/{profile_id}/activate": {"POST"},
+        "/api/v1/organizations/{organization_id}/trust-branding/{profile_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/branding/effective": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/branding/effective/logo": {"GET"},
+        "/api/v1/organizations/{organization_id}/trust-templates": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/trust-templates/product-templates": {"GET"},
+        "/api/v1/organizations/{organization_id}/trust-templates/adoptions": {"GET"},
+        "/api/v1/organizations/{organization_id}/trust-templates/{template_id}": {"GET", "PATCH"},
+        "/api/v1/organizations/{organization_id}/trust-templates/{template_id}/versions": {"POST"},
+        "/api/v1/organizations/{organization_id}/trust-templates/{template_id}/versions/{version_id}": {"GET", "PATCH"},
+        "/api/v1/organizations/{organization_id}/trust-templates/{template_id}/versions/{version_id}/publish": {"POST"},
+        "/api/v1/organizations/{organization_id}/trust-templates/{template_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/trust-templates": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/trust-templates/preview": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/trust-templates/adopt": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/trust-templates/adoptions": {"GET"},
+        "/api/v1/organizations/{organization_id}/trust-documents/options": {"GET"},
+        "/api/v1/organizations/{organization_id}/trust-documents/{document_id}": {"GET", "PATCH"},
+        "/api/v1/organizations/{organization_id}/trust-documents/{document_id}/versions": {"POST"},
+        "/api/v1/organizations/{organization_id}/trust-documents/{document_id}/renewals": {"POST"},
+        "/api/v1/organizations/{organization_id}/trust-documents/{document_id}/download": {"GET"},
+        "/api/v1/organizations/{organization_id}/trust-documents/{document_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/trust-documents/{document_id}/links": {"POST"},
+        "/api/v1/organizations/{organization_id}/governance-register/options": {"GET"},
+        "/api/v1/organizations/{organization_id}/governance-register/overview": {"GET"},
+        "/api/v1/organizations/{organization_id}/governance-register/bodies": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/governance-register/bodies/{body_id}": {"GET", "PATCH"},
+        "/api/v1/organizations/{organization_id}/governance-register/bodies/{body_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/governance-register/members": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/governance-register/members/{person_id}": {"GET", "PATCH"},
+        "/api/v1/organizations/{organization_id}/governance-register/appointments": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/governance-register/appointments/{appointment_id}": {"GET", "PATCH"},
+        "/api/v1/organizations/{organization_id}/governance-register/appointments/{appointment_id}/end": {"POST"},
+        "/api/v1/organizations/{organization_id}/governance-register/appointments/{appointment_id}/cancel": {"POST"},
+        "/api/v1/organizations/{organization_id}/legal-entity/entity-types": {"GET"},
+        "/api/v1/organizations/{organization_id}/legal-entity/revisions": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/legal-entity/verify": {"POST"},
+        "/api/v1/organizations/{organization_id}/legal-entity/identifiers": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/legal-entity/identifiers/{identifier_id}/verify": {"POST"},
+        "/api/v1/organizations/{organization_id}/legal-entity/identifiers/{identifier_id}/retire": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/regulatory-profile": {"GET", "PUT"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/regulatory-profile/verify": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/regulatory-identifiers": {"GET", "POST"},
@@ -458,7 +508,7 @@ def test_application_routes_and_administrative_authentication() -> None:
         for method in methods
     }
     authenticated = set()
-    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, operations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router):
+    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, legal_entity.router, trust_documents.router, trust_governance.router, trust_branding.router, trust_branding.school_router, trust_templates.router, trust_templates.school_router, operations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router):
         for route in router.routes:
             if not isinstance(route, APIRoute):
                 continue

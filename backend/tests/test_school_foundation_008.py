@@ -373,6 +373,11 @@ def test_sch027_working_patterns_shifts_calendar_exceptions_and_resolution(sessi
             == 200
         )
 
+    # A year's calendar entries decide days only once the year has taken effect (SCH-027); a draft
+    # year is previewed, not applied. This year has no configuration to activate through the
+    # lifecycle, so it is arranged as already in effect.
+    sup.sql(sessions, "UPDATE academic_year SET status = 'ACTIVE', activated_at = UTC_TIMESTAMP(6) WHERE id = :i", i=yr["id"])
+
     # Resolution checks:
     # 1) 2026-04-04 (1st Sat) -> WORKING_PATTERN True, 2 shifts on camp
     r_sat1 = c1.get(

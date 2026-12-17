@@ -69,6 +69,8 @@ $appWrites = [ordered]@{
     school                   = '*', 'school_code, legal_name, display_name, timezone, status, contact_email, contact_phone, contact_address, updated_at, row_version'
     campus                   = '*', 'campus_code, name, address_json, status, updated_at, row_version'
     school_campus_assignment = '*', 'ends_on, status, updated_at, row_version'
+    academic_template        = '*', 'name, description, board_id, status, retired_at, updated_at, row_version'
+    academic_template_version = '*', 'version_label, structure_json, change_note, status, published_at, published_by_user_id, updated_at, row_version'
     school_academic_config   = '*', 'config_code, name, status, effective_from, effective_to, activated_at, archived_at, is_locked_for_history, updated_at, row_version'
     academic_year            = '*', 'academic_config_id, year_code, name, starts_on, ends_on, status, calendar_timezone, calendar_settings_json, activated_at, closed_at, updated_at, row_version'
     academic_term            = '*', 'term_code, name, display_order, starts_on, ends_on, status, updated_at, row_version'
@@ -83,15 +85,18 @@ $appWrites = [ordered]@{
     school_setting           = '*', 'value_json, allow_school_override, effective_from, effective_to, status, change_reason, updated_at, row_version, replaces_setting_id, replaced_effective_to'
     approval_policy_rule     = '*', 'status, change_reason, updated_at, row_version'
     institutional_identifier = '*', 'issuing_authority, jurisdiction, verification_status, verified_by_user_id, verified_at, verification_notes, effective_from, effective_to, status, change_reason, updated_at, row_version'
+    # TRUST-015 (0037): a revision's content is insert-only; supersession and verification are updatable.
+    organization_legal_profile = '*', 'status, effective_to, verification_status, verified_by_user_id, verified_at, verification_notes, updated_at, row_version'
     school_regulatory_profile = '*', 'establishment_year, establishment_date, establishment_precision, management_classification, school_classification, regulatory_authorities_json, declared_grade_coverage, verification_status, verified_by_user_id, verified_at, verification_notes, change_reason, updated_by_user_id, updated_at, row_version'
     school_affiliation       = '*', 'academic_board_id, authority_name, affiliation_number, category, applicable_levels_json, effective_from, valid_until, renewal_due_on, conditions_text, supporting_doc_ref, verification_status, verified_by_user_id, verified_at, status, superseded_by_id, change_reason, updated_at, row_version'
-    institutional_body       = '*', 'name, body_type, description, status, updated_at, row_version'
-    institutional_person     = '*', 'full_name, contact_email, contact_phone, notes, status, updated_at, row_version'
-    institutional_appointment = '*', 'designation, is_office_bearer, effective_from, effective_to, tenure_label, supporting_doc_ref, end_reason, status, updated_at, row_version'
-    institutional_document   = '*', 'title, category, issuing_authority, reference_number, issue_date, effective_from, expiry_date, renewal_due_on, renewal_reminder_days, responsible_membership_id, retention_classification, current_version_id, current_version_number, verification_status, verified_by_user_id, verified_at, verification_notes, conditions_text, status, updated_at, row_version'
+    institutional_body       = '*', 'name, body_type, description, established_on, status, updated_at, row_version'
+    institutional_person     = '*', 'full_name, contact_email, contact_phone, notes, occupation, correspondence_address, status, updated_at, row_version'
+    institutional_appointment = '*', 'designation, is_office_bearer, effective_from, effective_to, tenure_label, supporting_doc_ref, end_reason, appointment_reference, notes, representation_purpose, cessation_kind, status, updated_at, row_version'
+    institutional_document   = '*', 'title, category, category_label, description, issuing_authority, reference_number, issue_date, effective_from, expiry_date, renewal_due_on, renewal_reminder_days, responsible_membership_id, retention_classification, current_version_id, current_version_number, verification_status, verified_by_user_id, verified_at, verification_notes, conditions_text, status, updated_at, row_version'
     institutional_document_version = '*', 'verification_status, verified_by_user_id, verified_at, updated_at, row_version'
     institutional_document_link = '*', ''
-    institutional_branding_profile = '*', 'profile_name, official_title_override, primary_color_hex, secondary_color_hex, logo_document_id, logo_version_id, letterhead_json, header_text, footer_text, contact_override_json, signatories_json, allow_school_override, effective_from, effective_to, status, change_reason, updated_at, row_version, replaces_profile_id, replaced_effective_to'
+    institutional_document_validity = '*', ''
+    institutional_branding_profile = '*', 'profile_name, official_title_override, primary_color_hex, secondary_color_hex, secondary_display_name, tagline, accent_color_hex, logo_document_id, logo_version_id, letterhead_json, header_text, footer_text, contact_override_json, signatories_json, allow_school_override, effective_from, effective_to, status, change_reason, updated_at, row_version, replaces_profile_id, replaced_effective_to'
     numbering_scheme         = '*', 'status, effective_from, effective_to, updated_at, row_version'
     numbering_counter        = '*', 'scheme_id, next_number, updated_at, row_version'
     numbering_allocation     = '*', 'status, updated_at, row_version'
@@ -223,6 +228,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES
 -- CREATE is included so the grant can be made before the migration creates the table.
 GRANT CREATE, TRIGGER ON $DevDatabase.authorization_clock TO 'school_erp_migrator'@'%';
 GRANT CREATE, TRIGGER ON $TestDatabase.authorization_clock TO 'school_erp_migrator'@'%';
+-- TRUST-018 (0040): TRIGGER on the two template tables, for their ownership and immutability guards.
+GRANT CREATE, TRIGGER ON $DevDatabase.academic_template TO 'school_erp_migrator'@'%';
+GRANT CREATE, TRIGGER ON $DevDatabase.academic_template_version TO 'school_erp_migrator'@'%';
+GRANT CREATE, TRIGGER ON $TestDatabase.academic_template TO 'school_erp_migrator'@'%';
+GRANT CREATE, TRIGGER ON $TestDatabase.academic_template_version TO 'school_erp_migrator'@'%';
 CREATE TABLE IF NOT EXISTS $TestDatabase._t_scratch (id INT PRIMARY KEY, note VARCHAR(100)) ENGINE=InnoDB;
 "@
 

@@ -28,6 +28,23 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "policy.view": ("View institutional policies, settings and approval policies", True),
     "policy.manage": ("Create, edit, activate and retire institutional policies and settings", True),
     "approval_policy.manage": ("Configure and activate school or trust approval policies", True),
+    # TRUST-015: the organization's own legal identity and statutory identifiers (Trust level only).
+    "trust_legal.view": ("View the organization's legal entity profile and statutory identifiers (masked)", False),
+    "trust_legal.manage": ("Record legal entity amendments and manage statutory identifiers", False),
+    "trust_legal.verify": ("Record verification of the legal entity profile and statutory identifiers", False),
+    # TRUST-016: the Trust governance register (Trust level only; never held for one School).
+    "trust_governance.view": ("View the Trust governance register: governing bodies, members and appointments", False),
+    "trust_governance.manage": ("Manage the Trust governance register: governing bodies, members and appointments", False),
+    # TRUST-018: Trust-owned academic templates (Trust level only; School adoption uses academic.manage).
+    # TRUST-019: Trust branding and official institutional identity (Trust level only; School branding.* grants nothing here).
+    "trust_branding.view": ("View Trust branding, official institutional identity and the Trust logo", False),
+    "trust_branding.manage": ("Manage, activate and retire Trust branding and upload the Trust logo", False),
+    "trust_template.view": ("View Trust-owned academic templates and their adoption history", False),
+    "trust_template.manage": ("Create, edit, publish and retire Trust-owned academic templates", False),
+    # TRUST-017: the Trust document register (Trust level only; separate from the School document permissions).
+    "trust_document.view": ("View the Trust document register and its metadata (not file content)", False),
+    "trust_document.manage": ("Record, update, renew, link, replace and retire Trust documents", False),
+    "trust_document.download": ("Download Trust document file content, including earlier versions", False),
     "school_regulatory.view": ("View school statutory profile, external identifiers and affiliations", True),
     "school_regulatory.manage": ("Manage school statutory profile, external identifiers and affiliations", True),
     "school_regulatory.verify": ("Record verification status on school regulatory and affiliation records", True),

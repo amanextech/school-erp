@@ -278,6 +278,7 @@ def test_representative_0028_records_survive_the_candidate_upgrade_and_a_partial
 ) -> None:
     cfg = _head_config(migrator_test_settings)
     _representative_records(sessions)
+    command.downgrade(cfg, "0035")  # 0037 and 0036 hold nothing in these records, so it is lossless here
     # 0035 refuses to drop a clock that has been used, so set this synthetic database back
     # by hand before the lossless downgrade of the (empty) candidate tables below it.
     with migrator_engine.begin() as connection:
@@ -306,7 +307,7 @@ def test_representative_0028_records_survive_the_candidate_upgrade_and_a_partial
     assert _rows(migrator_engine, columns) == before
 
     command.upgrade(cfg, "head")
-    assert _revisions(migrator_engine) == ["0035"]
+    assert _revisions(migrator_engine) == ["0041"]
     command.check(cfg)
     after = _rows(migrator_engine, columns)
     for table, rows in before.items():
@@ -340,7 +341,7 @@ def test_0026_cannot_be_downgraded_and_a_backup_restores_the_partial_ddl(
     assert _revisions(migrator_engine) == ["0026"]
     assert _schema(migrator_engine) == backup["ddl"]
     command.upgrade(cfg, "head")
-    assert _revisions(migrator_engine) == ["0035"]
+    assert _revisions(migrator_engine) == ["0041"]
     command.check(cfg)
 
 
@@ -380,3 +381,70 @@ def test_0035_downgrade_refuses_to_lose_the_authorization_clock(
             command.downgrade(cfg, target)
         assert _revisions(migrator_engine) == ["0035"]
         assert state() == before
+
+
+# ── 0036: approval precedence evidence and historical records ───────────────────────────────
+
+
+@pytest.mark.integration
+def test_0036_preserves_rules_enforces_its_checks_and_refuses_to_lose_its_data(
+    migrator_test_settings: DatabaseSettings, migrator_engine: Engine, restore_head
+) -> None:
+    cfg = _head_config(migrator_test_settings)
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(cfg, "0035")
+    with _Unchecked(migrator_engine) as connection:
+        rule = _insert_row(
+            connection, "approval_policy_rule", scope_type="TENANT", school_id=None, status="ACTIVE",
+            rule_code="R36", target_kind="K", action_code="A",
+        )
+
+    command.upgrade(cfg, "head")
+    command.check(cfg)
+    assert _revisions(migrator_engine) == ["0041"]
+    command.downgrade(cfg, "0036")  # 0037 holds nothing here, so it is lossless; the rest examines 0036 alone
+    assert _revisions(migrator_engine) == ["0036"]
+    with migrator_engine.connect() as connection:
+        # An existing rule is untouched and is not mandatory: behaviour for existing rules is unchanged.
+        assert connection.execute(
+            text("SELECT is_mandatory, status, rule_code FROM approval_policy_rule WHERE id = :i"), {"i": rule}
+        ).one() == (0, "ACTIVE", "R36")
+
+    # Only a Trust (TENANT) rule can be mandatory, enforced by the database itself.
+    with pytest.raises(SQLAlchemyError, match="mandatory_scope"), migrator_engine.begin() as connection:
+        connection.execute(text("SET SESSION foreign_key_checks = 0"))  # isolate the CHECK from the School key
+        connection.execute(text("UPDATE approval_policy_rule SET scope_type = 'SCHOOL', school_id = 1, is_mandatory = 1"
+                                " WHERE id = :i"), {"i": rule})
+
+    def refuses() -> None:
+        with pytest.raises(RuntimeError, match="Refusing to downgrade 0036"):
+            command.downgrade(cfg, "0035")
+        assert _revisions(migrator_engine) == ["0036"]
+
+    # Each thing that exists only in 0036 blocks the downgrade until it is deliberately removed.
+    with migrator_engine.begin() as connection:
+        connection.execute(text("UPDATE approval_policy_rule SET is_mandatory = 1 WHERE id = :i"), {"i": rule})
+    refuses()
+    with migrator_engine.begin() as connection:
+        connection.execute(text("UPDATE approval_policy_rule SET is_mandatory = 0 WHERE id = :i"), {"i": rule})
+    with _Unchecked(migrator_engine) as connection:
+        request = _insert_row(connection, "approval_request", policy_rule_id=rule)
+    refuses()
+    with _Unchecked(migrator_engine) as connection:
+        connection.execute(text("DELETE FROM approval_request WHERE id = :i"), {"i": request})
+    for table in ("school_working_pattern", "school_shift"):
+        with _Unchecked(migrator_engine) as connection:
+            row = _insert_row(connection, table, is_historical=1, historical_reason="Register", status="RETIRED",
+                              effective_to="2026-05-01")
+        refuses()
+        with _Unchecked(migrator_engine) as connection:
+            connection.execute(text(f"DELETE FROM `{table}` WHERE id = :i"), {"i": row})
+
+    command.downgrade(cfg, "0035")  # nothing of 0036's own left: lossless
+    with migrator_engine.connect() as connection:
+        assert "is_mandatory" not in _columns(connection, "approval_policy_rule")
+        assert "policy_rule_id" not in _columns(connection, "approval_request")
+        assert "is_historical" not in _columns(connection, "school_shift")
+        assert connection.execute(text("SELECT COUNT(*) FROM approval_policy_rule WHERE id = :i"), {"i": rule}).scalar_one() == 1
+    command.upgrade(cfg, "head")
+    command.check(cfg)

@@ -85,7 +85,8 @@ def test_an_abandoned_year_does_not_decide_any_day(sessions: Sessions) -> None:
     s.pattern("ALL", TODAY)
     year = s.year("PLAN", TODAY - timedelta(days=60), TODAY + timedelta(days=200))
     s.entry(year, SOON, working=False)
-    assert s.resolve(SOON)["is_working_day"] is False  # a draft year's entries apply
+    assert s.resolve(SOON)["is_working_day"] is True  # a draft year has not taken effect: its entries decide nothing
+    assert s.resolve(SOON, academic_year_id=year["id"])["is_working_day"] is False  # but it can be previewed
     s.env.lifecycle(year["id"], "ARCHIVE")
     day = s.resolve(SOON)
     assert (day["is_working_day"], day["resolution_source"]) == (True, "WORKING_PATTERN"), day

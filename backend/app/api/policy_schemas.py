@@ -164,6 +164,8 @@ class ApprovalPolicyRuleCreateIn(BaseModel):
     effective_from: date
     effective_to: date | None = None
     change_reason: str = Field(min_length=1, max_length=500)
+    # Trust (TENANT) rules only: takes precedence over every School rule for the request type.
+    is_mandatory: bool = False
 
 
 class ApprovalPolicyRuleActionIn(BaseModel):
@@ -191,8 +193,23 @@ class ApprovalPolicyRuleOut(BaseModel):
     effective_to: date | None
     status: str
     change_reason: str
+    is_mandatory: bool = False
     row_version: int
 
 
 class ApprovalPolicyRuleListOut(BaseModel):
     items: list[ApprovalPolicyRuleOut]
+
+
+class ApprovalRuleCandidateOut(BaseModel):
+    tier: str
+    rule: ApprovalPolicyRuleOut
+
+
+class ApprovalRuleResolutionOut(BaseModel):
+    """Which rule governs a request type on a date, and the rules it displaces (strongest first)."""
+
+    as_of: date
+    governing_tier: str | None = None
+    governing_rule: ApprovalPolicyRuleOut | None = None
+    considered: list[ApprovalRuleCandidateOut]
