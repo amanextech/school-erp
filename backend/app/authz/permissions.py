@@ -72,6 +72,10 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "student_identifier.correct": ("Correct or manually issue a student's admission or GR number with a recorded reason", True),
     "student_register.manage": ("Establish, finalize and record exit references on General Register entries", True),
     "student_register.decide": ("Set the school's GR rule for returning students and decide individual cases", True),
+    "student_enrollment.view": ("View a student's current academic enrollment and list the students enrolled in a year", True),
+    "student_enrollment.manage": ("Enroll a student in an academic year, change its administrative details and end it", True),
+    "student_enrollment.history": ("View a student's earlier enrollments and placement history", True),
+    "student_placement.manage": ("Place a student in a class, stream, section and campus and change that placement", True),
     # --- END STUDENT FOUNDATION ---
 }
 

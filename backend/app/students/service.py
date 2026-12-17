@@ -17,10 +17,11 @@ from sqlalchemy.orm import Session
 
 from app.audit.events import tenant_event
 from app.authz.context import AuthContext
-from app.errors import ConcurrentUpdate, Conflict, InvalidInput
+from app.errors import CodedConflict, ConcurrentUpdate, Conflict, InvalidInput
 from app.organizations.timezones import local_date_for_timezone
 from app.students import duplicates
 from app.students._scope import begin, live_identity, visible_student
+from app.students.enrollment_models import StudentEnrollment
 from app.students.models import (
     GENDERS,
     Student,
@@ -247,6 +248,17 @@ def end_school_record(
             StudentSchoolRecord.status == "ACTIVE",
         )
     )
+    if session.scalar(
+        select(StudentEnrollment.id).where(
+            StudentEnrollment.organization_id == organization_id,
+            StudentEnrollment.student_school_record_id == record.id,
+            StudentEnrollment.status == "ACTIVE",
+        )
+    ) is not None:
+        raise CodedConflict(
+            "The student has an active academic enrollment; end it before ending the school record.",
+            reason="ENROLLMENT_ACTIVE",
+        )
     record.status = "ENDED"
     record.ended_on = max(record.started_on, _school_today(school))
     session.flush()

@@ -175,3 +175,46 @@ Existing tests were inspected first; only gaps were closed with two focused test
 | `uq_student_record_scope` | Key is `(organization_id, id, school_id, student_id)`, a superset of the primary key, so it cannot reject any existing row. New migration test: at `0995` a student with an ended record and a readmission record is carried through upgrade, downgrade and re-upgrade with both rows intact. The register readmission tests use the same shape. |
 
 Recoverable concurrency (`409` "busy, try again" on the first number of a counter) is retried by the test and documented; it is not counted as a duplicate-allocation defect (no duplicate or gap was ever observed).
+
+---
+
+# Addendum — STU-IMPL-004: academic enrollment and year history (STU-006)
+
+**Status:** implemented and verified on disposable infrastructure; not activated; not accepted. Candidate migration `0993` (chain `… → 0995 → 0994 → 0993`). Persistent `school_erp_dev` stays at `0994`.
+
+## What is reused, what is new
+
+* **Reused (School Foundation):** `academic_year`, `school_academic_config`, `academic_class`, `academic_stream`, `academic_section`, `campus`, `school_campus_assignment` and `academic_campus_association` are read, never copied. A student's school record, the Student scope helpers (`begin`, `visible_student`), the audit service and the grant fragment are the existing ones.
+* **New (student side only):** `student_enrollment` (one student, one school record, one academic year) and `student_enrollment_placement` (dated class, stream, section and campus within the enrollment). No class, stream or section master was added.
+
+## Model (`0993`)
+
+| Table | Purpose |
+|---|---|
+| `student_enrollment` | `student_id`, `student_school_record_id`, `school_id`, `academic_year_id` and the year's `config_id`, `status` ACTIVE or ENDED, `started_on`, `ended_on` (last day, inclusive), `end_reason`, optional `enrollment_reference` (a label chosen by the school, never generated) and `remarks`. |
+| `student_enrollment_placement` | One row per placement: `class_id`, optional `stream_id`, `section_id`, `campus_id`, `effective_from`, `effective_to`, status CURRENT or HISTORICAL, `reason`, `placed_by_user_id`. |
+
+Database guarantees: composite `(organization_id, …)` keys keep every row inside one trust; the enrollment's record, school and student must agree (`uq_student_record_scope`); the enrollment's year must belong to the school **and** carry the configuration the enrollment records (`uq_academic_year_scope_config`, added to `academic_year`); a placement's class, stream and section must belong to that configuration and the section to the class named (`uq_academic_section_scope_class`, added to `academic_section`); one ACTIVE enrollment per school record (`live_marker`); one CURRENT placement per enrollment (`current_marker`); a reference is used once per school and year; an ended enrollment has a date and reason; dates never run backwards; a CURRENT placement is open and a HISTORICAL one closed. The two added keys are additive on School Foundation tables (no column or row changes). Downgrade refuses while either new table holds a row, and while custom roles hold the new permissions.
+
+## Behaviour
+
+* **Enrol** (`POST …/students/{id}/enrollments`): needs a live school record and `student_enrollment.manage`; the year must exist at this school (an unknown year and another school's year give the same `404`), be DRAFT or ACTIVE (`YEAR_NOT_OPEN`) and have a configuration (`YEAR_NOT_CONFIGURED`). `started_on` lies in the year and not before the record. A second active enrollment is `ENROLLMENT_EXISTS` (also the answer to a retry or a parallel twin); an enrollment may not overlap an earlier one (`ENROLLMENT_OVERLAP`). A placement may be sent with it (needs `student_placement.manage` too). Nothing is promoted, numbered or transferred.
+* **Place and change** (`POST …/enrollments/{id}/placements`): the first placement starts with the enrollment; a change must carry `expected_placement_version` and a reason, start after the current placement began and inside the year and enrollment, closes the current row the day before and adds the next. Any structure that is not an active part of the year's configuration gives one `422` whatever the cause. A section fixes its stream; a stream needs a class that allows streams; a campus must be assigned to the school on the date and, where the school configured campuses for the section, stream or class, be one of them.
+* **End** (`POST …/enrollments/{id}/end`): reason required; the date lies between the enrollment (and its current placement) and the earlier of the year's end and the record's end; the current placement closes with it. An ended enrollment cannot be edited, placed or ended again. The school record cannot end while an enrollment is ACTIVE (`ENROLLMENT_ACTIVE`, `students/service.py`).
+* **Read**: current (`…/enrollments/current`), one enrollment, the list (live by default; `include_history=true` needs `student_enrollment.history`), the placement history (needs history), and the students of a year (`…/academic-years/{year_id}/student-enrollments`, filters `class_id`, `stream_id`, `section_id`, `status`, `limit` ≤ 200, `offset`; ended or all need history). Responses carry identifiers only: no name, birth date or contact detail.
+* **Concurrency**: the student and enrollment rows are locked in a fixed order; database keys decide the last tie. Parallel enrolments give one `201`; parallel moves from one version give one `201`.
+
+## Permissions (not support-grantable; seeded to TENANT_SUPER_ADMIN only)
+
+`student_enrollment.view`, `student_enrollment.manage`, `student_enrollment.history`, `student_placement.manage`. Catalogue: 65.
+
+## Shared-file changes (for Acer integration)
+
+`authz/permissions.py` (+4 in the student block), `audit/events.py` (+2 subjects), `migrations/env.py` (+1 import), `api/students.py` (+8 routes; new `api/student_enrollment_schemas.py`), `students/service.py` (the `ENROLLMENT_ACTIVE` guard), `academics/models.py` (the two additive unique keys), `infrastructure/grants/student.ps1` (+2 tables, column-scoped updates, no DELETE). `CodedConflict` codes: `ENROLLMENT_EXISTS`, `ENROLLMENT_OVERLAP`, `ENROLLMENT_ENDED`, `ENROLLMENT_ACTIVE`, `ENROLLMENT_REFERENCE_TAKEN`, `YEAR_NOT_OPEN`, `YEAR_NOT_CONFIGURED`, `PLACEMENT_DATE_CONFLICT`. The OpenAPI snapshot under `web/` was **not** touched; Acer must regenerate it.
+
+## Open points
+
+* The rule "one ACTIVE enrollment per school record" is the chosen conflict rule (no other was supplied); pre-enrolling a student in a *future* year while the current one is active needs a product decision (promotion, STU-010 and later).
+* Class, section and stream `effective_to` are treated as inclusive here; the campus association and assignment rules keep their own exclusive end.
+* A section's stream and a class's `allows_streams` are checked by the service (the database proves ownership, class membership and configuration only).
+* Capacity is not enforced (SCH-026 and later activities).

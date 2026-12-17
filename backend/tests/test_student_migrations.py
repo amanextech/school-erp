@@ -1,4 +1,4 @@
-"""Student migration rehearsal: 0999 -> 0998 -> 0997 -> 0996 -> 0995 -> 0994 install, refuse to lose
+"""Student migration rehearsal: 0999 -> 0998 -> 0997 -> 0996 -> 0995 -> 0994 -> 0993 install, refuse to lose
 data on downgrade, and round-trip cleanly to the activated baseline (0035) on a disposable
 database (STU-IMPL-001 and STU-IMPL-002; AC-21 and AC-22)."""
 
@@ -35,9 +35,9 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
 ) -> None:
     config = _head_config(migrator_test_settings)
     command.upgrade(config, "head")
-    assert HEAD == "0994" and _revisions(migrator_engine) == ["0994"]
+    assert HEAD == "0993" and _revisions(migrator_engine) == ["0993"]
     assert STUDENT_TABLES <= _tables(migrator_engine)
-    assert _count(migrator_engine, PERMISSIONS) == 18
+    assert _count(migrator_engine, PERMISSIONS) == 22
     command.check(config)  # models and migrations agree
 
     tenant = sup.make_tenant(sessions, "MigStudent")
@@ -53,6 +53,17 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
          o=org, s=student, p=person)
 
     # Each revision refuses to drop a populated table and leaves the schema where it was.
+    with migrator_engine.begin() as connection:  # a stand-in row: only the guard is under test here
+        connection.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+        connection.execute(text(
+            "INSERT INTO student_enrollment (organization_id, school_id, student_id, student_school_record_id,"
+            " academic_year_id, config_id, status, started_on) VALUES (:o, :s, :st, 1, 1, 1, 'ACTIVE', '2026-04-01')"),
+            {"o": org, "s": school, "st": student})
+        connection.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+    with pytest.raises(RuntimeError, match="Cannot downgrade 0993"):
+        command.downgrade(config, BASELINE)
+    assert _revisions(migrator_engine) == ["0993"]
+    _run(migrator_engine, "DELETE FROM student_enrollment")
     _run(migrator_engine, "INSERT INTO school_register_policy (organization_id, school_id, readmission_gr_rule,"
          " basis_reference, effective_from, status) VALUES (:o, :s, 'CASE_BY_CASE', 'Synthetic basis', '2026-01-01', 'ACTIVE')",
          o=org, s=school)
@@ -78,7 +89,7 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
         command.downgrade(config, BASELINE)
     assert _revisions(migrator_engine) == ["0999"]
     command.upgrade(config, "head")
-    assert _revisions(migrator_engine) == ["0994"]
+    assert _revisions(migrator_engine) == ["0993"]
     _run(migrator_engine, "DELETE FROM audit_event WHERE subject_kind LIKE 'student%'")
     for table in ("student_school_record", "student"):
         _run(migrator_engine, f"DELETE FROM {table}")
@@ -89,8 +100,8 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
     assert not (STUDENT_TABLES & _tables(migrator_engine))
     assert _count(migrator_engine, PERMISSIONS) == 0
     command.upgrade(config, "head")
-    assert _revisions(migrator_engine) == ["0994"]
-    assert _count(migrator_engine, PERMISSIONS) == 18
+    assert _revisions(migrator_engine) == ["0993"]
+    assert _count(migrator_engine, PERMISSIONS) == 22
 
 
 def test_0994_keeps_existing_student_school_records_including_readmission_history(
@@ -113,7 +124,7 @@ def test_0994_keeps_existing_student_school_records_including_readmission_histor
          " started_on) VALUES (:o, :st, :s, 'ACTIVE', 'READMISSION', '2026-04-01')", o=org, st=student, s=school)
     before = _count(migrator_engine, "SELECT COUNT(*) FROM student_school_record")
     command.upgrade(config, "head")  # adds the key over the existing rows
-    assert _revisions(migrator_engine) == ["0994"] and before == 2
+    assert _revisions(migrator_engine) == ["0993"] and before == 2
     assert _count(migrator_engine, f"SELECT COUNT(*) FROM student_school_record WHERE student_id = {student}") == 2
     assert _count(migrator_engine, "SELECT COUNT(DISTINCT origin) FROM student_school_record") == 2
     command.downgrade(config, "0995")  # empty register tables: the key is removed, the records stay

@@ -181,6 +181,10 @@ class AcademicYear(Tracked, Base):
         ),
         UniqueConstraint("organization_id", "school_id", "id", name="uq_academic_year_scope"),
         UniqueConstraint("organization_id", "school_id", "year_code", name="uq_academic_year_code"),
+        # Lets dependants (STU-006 enrollments) prove the year's configuration.
+        UniqueConstraint(
+            "organization_id", "school_id", "id", "academic_config_id", name="uq_academic_year_scope_config"
+        ),
         CheckConstraint("status IN ('DRAFT', 'ACTIVE', 'CLOSED', 'ARCHIVED')", name="status"),
         CheckConstraint("ends_on >= starts_on", name="dates"),
         CheckConstraint(
@@ -534,6 +538,10 @@ class AcademicSection(Tracked, Base):
         ),
         UniqueConstraint(
             "organization_id", "school_id", "config_id", "id", name="uq_academic_section_scope"
+        ),
+        # Lets dependants (STU-006 placements) prove the section belongs to the class they name.
+        UniqueConstraint(
+            "organization_id", "school_id", "config_id", "id", "class_id", name="uq_academic_section_scope_class"
         ),
         UniqueConstraint(
             "organization_id",

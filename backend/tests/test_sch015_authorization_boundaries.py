@@ -70,6 +70,7 @@ TABLES = {
     "contact_id": "student_emergency_contact",
     "student_identifier_id": "student_identifier",
     "register_entry_id": "general_register_entry",
+    "student_enrollment_id": "student_enrollment",
 }
 BY_SEGMENT = {
     ("academic-templates", "template_id"): "academic_template",
@@ -157,7 +158,7 @@ class World:
         level = post(f"{d}/levels", {"level_code": "L1", "name": f"{MARK} level"})
         post(f"{d}/streams", {"stream_code": "ST1", "name": f"{MARK} stream"})
         klass = post(f"{d}/classes", {"class_code": "C1", "name": f"{MARK} class", "level_id": level.get("id")})
-        post(f"{d}/sections", {"class_id": klass.get("id"), "section_code": "A", "name": f"{MARK} sec"})
+        section = post(f"{d}/sections", {"class_id": klass.get("id"), "section_code": "A", "name": f"{MARK} sec"})
         subject = post("/subjects", {"subject_code": "ZZS", "name": f"{MARK} subject", "category": "CORE"})
         offering = post(f"{d}/curriculum-offerings", {"subject_id": subject.get("id")})
         group = post(f"{d}/subject-groups", {"group_code": "G1", "name": f"{MARK} group"})
@@ -244,6 +245,15 @@ class World:
             post(f"/students/{first['id']}/identifiers/allocate", {"registry": "ADMISSION_NO"})
             post(f"/students/{first['id']}/register", {})
             post(f"/students/{first['id']}/identifiers/allocate", {"registry": "GR_NO"})
+            # STU-006: a year on the draft configuration, an enrollment and its placement.
+            enrol_year = post("/academic-years", {
+                "year_code": f"{MARK}Y2", "name": f"{MARK}Y2", "starts_on": iso(TODAY + timedelta(days=201)),
+                "ends_on": iso(TODAY + timedelta(days=400)), "academic_config_id": draft["id"]})
+            enrolled = post(f"/students/{first['id']}/enrollments",
+                            {"academic_year_id": enrol_year.get("id"), "started_on": iso(TODAY + timedelta(days=201))})
+            if enrolled.get("id") and klass.get("id"):
+                post(f"/students/{first['id']}/enrollments/{enrolled['id']}/placements",
+                     {"class_id": klass["id"], "section_id": section.get("id")})
         post("/numbering-schemes", {"scheme_code": "NS", "reference_type": "CUSTOM", "padding_width": 3,
                                     "start_number": 1, "format_pattern": "{SEQ}", "reset_policy": "NEVER",
                                     "effective_from": today})

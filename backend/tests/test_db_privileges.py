@@ -256,6 +256,11 @@ APP_WRITES = {
          "finalized_by_user_id"} | COMMON,
     ),
     "register_readmission_decision": ("*", {"status", "consumed_by_entry_id"} | COMMON),
+    "student_enrollment": (
+        "*",
+        {"status", "ended_on", "end_reason", "ended_by_user_id", "enrollment_reference", "remarks"} | COMMON,
+    ),
+    "student_enrollment_placement": ("*", {"status", "effective_to"} | COMMON),
     "student_duplicate_case": (
         "*", {"status", "decided_by_user_id", "decided_at", "decision_reason"} | COMMON
     ),

@@ -38,6 +38,17 @@ from app.api.student_relationship_schemas import (
     PersonUpdateIn,
     PrimaryIn,
 )
+from app.api.student_enrollment_schemas import (
+    EnrollmentCreateIn,
+    EnrollmentEndIn,
+    EnrollmentListOut,
+    EnrollmentOut,
+    EnrollmentUpdateIn,
+    PlacementChangeIn,
+    PlacementListOut,
+    PlacementOut,
+    YearEnrollmentPageOut,
+)
 from app.api.student_register_schemas import (
     AllocateIn,
     AllocationOut,
@@ -92,6 +103,7 @@ from app.db.transaction import service_transaction
 from app.documents.storage import DEFAULT_MAX_UPLOAD_BYTES
 from app.organizations._guards import require_active_tenant_user
 from app.students import documents as doc_svc
+from app.students import enrollment as enr_svc
 from app.students import duplicates as dup_svc
 from app.students import register as reg_svc
 from app.students import relationships as rel_svc
@@ -1139,3 +1151,200 @@ def record_readmission_decision(
         )
         return _decision_out(row)
 
+
+
+# --- academic enrollment and placement history (STU-006) ----------------------------------------------
+
+
+def _placement_out(row) -> PlacementOut:
+    return PlacementOut(
+        id=row.id, enrollment_id=row.enrollment_id, class_id=row.class_id, stream_id=row.stream_id,
+        section_id=row.section_id, campus_id=row.campus_id, effective_from=row.effective_from,
+        effective_to=row.effective_to, status=row.status, reason=row.reason, created_at=row.created_at,
+        row_version=row.row_version,
+    )
+
+
+def _enrollment_out(view) -> EnrollmentOut:
+    e = view.enrollment
+    return EnrollmentOut(
+        id=e.id, student_id=e.student_id, student_school_record_id=e.student_school_record_id,
+        academic_year_id=e.academic_year_id, status=e.status, started_on=e.started_on, ended_on=e.ended_on,
+        end_reason=e.end_reason, enrollment_reference=e.enrollment_reference, remarks=e.remarks,
+        row_version=e.row_version,
+        current_placement=_placement_out(view.placement) if view.placement is not None else None,
+    )
+
+
+def _placement_input(body) -> enr_svc.PlacementInput:
+    return enr_svc.PlacementInput(
+        class_id=body.class_id, stream_id=body.stream_id, section_id=body.section_id,
+        campus_id=body.campus_id, effective_from=body.effective_from, reason=body.reason,
+    )
+
+
+@router.post(
+    "/students/{student_id}/enrollments", response_model=EnrollmentOut, status_code=status.HTTP_201_CREATED
+)
+def create_enrollment(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    payload: EnrollmentCreateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EnrollmentOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_enrollment.create")
+    with service_transaction(session):
+        view = enr_svc.create_enrollment(
+            session, ctx, organization_id, school_id, student_id,
+            academic_year_id=payload.academic_year_id, started_on=payload.started_on,
+            enrollment_reference=payload.enrollment_reference, remarks=payload.remarks,
+            placement=_placement_input(payload.placement) if payload.placement else None,
+        )
+        return _enrollment_out(view)
+
+
+@router.get("/students/{student_id}/enrollments", response_model=EnrollmentListOut)
+def list_student_enrollments(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    include_history: bool = Query(default=False),
+    academic_year_id: int | None = Query(default=None, ge=1),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EnrollmentListOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_enrollment.list")
+    views = enr_svc.list_enrollments(
+        session, ctx, organization_id, school_id, student_id,
+        include_history=include_history, academic_year_id=academic_year_id,
+    )
+    return EnrollmentListOut(items=[_enrollment_out(v) for v in views])
+
+
+@router.get("/students/{student_id}/enrollments/current", response_model=EnrollmentOut)
+def get_current_enrollment(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EnrollmentOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_enrollment.current")
+    return _enrollment_out(enr_svc.current_enrollment(session, ctx, organization_id, school_id, student_id))
+
+
+@router.get("/students/{student_id}/enrollments/{student_enrollment_id}", response_model=EnrollmentOut)
+def get_student_enrollment(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    student_enrollment_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EnrollmentOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_enrollment.get")
+    return _enrollment_out(
+        enr_svc.get_enrollment(session, ctx, organization_id, school_id, student_id, student_enrollment_id)
+    )
+
+
+@router.patch("/students/{student_id}/enrollments/{student_enrollment_id}", response_model=EnrollmentOut)
+def update_student_enrollment(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    student_enrollment_id: int,
+    payload: EnrollmentUpdateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EnrollmentOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_enrollment.update")
+    with service_transaction(session):
+        view = enr_svc.update_enrollment(
+            session, ctx, organization_id, school_id, student_id, student_enrollment_id,
+            expected_row_version=payload.expected_row_version,
+            fields=payload.model_dump(exclude_unset=True, exclude={"expected_row_version"}),
+        )
+        return _enrollment_out(view)
+
+
+@router.post("/students/{student_id}/enrollments/{student_enrollment_id}/end", response_model=EnrollmentOut)
+def end_student_enrollment(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    student_enrollment_id: int,
+    payload: EnrollmentEndIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EnrollmentOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_enrollment.end")
+    with service_transaction(session):
+        view = enr_svc.end_enrollment(
+            session, ctx, organization_id, school_id, student_id, student_enrollment_id,
+            expected_row_version=payload.expected_row_version, ended_on=payload.ended_on, reason=payload.reason,
+        )
+        return _enrollment_out(view)
+
+
+@router.get("/students/{student_id}/enrollments/{student_enrollment_id}/placements", response_model=PlacementListOut)
+def list_enrollment_placements(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    student_enrollment_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> PlacementListOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_placement.list")
+    rows = enr_svc.list_placements(session, ctx, organization_id, school_id, student_id, student_enrollment_id)
+    return PlacementListOut(items=[_placement_out(r) for r in rows])
+
+
+@router.post(
+    "/students/{student_id}/enrollments/{student_enrollment_id}/placements",
+    response_model=PlacementOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def place_enrolled_student(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    student_enrollment_id: int,
+    payload: PlacementChangeIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> PlacementOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_placement.create")
+    with service_transaction(session):
+        row = enr_svc.place_student(
+            session, ctx, organization_id, school_id, student_id, student_enrollment_id,
+            _placement_input(payload), expected_placement_version=payload.expected_placement_version,
+        )
+        return _placement_out(row)
+
+
+@router.get("/academic-years/{year_id}/student-enrollments", response_model=YearEnrollmentPageOut)
+def list_year_enrollments(
+    organization_id: int,
+    school_id: int,
+    year_id: int,
+    enrollment_status: str = Query(default="ACTIVE", alias="status"),
+    class_id: int | None = Query(default=None, ge=1),
+    stream_id: int | None = Query(default=None, ge=1),
+    section_id: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> YearEnrollmentPageOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_enrollment.year_list")
+    page = enr_svc.list_year_enrollments(
+        session, ctx, organization_id, school_id, year_id, status=enrollment_status,
+        class_id=class_id, stream_id=stream_id, section_id=section_id, limit=limit, offset=offset,
+    )
+    return YearEnrollmentPageOut(
+        total=page.total, limit=limit, offset=offset, items=[_enrollment_out(v) for v in page.items]
+    )

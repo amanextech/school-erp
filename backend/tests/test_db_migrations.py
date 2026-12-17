@@ -131,6 +131,8 @@ STUDENT_FOUNDATION = {
     "general_register_entry",
     "student_identifier",
     "school_register_policy",
+    "student_enrollment",
+    "student_enrollment_placement",
 }
 EVERYTHING = (
     HIERARCHY
