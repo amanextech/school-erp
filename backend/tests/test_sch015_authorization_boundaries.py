@@ -68,6 +68,8 @@ TABLES = {
     "student_id": "student",  # STUDENT FOUNDATION
     "relationship_id": "student_guardian_relationship",
     "contact_id": "student_emergency_contact",
+    "student_identifier_id": "student_identifier",
+    "register_entry_id": "general_register_entry",
 }
 BY_SEGMENT = {
     ("academic-templates", "template_id"): "academic_template",
@@ -230,6 +232,18 @@ class World:
                              "relationship_type": "MOTHER"})
             post(f"/students/{first['id']}/emergency-contacts",
                  {"new_person": {"full_name": f"{MARK} Contact"}, "relationship_label": "Uncle", "priority": 1})
+        if first.get("id"):
+            for registry, prefix in (("ADMISSION_NO", "ADM-"), ("GR_NO", "GR-")):
+                scheme = post("/numbering-schemes", {"scheme_code": registry[:3], "reference_type": registry,
+                                                     "prefix": prefix, "padding_width": 4, "start_number": 1,
+                                                     "format_pattern": "{PREFIX}{SEQ}", "reset_policy": "NEVER",
+                                                     "effective_from": iso(TODAY - timedelta(days=30))})
+                if scheme.get("id"):
+                    post(f"/numbering-schemes/{scheme['id']}/activate",
+                         {"expected_row_version": scheme.get("row_version", 1)})
+            post(f"/students/{first['id']}/identifiers/allocate", {"registry": "ADMISSION_NO"})
+            post(f"/students/{first['id']}/register", {})
+            post(f"/students/{first['id']}/identifiers/allocate", {"registry": "GR_NO"})
         post("/numbering-schemes", {"scheme_code": "NS", "reference_type": "CUSTOM", "padding_width": 3,
                                     "start_number": 1, "format_pattern": "{SEQ}", "reset_policy": "NEVER",
                                     "effective_from": today})

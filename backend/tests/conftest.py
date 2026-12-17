@@ -159,6 +159,10 @@ def scratch_table(migrator_engine: Engine) -> Iterator[str]:
 # by migration and stays.
 ORGANIZATION_TABLES = (
     # STUDENT FOUNDATION (children first)
+    "register_readmission_decision",
+    "general_register_entry",
+    "student_identifier",
+    "school_register_policy",
     "student_emergency_contact",
     "student_guardian_relationship",
     "related_person",
@@ -299,7 +303,9 @@ def _empty_organization_tables(engine: Engine) -> None:
             connection.execute(text("UPDATE legal_document_version SET supersedes_version_id = NULL"))
         for table in ORGANIZATION_TABLES:
             if table in present:
-                connection.execute(text(f"DELETE FROM {table}"))
+                # Self-referencing history tables: newest first, so no row outlives its referrer.
+                order = " ORDER BY id DESC" if table in ("general_register_entry", "student_identifier") else ""
+                connection.execute(text(f"DELETE FROM {table}{order}"))
 
 
 @pytest.fixture

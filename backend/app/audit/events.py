@@ -86,6 +86,10 @@ TENANT_SUBJECTS = frozenset(
         "related_person",
         "student_guardian_relationship",
         "student_emergency_contact",
+        "student_identifier",
+        "general_register_entry",
+        "school_register_policy",
+        "register_readmission_decision",
     }
 )
 PLATFORM_SUBJECTS = frozenset(

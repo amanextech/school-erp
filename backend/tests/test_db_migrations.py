@@ -127,6 +127,10 @@ STUDENT_FOUNDATION = {
     "related_person",
     "student_guardian_relationship",
     "student_emergency_contact",
+    "register_readmission_decision",
+    "general_register_entry",
+    "student_identifier",
+    "school_register_policy",
 }
 EVERYTHING = (
     HIERARCHY

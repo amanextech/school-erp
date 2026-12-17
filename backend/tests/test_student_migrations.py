@@ -1,4 +1,4 @@
-"""Student migration rehearsal: 0999 -> 0998 -> 0997 -> 0996 -> 0995 install, refuse to lose
+"""Student migration rehearsal: 0999 -> 0998 -> 0997 -> 0996 -> 0995 -> 0994 install, refuse to lose
 data on downgrade, and round-trip cleanly to the activated baseline (0035) on a disposable
 database (STU-IMPL-001 and STU-IMPL-002; AC-21 and AC-22)."""
 
@@ -20,6 +20,7 @@ STUDENT_TABLES = {
     "student", "student_school_record", "student_identity_version", "student_personal_detail",
     "student_sensitive_detail", "student_document", "student_document_version", "student_duplicate_case",
     "related_person", "student_guardian_relationship", "student_emergency_contact",
+    "student_identifier", "general_register_entry", "school_register_policy", "register_readmission_decision",
 }
 PERMISSIONS = "SELECT COUNT(*) FROM permission WHERE code LIKE 'student%'"
 
@@ -34,9 +35,9 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
 ) -> None:
     config = _head_config(migrator_test_settings)
     command.upgrade(config, "head")
-    assert HEAD == "0995" and _revisions(migrator_engine) == ["0995"]
+    assert HEAD == "0994" and _revisions(migrator_engine) == ["0994"]
     assert STUDENT_TABLES <= _tables(migrator_engine)
-    assert _count(migrator_engine, PERMISSIONS) == 13
+    assert _count(migrator_engine, PERMISSIONS) == 18
     command.check(config)  # models and migrations agree
 
     tenant = sup.make_tenant(sessions, "MigStudent")
@@ -52,6 +53,13 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
          o=org, s=student, p=person)
 
     # Each revision refuses to drop a populated table and leaves the schema where it was.
+    _run(migrator_engine, "INSERT INTO school_register_policy (organization_id, school_id, readmission_gr_rule,"
+         " basis_reference, effective_from, status) VALUES (:o, :s, 'CASE_BY_CASE', 'Synthetic basis', '2026-01-01', 'ACTIVE')",
+         o=org, s=school)
+    with pytest.raises(RuntimeError, match="Cannot downgrade 0994"):
+        command.downgrade(config, BASELINE)
+    assert _revisions(migrator_engine) == ["0994"]
+    _run(migrator_engine, "DELETE FROM school_register_policy")
     with pytest.raises(RuntimeError, match="Cannot downgrade 0995"):
         command.downgrade(config, BASELINE)
     assert _revisions(migrator_engine) == ["0995"]
@@ -70,7 +78,7 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
         command.downgrade(config, BASELINE)
     assert _revisions(migrator_engine) == ["0999"]
     command.upgrade(config, "head")
-    assert _revisions(migrator_engine) == ["0995"]
+    assert _revisions(migrator_engine) == ["0994"]
     _run(migrator_engine, "DELETE FROM audit_event WHERE subject_kind LIKE 'student%'")
     for table in ("student_school_record", "student"):
         _run(migrator_engine, f"DELETE FROM {table}")
@@ -81,5 +89,5 @@ def test_student_revisions_round_trip_and_refuse_to_drop_records(
     assert not (STUDENT_TABLES & _tables(migrator_engine))
     assert _count(migrator_engine, PERMISSIONS) == 0
     command.upgrade(config, "head")
-    assert _revisions(migrator_engine) == ["0995"]
-    assert _count(migrator_engine, PERMISSIONS) == 13
+    assert _revisions(migrator_engine) == ["0994"]
+    assert _count(migrator_engine, PERMISSIONS) == 18

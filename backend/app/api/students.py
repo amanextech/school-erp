@@ -38,6 +38,29 @@ from app.api.student_relationship_schemas import (
     PersonUpdateIn,
     PrimaryIn,
 )
+from app.api.student_register_schemas import (
+    AllocateIn,
+    AllocationOut,
+    CorrectIn,
+    DecisionIn,
+    DecisionListOut,
+    DecisionOut,
+    EntryCreateIn,
+    EntryListOut,
+    EntryOut,
+    ExitIn,
+    FinalizeIn,
+    IdentifierListOut,
+    IdentifierOut,
+    ManualIssueIn,
+    PolicyIn,
+    PolicyListOut,
+    PolicyOut,
+    ReadmissionEvaluationOut,
+    RegistryStatusListOut,
+    RegistryStatusOut,
+    SchemeSummaryOut,
+)
 from app.api.student_schemas import (
     CandidateOut,
     DocumentDetailOut,
@@ -70,6 +93,7 @@ from app.documents.storage import DEFAULT_MAX_UPLOAD_BYTES
 from app.organizations._guards import require_active_tenant_user
 from app.students import documents as doc_svc
 from app.students import duplicates as dup_svc
+from app.students import register as reg_svc
 from app.students import relationships as rel_svc
 from app.students import service as svc
 from app.students.service import UNSET, StudentView
@@ -820,3 +844,298 @@ def end_emergency_contact(
             expected_row_version=payload.expected_row_version, ended_on=payload.ended_on,
         )
         return _contact_out(row, _person_of(session, row), False)
+
+
+# --- STU-004, STU-005, STU-018, STU-019: numbers, General Register, readmission gate ---
+
+
+def _identifier_out(row) -> IdentifierOut:
+    return IdentifierOut(
+        id=row.id, student_id=row.student_id, student_school_record_id=row.student_school_record_id,
+        registry=row.registry_type, value=row.identifier_value, status=row.status, source=row.source,
+        effective_on=row.effective_on, superseded_on=row.superseded_on,
+        replaces_identifier_id=row.replaces_identifier_id, reason=row.reason, row_version=row.row_version,
+    )
+
+
+def _entry_out(view) -> EntryOut:
+    e = view.entry
+    return EntryOut(
+        id=e.id, student_id=e.student_id, student_school_record_id=e.student_school_record_id,
+        registered_on=e.registered_on, status=view.status, exit_on=e.exit_on, exit_reference=e.exit_reference,
+        admission_number=view.admission_number, gr_number=view.gr_number,
+        admission_identifier_id=e.admission_identifier_id, gr_identifier_id=e.gr_identifier_id,
+        previous_entry_id=e.previous_entry_id, readmission_rule=e.readmission_rule,
+        readmission_basis=e.readmission_basis, readmission_policy_id=e.readmission_policy_id,
+        finalized=e.finalized_at is not None, finalized_at=e.finalized_at, row_version=e.row_version,
+    )
+
+
+def _policy_out(row) -> PolicyOut:
+    return PolicyOut(
+        id=row.id, readmission_gr_rule=row.readmission_gr_rule, basis_reference=row.basis_reference,
+        effective_from=row.effective_from, status=row.status, retired_on=row.retired_on,
+        row_version=row.row_version,
+    )
+
+
+def _decision_out(row) -> DecisionOut:
+    return DecisionOut(
+        id=row.id, student_id=row.student_id, previous_entry_id=row.previous_entry_id, decision=row.decision,
+        reason=row.reason, basis_reference=row.basis_reference, status=row.status,
+        consumed_by_entry_id=row.consumed_by_entry_id, decided_by_user_id=row.decided_by_user_id,
+        created_at=row.created_at,
+    )
+
+
+@router.get("/student-registries", response_model=RegistryStatusListOut)
+def student_registries(
+    organization_id: int,
+    school_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> RegistryStatusListOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_registry.list")
+    items = []
+    for r in reg_svc.registry_status(session, ctx, organization_id, school_id):
+        scheme = None
+        if r.scheme is not None:
+            scheme = SchemeSummaryOut(
+                id=r.scheme.id, scheme_code=r.scheme.scheme_code, version_number=r.scheme.version_number,
+                format_pattern=r.scheme.format_pattern, reset_policy=r.scheme.reset_policy,
+                effective_from=r.scheme.effective_from, effective_to=r.scheme.effective_to,
+            )
+        items.append(RegistryStatusOut(registry=r.registry, scheme=scheme, issued_count=r.issued_count))
+    return RegistryStatusListOut(items=items)
+
+
+@router.get("/student-register-policy", response_model=PolicyListOut)
+def get_register_policy(
+    organization_id: int,
+    school_id: int,
+    include_history: bool = Query(default=False),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> PolicyListOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_register_policy.list")
+    rows = reg_svc.get_register_policy(session, ctx, organization_id, school_id, include_history=include_history)
+    return PolicyListOut(items=[_policy_out(r) for r in rows])
+
+
+@router.put("/student-register-policy", response_model=PolicyOut)
+def set_register_policy(
+    organization_id: int,
+    school_id: int,
+    payload: PolicyIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> PolicyOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_register_policy.set")
+    with service_transaction(session):
+        row = reg_svc.set_register_policy(
+            session, ctx, organization_id, school_id, readmission_gr_rule=payload.readmission_gr_rule,
+            basis_reference=payload.basis_reference, effective_from=payload.effective_from,
+        )
+        return _policy_out(row)
+
+
+@router.get("/students/{student_id}/identifiers", response_model=IdentifierListOut)
+def list_identifiers(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    include_history: bool = Query(default=False),
+    as_of: date | None = Query(default=None),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> IdentifierListOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_identifier.list")
+    rows = reg_svc.list_identifiers(
+        session, ctx, organization_id, school_id, student_id, include_history=include_history, as_of=as_of
+    )
+    return IdentifierListOut(items=[_identifier_out(r) for r in rows])
+
+
+@router.post("/students/{student_id}/identifiers/allocate", response_model=AllocationOut)
+def allocate_identifier(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    payload: AllocateIn,
+    response: Response,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> AllocationOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_identifier.allocate")
+    with service_transaction(session):
+        row, created = reg_svc.allocate_identifier(
+            session, ctx, organization_id, school_id, student_id, payload.registry,
+            effective_on=payload.effective_on,
+        )
+        response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        return AllocationOut(identifier=_identifier_out(row), allocated_now=created)
+
+
+@router.post(
+    "/students/{student_id}/identifiers/manual", response_model=IdentifierOut, status_code=status.HTTP_201_CREATED
+)
+def issue_manual_identifier(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    payload: ManualIssueIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> IdentifierOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_identifier.manual")
+    with service_transaction(session):
+        row = reg_svc.issue_manual_identifier(
+            session, ctx, organization_id, school_id, student_id, payload.registry,
+            value=payload.value, reason=payload.reason, effective_on=payload.effective_on,
+        )
+        return _identifier_out(row)
+
+
+@router.post("/students/{student_id}/identifiers/{student_identifier_id}/correct", response_model=IdentifierOut)
+def correct_identifier(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    student_identifier_id: int,
+    payload: CorrectIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> IdentifierOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_identifier.correct")
+    with service_transaction(session):
+        row = reg_svc.correct_identifier(
+            session, ctx, organization_id, school_id, student_id, student_identifier_id,
+            expected_row_version=payload.expected_row_version, new_value=payload.new_value, reason=payload.reason,
+        )
+        return _identifier_out(row)
+
+
+@router.get("/students/{student_id}/register", response_model=EntryListOut)
+def list_register(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    as_of: date | None = Query(default=None),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EntryListOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_register.list")
+    views = reg_svc.list_register(session, ctx, organization_id, school_id, student_id, as_of=as_of)
+    return EntryListOut(items=[_entry_out(v) for v in views])
+
+
+@router.post("/students/{student_id}/register", response_model=EntryOut, status_code=status.HTTP_201_CREATED)
+def establish_register_entry(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    payload: EntryCreateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EntryOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_register.create")
+    with service_transaction(session):
+        entry = reg_svc.establish_register_entry(
+            session, ctx, organization_id, school_id, student_id, registered_on=payload.registered_on
+        )
+        return _entry_out(reg_svc.entry_view(session, entry))
+
+
+@router.post("/students/{student_id}/register/{register_entry_id}/exit", response_model=EntryOut)
+def record_register_exit(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    register_entry_id: int,
+    payload: ExitIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EntryOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_register.exit")
+    with service_transaction(session):
+        entry = reg_svc.record_exit_reference(
+            session, ctx, organization_id, school_id, student_id, register_entry_id,
+            expected_row_version=payload.expected_row_version, kind=payload.kind, exit_on=payload.exit_on,
+            reference=payload.reference,
+        )
+        return _entry_out(reg_svc.entry_view(session, entry))
+
+
+@router.post("/students/{student_id}/register/{register_entry_id}/finalize", response_model=EntryOut)
+def finalize_register_entry(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    register_entry_id: int,
+    payload: FinalizeIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> EntryOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_register.finalize")
+    with service_transaction(session):
+        entry = reg_svc.finalize_entry(
+            session, ctx, organization_id, school_id, student_id, register_entry_id,
+            expected_row_version=payload.expected_row_version,
+        )
+        return _entry_out(reg_svc.entry_view(session, entry))
+
+
+@router.get("/students/{student_id}/register-readmission", response_model=ReadmissionEvaluationOut)
+def evaluate_readmission(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> ReadmissionEvaluationOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_register.evaluate")
+    state, live, current = reg_svc.evaluate_readmission(session, ctx, organization_id, school_id, student_id)
+    prev = reg_svc.entry_view(session, state.previous) if state.previous is not None else None
+    return ReadmissionEvaluationOut(
+        student_id=student_id, state=state.state, decision_required=state.state == "DECISION_REQUIRED",
+        resolved_rule=state.rule, previous_entry_id=state.previous.id if state.previous else None,
+        previous_admission_number=prev.admission_number if prev else None,
+        previous_gr_number=prev.gr_number if prev else None,
+        policy=_policy_out(state.policy) if state.policy is not None else None,
+        decision=_decision_out(state.decision) if state.decision is not None else None,
+        live_record_id=live.id if live is not None else None, live_record_has_entry=current is not None,
+    )
+
+
+@router.get("/students/{student_id}/register-decisions", response_model=DecisionListOut)
+def list_readmission_decisions(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> DecisionListOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_register_decision.list")
+    rows = reg_svc.list_readmission_decisions(session, ctx, organization_id, school_id, student_id)
+    return DecisionListOut(items=[_decision_out(r) for r in rows])
+
+
+@router.post(
+    "/students/{student_id}/register-decisions", response_model=DecisionOut, status_code=status.HTTP_201_CREATED
+)
+def record_readmission_decision(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    payload: DecisionIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> DecisionOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_register_decision.create")
+    with service_transaction(session):
+        row = reg_svc.record_readmission_decision(
+            session, ctx, organization_id, school_id, student_id, previous_entry_id=payload.previous_entry_id,
+            decision=payload.decision, reason=payload.reason, basis_reference=payload.basis_reference,
+        )
+        return _decision_out(row)
+

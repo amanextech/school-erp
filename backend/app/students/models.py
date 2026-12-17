@@ -78,6 +78,11 @@ class StudentSchoolRecord(Tracked, Base):
             name="fk_student_record_school",
         ),
         UniqueConstraint("organization_id", "id", name="uq_student_record_org_id"),
+        # Lets rows that hang off a record (identifiers, register entries) prove at the database
+        # that they name the record's own school and student (added by revision 0994).
+        UniqueConstraint(
+            "organization_id", "id", "school_id", "student_id", name="uq_student_record_scope"
+        ),
         # At most one live relationship per student and school; a readmission is a new row.
         UniqueConstraint(
             "organization_id", "student_id", "school_id", "live_marker", name="uq_student_record_live"

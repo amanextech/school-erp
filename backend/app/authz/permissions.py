@@ -67,6 +67,11 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "student_relationship.view": ("View parents, guardians and emergency contacts of students", True),
     "student_relationship.manage": ("Maintain related persons, guardian relationships and emergency contacts", True),
     "student_relationship.verify": ("Record verification of a guardian relationship", True),
+    "student_identifier.view": ("View student admission and GR numbers and register entries", True),
+    "student_identifier.allocate": ("Issue admission and GR numbers from the school's numbering schemes", True),
+    "student_identifier.correct": ("Correct or manually issue a student's admission or GR number with a recorded reason", True),
+    "student_register.manage": ("Establish, finalize and record exit references on General Register entries", True),
+    "student_register.decide": ("Set the school's GR rule for returning students and decide individual cases", True),
     # --- END STUDENT FOUNDATION ---
 }
 

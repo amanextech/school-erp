@@ -248,6 +248,14 @@ APP_WRITES = {
     "student_emergency_contact": (
         "*", {"relationship_label", "priority", "is_authorized_pickup", "status", "ended_on"} | COMMON
     ),
+    "student_identifier": ("*", {"status", "superseded_on"} | COMMON),
+    "school_register_policy": ("*", {"status", "retired_on"} | COMMON),
+    "general_register_entry": (
+        "*",
+        {"admission_identifier_id", "gr_identifier_id", "status", "exit_on", "exit_reference", "finalized_at",
+         "finalized_by_user_id"} | COMMON,
+    ),
+    "register_readmission_decision": ("*", {"status", "consumed_by_entry_id"} | COMMON),
     "student_duplicate_case": (
         "*", {"status", "decided_by_user_id", "decided_at", "decision_reason"} | COMMON
     ),

@@ -36,6 +36,11 @@ class Conflict(ServiceError):
     default_reason = "CONFLICT"
 
 
+class CodedConflict(Conflict):
+    """A conflict the caller can act on: ``reason`` is a stable public code (for example
+    ``REGISTER_DECISION_REQUIRED``) returned as the error ``code``."""
+
+
 class LastAdministrator(Conflict):
     """The change would leave an organization or the platform without an administrator."""
 

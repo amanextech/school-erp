@@ -47,6 +47,7 @@ from app.legal import activation as legal_activation
 from app.security_headers import apply_security_headers
 from app.errors import (
     AccessDenied,
+    CodedConflict,
     Conflict,
     InvalidInput,
     LegalRequirement,
@@ -283,6 +284,10 @@ def create_app(
     @app.exception_handler(Conflict)
     def _handle_conflict(request: Request, exc: Conflict) -> JSONResponse:
         return _envelope(request, status.HTTP_409_CONFLICT, "CONFLICT", str(exc))
+
+    @app.exception_handler(CodedConflict)
+    def _handle_coded_conflict(request: Request, exc: CodedConflict) -> JSONResponse:
+        return _envelope(request, status.HTTP_409_CONFLICT, exc.reason or "CONFLICT", str(exc))
 
     @app.exception_handler(LegalRequirement)
     def _handle_legal_requirement(request: Request, exc: LegalRequirement) -> JSONResponse:

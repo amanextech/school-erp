@@ -104,3 +104,60 @@ Database guarantees: composite `(organization_id, …)` foreign keys (no cross-t
 
 * Automatic reuse of valid relationships at readmission or enrolment is **not** implemented (no readmission workflow in scope); the rows are keyed to the canonical student and person, so they can be reused later.
 * Multiple primary contacts per student are not supported (initial model).
+
+---
+
+# Addendum — STU-IMPL-003: institutional numbering and the General Register (STU-004, STU-005, STU-018, STU-019)
+
+**Status:** implemented and verified on disposable infrastructure; not activated; not accepted. Migration `0994` (chain `0035 → 0999 → 0998 → 0997 → 0996 → 0995 → 0994`). Persistent `school_erp_dev` stays at `0995` (activated under MIG-STU-001); `0994` is a candidate.
+
+## What is reused, what is new
+
+* **Reused (SCH-031):** formats, prefixes, padding, reset rules, effective dates, versions, the row-locked counter, idempotent allocation and the per-school duplicate check all stay in `app/numbering`. Schemes are configured with the existing `numbering-schemes` routes (`numbering.manage`) using reference types `ADMISSION_NO` and `GR_NO`. Each reference type has its **own counter**, so the two registries never share a sequence.
+* **New (student side only):** who holds an issued number, how a number is corrected, the register entry of each school record, and the readmission decision gate. No counter, format engine or sequence logic was added.
+
+## Model (`0994`)
+
+| Table | Purpose |
+|---|---|
+| `student_identifier` | One issued number (`registry_type` ADMISSION_NO or GR_NO) at one school, for one student and school record. Source `ALLOCATED` (links the SCH-031 allocation), `MANUAL` (exception, reason required) or `CORRECTION` (reason and `replaces_identifier_id` required). Status `CURRENT` or `SUPERSEDED`. A value is unique per school and registry **forever** (never reused, even after a correction); one current number per record and registry. |
+| `general_register_entry` | One entry per school record (a readmission is a new record and so a new entry). Links admission and GR identifiers, `registered_on`, status `ACTIVE` / `WITHDRAWN` / `TRANSFERRED` with `exit_on` and an opaque `exit_reference` for the later workflow, `previous_entry_id` (readmission reference), the rule applied (`REUSE_PREVIOUS`, `ALLOCATE_NEW`, `NOT_APPLICABLE`) and its basis (`POLICY`, `DECISION`, `NOT_APPLICABLE`), and `finalized_at`. |
+| `school_register_policy` | The school's approved GR rule for returning students (`REUSE_PREVIOUS`, `ALLOCATE_NEW`, `CASE_BY_CASE`) with a mandatory `basis_reference`. At most one active; a change retires the earlier one. Absent means **undefined**: nothing is assumed. |
+| `register_readmission_decision` | An authorized decision (`REUSE_PREVIOUS` / `ALLOCATE_NEW`) for one earlier entry, with reason, basis and actor. One live decision per entry; replaceable until used, then bound to the new entry. |
+
+Revision `0994` also adds `uq_student_record_scope (organization_id, id, school_id, student_id)` on `student_school_record`, so identifiers and entries prove at the database that they name the record's own school and student. Composite `(organization_id, …)` foreign keys block cross-trust links. Downgrade refuses while any of the four tables holds a row, and while custom roles hold the new permissions.
+
+## Behaviour
+
+* **Allocation** (`POST …/students/{id}/identifiers/allocate`): needs a live school record, picks the school's active scheme for the registry on the effective date, asks SCH-031 for the next number (idempotency key derived from record and registry) and records the holder. Asking again returns the same number (`200`, `allocated_now=false`). Nothing is issued when a student is created. A GR number needs the register entry first. With no active scheme the answer is `NUMBERING_SCHEME_REQUIRED`.
+* **Concurrency:** the student row is locked (same student twice gives one number), the engine locks the counter (different students get distinct, gap-free numbers). The very first number of a counter may be answered `409` "the data was busy; try again" (engine-level lock race on counter creation): retrying the request is safe.
+* **Manual exception and correction** need `student_identifier.correct` and a reason. A correction ends the old row (`superseded_on`) and adds the next; register entries follow the current number; history answers `as_of` any date. A finalized entry no longer changes, and neither do its numbers (`REGISTER_FINALIZED`).
+* **Readmission gate:** a returning student keeps the same `student_id`. When the earlier entry holds a GR number, establishing the new entry needs either an active fixed school rule or an unused authorized decision; otherwise `409 REGISTER_DECISION_REQUIRED` (nothing is created). `REUSE_PREVIOUS` links the earlier GR identifier; `ALLOCATE_NEW` leaves the GR to be issued by the allocation route. A fixed rule cannot be overridden by a case decision. With no earlier GR number the entry is `NOT_APPLICABLE`.
+* Exit references (`…/register/{id}/exit`) and `finalize` record that a later workflow ended or closed the entry; they decide nothing. The withdrawal, transfer and readmission workflows themselves are not implemented here.
+
+## Permissions (not support-grantable; seeded to TENANT_SUPER_ADMIN only)
+
+`student_identifier.view`, `student_identifier.allocate`, `student_identifier.correct` (also needed for manual exceptions), `student_register.manage` (entries, exit references, finalize), `student_register.decide` (school rule and case decisions). Catalogue: 61.
+
+## Endpoints (school-scoped prefix as above)
+
+`GET /student-registries`; `GET|PUT /student-register-policy`; `GET /students/{id}/identifiers` (`include_history`, `as_of`); `POST …/identifiers/allocate`; `POST …/identifiers/manual`; `POST …/identifiers/{student_identifier_id}/correct`; `GET|POST /students/{id}/register` (`as_of`); `POST …/register/{register_entry_id}/exit|finalize`; `GET /students/{id}/register-readmission`; `GET|POST /students/{id}/register-decisions`. Responses carry numbers and dates only; no name, birth date or contact detail.
+
+## Unresolved regulatory configuration
+
+No board-, state- or trust-specific GR rule is built in. Until a school records its rule (or an authorized case decision), every returning student whose earlier entry holds a GR number is held at `REGISTER_DECISION_REQUIRED`. The Product Owner or school must supply the governing rule and its citation (the `basis_reference`) per school. How admission numbers behave at readmission is likewise unspecified here: a new record may be issued a new admission number through the ordinary allocation route.
+
+## Shared-file changes (for Acer integration)
+
+`authz/permissions.py` (+5 in the student block), `audit/events.py` (+4 subjects), `migrations/env.py` (+1 import), `api/students.py` (+13 routes; new `api/student_register_schemas.py`), `students/models.py` (one unique constraint), `errors.py` (+`CodedConflict`) and `main.py` (+1 handler): a `CodedConflict` returns its stable `reason` as the error `code` (for example `REGISTER_DECISION_REQUIRED`, `REGISTER_FINALIZED`, `IDENTIFIER_VALUE_TAKEN`, `NUMBERING_SCHEME_REQUIRED`, `REGISTER_ENTRY_REQUIRED`) so the frontend can act on it; all other conflicts still return `CONFLICT`. `infrastructure/grants/student.ps1` (+4 tables). The OpenAPI snapshot under `web/` was **not** touched; Acer must regenerate it.
+
+## Open points
+
+* A manual number equal to what a scheme would later issue makes the allocation fail closed (`IDENTIFIER_VALUE_TAKEN`) rather than skip; resolution is a new scheme version (the engine's existing rule).
+* `allocation_id` is a single-column foreign key (SCH-031 has no `(organization_id, id)` key); its tenancy is enforced by the service, while student, school and record tenancy are enforced by the database.
+
+## Verification (STU-IMPL-003, disposable MariaDB only)
+
+* New module `tests/test_student_register.py`: 14 tests (per-school and per-registry independence, idempotent allocation, real parallel allocation, configuration change not rewriting issued numbers, corrections and history, manual exception, authorization and tenancy, database guards, exit and finalize, readmission decision and school rule, audit, no identifier on profile schemas).
+* One focused run of 1,184 tests passed (0 failed): the new module, `test_students_foundation`, `test_student_relationships`, `test_db_migrations`, `test_db_privileges`, `test_org_boundaries`, `test_sch015_authorization_boundaries`, `test_school_foundation_007`, `_r1`, `_r2`. A separate run of `test_student_migrations`, the two catalogue unit tests, `test_migration_graph` and `test_audit_records`: 57 passed. `alembic check` was clean at `0994`. No full regression was run.
+* Read-only schema preflight against persistent `school_erp_dev`: actual revision `0995`; status BEHIND (this checkout's head is the unactivated candidate `0994`), as expected. Nothing was migrated or written.
