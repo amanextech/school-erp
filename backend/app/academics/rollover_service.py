@@ -38,7 +38,7 @@ from app.academics.planning_models import (
 )
 from app.academics.planning_service import clone_planning_associations
 from app.academics.rollover_models import AcademicRolloverRun
-from app.academics.service import _clone_config_hierarchy, _retired_master_skips
+from app.academics.service import _clone_config_hierarchy, _retired_master_skips, assert_year_dates_free
 from app.audit.events import tenant_event
 from app.authz.access import lock_organization, resolve
 from app.authz.context import AuthContext
@@ -319,6 +319,14 @@ def preview_academic_rollover(
         is not None
     ):
         conflicts.append({"code": "DESTINATION_CONFIG_EXISTS", "message": f"Academic config '{dst_cfg_code}' already exists."})
+    try:
+        # SCH-POLICY-002: the destination succeeds the source, so it may not share dates with it.
+        assert_year_dates_free(
+            session, organization_id, school_id, starts_on=destination_starts_on, ends_on=destination_ends_on,
+            lineage=src_cfg.config_code.casefold(), effective=False, successor_of=src_year.id, lock=False,
+        )
+    except Conflict as exc:
+        conflicts.append({"code": "DESTINATION_YEAR_OVERLAP", "message": str(exc)})
 
     eligible_counts: dict[str, int] = {
         "levels": len(session.scalars(select(AcademicLevel.id).where(AcademicLevel.config_id == src_cfg.id)).all()),
@@ -716,6 +724,10 @@ def execute_academic_rollover(
         is not None
     ):
         raise Conflict(f"Destination academic config '{dst_cfg_code}' already exists.")
+    assert_year_dates_free(
+        session, organization_id, school_id, starts_on=destination_starts_on, ends_on=destination_ends_on,
+        lineage=src_cfg.config_code.casefold(), effective=False, successor_of=src_year.id,
+    )
 
     # 1. Create destination SchoolAcademicConfig in DRAFT state
     # Half-open [effective_from, effective_to) requires +1 day on inclusive destination_ends_on

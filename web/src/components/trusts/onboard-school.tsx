@@ -20,16 +20,15 @@ import {
   type Organization,
   type School,
 } from "@/lib/api/organizations";
-import { emailError } from "@/lib/format";
+import { emailError, INSTITUTION_TIME_ZONE } from "@/lib/format";
 import { newKey } from "@/lib/organization";
 
-import { FirstAdminForm, TimezoneField } from "./common";
+import { FirstAdminForm, TimezoneNote } from "./common";
 
 const EMPTY = {
   school_code: "",
   legal_name: "",
   display_name: "",
-  timezone: "Asia/Kolkata",
   contact_email: "",
   contact_phone: "",
   contact_address: "",
@@ -74,7 +73,7 @@ export function OnboardSchool() {
       school_code: values.school_code.trim(),
       legal_name: values.legal_name.trim(),
       display_name: values.display_name.trim(),
-      timezone: values.timezone.trim(),
+      timezone: INSTITUTION_TIME_ZONE,
       contact_email: values.contact_email.trim(),
       contact_phone: values.contact_phone.trim() || null,
       contact_address: values.contact_address.trim() || null,
@@ -83,7 +82,6 @@ export function OnboardSchool() {
     if (!body.school_code) problems.school_code = "Enter a school code.";
     if (!body.legal_name) problems.legal_name = "Enter the legal name.";
     if (!body.display_name) problems.display_name = "Enter the display name.";
-    if (!body.timezone) problems.timezone = "Choose a time zone.";
     const email = emailError(body.contact_email);
     if (email) problems.contact_email = email;
     setErrors(problems);
@@ -160,7 +158,7 @@ export function OnboardSchool() {
           <FormField label="Display name" error={errors.display_name} hint="Shown on screens.">
             {(props) => <Input {...props} maxLength={200} disabled={stuck} value={values.display_name} onChange={(e) => set("display_name")(e.target.value)} />}
           </FormField>
-          <TimezoneField value={values.timezone} onChange={set("timezone")} error={errors.timezone} disabled={stuck} />
+          <TimezoneNote />
           <FormField label="Contact email" error={errors.contact_email}>
             {(props) => <Input {...props} type="email" maxLength={254} disabled={stuck} value={values.contact_email} onChange={(e) => set("contact_email")(e.target.value)} />}
           </FormField>

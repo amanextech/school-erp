@@ -106,12 +106,8 @@ def test_sch011_years_terms_calendars_and_timezone(sessions: Sessions) -> None:
     c1 = _client_for(sessions)
     c1.cookies.set("school_erp_session", _bind_and_issue(sessions, p1.user_id, "cal-sess"))
 
-    # Set School timezone override
-    tz_patch = c1.patch(
-        f"/api/v1/organizations/{org_id}/schools/{s1.id}",
-        json={"expected_row_version": s1.row_version, "timezone": "America/New_York"},
-    )
-    assert tz_patch.status_code == 200
+    # A School timezone override older than the IST policy (DEC-IST-001): no operation creates one now.
+    sup.sql(sessions, "UPDATE school SET timezone = 'America/New_York' WHERE id = :i", i=s1.id)
 
     # Invalid dates refused
     bad_yr = c1.post(

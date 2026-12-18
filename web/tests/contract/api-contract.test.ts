@@ -5,12 +5,16 @@
  */
 import { describe, expect, it } from "vitest";
 
+import * as academics from "@/lib/api/academics";
+import * as curriculum from "@/lib/api/curriculum";
 import * as auth from "@/lib/api/auth";
 import * as legal from "@/lib/api/legal";
 import * as gov from "@/lib/api/governance-register";
 import * as docs from "@/lib/api/trust-documents";
 import * as tpl from "@/lib/api/trust-templates";
 import * as brand from "@/lib/api/trust-branding";
+import * as campuses from "@/lib/api/campuses";
+import * as assignments from "@/lib/api/campus-assignments";
 import * as legalEntity from "@/lib/api/legal-entity";
 import * as api from "@/lib/api/organizations";
 import * as platform from "@/lib/api/platform";
@@ -37,6 +41,73 @@ const version = { expected_row_version: 1, reason: "r" };
 const scope = { scope_type: "TENANT" as const, school_id: null };
 
 const CALLS: [string, () => Promise<unknown>][] = [
+  // SCH-010 / SCH-011: academic boards, templates, years and calendars.
+  ["listBoards (academics)", () => academics.listBoards(1, 2)],
+  ["listTemplateVersions (academics)", () => academics.listTemplateVersions(1, 2, 3)],
+  ["listConfigs (academics)", () => academics.listConfigs(1, 2)],
+  ["createConfig (academics)", () => academics.createConfig(1, 2, { config_code: "STD", name: "Standard", effective_from: "2026-04-01", effective_to: null, source_board_id: 1, source_config_id: null })],
+  ["createConfigFromTemplate (academics)", () => academics.createConfigFromTemplate(1, 2, { config_code: "STD", name: "Standard", effective_from: "2026-04-01", effective_to: null, template_version_id: 7, activate: true })],
+  ["activateConfig (academics)", () => academics.activateConfig(1, 2, 3, 1)],
+  ["getConfig (academics)", () => academics.getConfig(1, 2, 3, "2026-04-01")],
+  ["updateConfig (academics)", () => academics.updateConfig(1, 2, 3, 1, { name: "Renamed" })],
+  ["archiveConfig (academics)", () => academics.archiveConfig(1, 2, 3, 1)],
+  ["listDepartments (academics)", () => academics.listDepartments(1, 2)],
+  ["createDepartment (academics)", () => academics.createDepartment(1, 2, { department_code: "SCI", name: "Science", description: null, display_order: 1 })],
+  ["updateDepartment (academics)", () => academics.updateDepartment(1, 2, 4, 1, { status: "INACTIVE" })],
+  ["createUnit levels (academics)", () => academics.createUnit(1, 2, 3, "levels", { level_code: "PRI", name: "Primary", display_order: 1 })],
+  ["updateUnit levels (academics)", () => academics.updateUnit(1, 2, 3, "levels", 6, 1, { status: "INACTIVE" })],
+  ["createUnit streams (academics)", () => academics.createUnit(1, 2, 3, "streams", { stream_code: "SCI", name: "Science", display_order: 1 })],
+  ["updateUnit streams (academics)", () => academics.updateUnit(1, 2, 3, "streams", 6, 1, { status: "INACTIVE" })],
+  ["createUnit classes (academics)", () => academics.createUnit(1, 2, 3, "classes", { class_code: "C1", name: "Class 1", display_order: 1, allows_streams: false })],
+  ["updateUnit classes (academics)", () => academics.updateUnit(1, 2, 3, "classes", 6, 1, { status: "INACTIVE" })],
+  ["createUnit sections (academics)", () => academics.createUnit(1, 2, 3, "sections", { class_id: 5, section_code: "A", name: "A", display_order: 1 })],
+  ["updateUnit sections (academics)", () => academics.updateUnit(1, 2, 3, "sections", 6, 1, { status: "INACTIVE" })],
+  ["listProgressionRules (academics)", () => academics.listProgressionRules(1, 2, 3)],
+  ["createProgressionRule (academics)", () => academics.createProgressionRule(1, 2, { config_id: 3, rule_name: "Up", source_class_id: 4, source_stream_id: null, outcome_type: "PROMOTE", target_class_id: 5, target_stream_id: null, is_default: true, requires_approval: false, effective_from: "2026-04-01", effective_to: null })],
+  ["activateProgressionRule (academics)", () => academics.activateProgressionRule(1, 2, 6, 1)],
+  ["retireProgressionRule (academics)", () => academics.retireProgressionRule(1, 2, 6, 1)],
+  ["previewProgression (academics)", () => academics.previewProgression(1, 2, { config_id: 3, source_class_id: 4, source_stream_id: 7, as_of: "2026-04-01" })],
+  ["listMediums", () => curriculum.listMediums(1, 2)],
+  ["createMedium", () => curriculum.createMedium(1, 2, { medium_code: "GUJ", name: "Gujarati", description: null, is_default: true })],
+  ["updateMedium", () => curriculum.updateMedium(1, 2, 3, { expected_row_version: 1, status: "INACTIVE" })],
+  ["listMediumAssignments", () => curriculum.listMediumAssignments(1, 2, 3)],
+  ["createMediumAssignment", () => curriculum.createMediumAssignment(1, 2, 3, { medium_id: 4, target_kind: "CONFIG", class_id: null, stream_id: null, section_id: null, is_primary: true })],
+  ["retireMediumAssignment", () => curriculum.retireMediumAssignment(1, 2, 3, 4, 1)],
+  ["effectiveMediums", () => curriculum.effectiveMediums(1, 2, 3, { class_id: 4, stream_id: 5 })],
+  ["listSubjects", () => curriculum.listSubjects(1, 2)],
+  ["createSubject", () => curriculum.createSubject(1, 2, { subject_code: "MATH", name: "Mathematics", category: "CORE", description: null, department_id: null })],
+  ["updateSubject", () => curriculum.updateSubject(1, 2, 3, { expected_row_version: 1, name: "Maths" })],
+  ["listOfferings", () => curriculum.listOfferings(1, 2, 3)],
+  ["createOffering", () => curriculum.createOffering(1, 2, 3, { subject_id: 4, level_id: null, class_id: 5, stream_id: null, section_id: null, offering_type: "MANDATORY", display_order: 1 })],
+  ["updateOffering", () => curriculum.updateOffering(1, 2, 3, 4, { expected_row_version: 1, offering_type: "ELECTIVE", display_order: 2 })],
+  ["retireOffering", () => curriculum.retireOffering(1, 2, 3, 4, 1)],
+  ["listGroups", () => curriculum.listGroups(1, 2, 3)],
+  ["createGroup", () => curriculum.createGroup(1, 2, 3, { group_code: "G", name: "G", group_kind: "ELECTIVE_GROUP", class_id: null, stream_id: null, min_select: 1, max_select: 1, display_order: 1 })],
+  ["updateGroup", () => curriculum.updateGroup(1, 2, 3, 4, { expected_row_version: 1, name: "G", min_select: 0, max_select: 2, display_order: 1 })],
+  ["retireGroup", () => curriculum.retireGroup(1, 2, 3, 4, 1)],
+  ["addGroupItem", () => curriculum.addGroupItem(1, 2, 3, 4, 5, 1)],
+  ["retireGroupItem", () => curriculum.retireGroupItem(1, 2, 3, 4, 5)],
+  ["listYears (academics)", () => academics.listYears(1, 2, 20, 0)],
+  ["getYear (academics)", () => academics.getYear(1, 2, 4)],
+  ["createYear (academics)", () => academics.createYear(1, 2, { year_code: "2026-27", name: "2026-27", starts_on: "2026-04-01", ends_on: "2027-03-31", academic_config_id: null })],
+  ["updateYear (academics)", () => academics.updateYear(1, 2, 4, 1, { name: "Renamed" })],
+  ["transitionYear (academics)", () => academics.transitionYear(1, 2, 4, "ACTIVATE", 1)],
+  ["listTerms (academics)", () => academics.listTerms(1, 2, 4)],
+  ["createTerm (academics)", () => academics.createTerm(1, 2, 4, { term_code: "T1", name: "Term 1", display_order: 1, starts_on: "2026-04-01", ends_on: "2026-09-30" })],
+  ["updateTerm (academics)", () => academics.updateTerm(1, 2, 4, 5, 1, { status: "INACTIVE" })],
+  ["listEntries (academics)", () => academics.listEntries(1, 2, 4)],
+  ["createEntry (academics)", () => academics.createEntry(1, 2, 4, { title: "Holiday", entry_type: "HOLIDAY", starts_on: "2026-08-15", ends_on: "2026-08-15", description: null, is_working_day: false, academic_term_id: null })],
+  ["updateEntry (academics)", () => academics.updateEntry(1, 2, 4, 6, 1, { status: "CANCELLED" })],
+  ["listCampuses", () => campuses.listCampuses(1, { status: "ACTIVE", limit: 20, offset: 0 })],
+  ["getCampus", () => campuses.getCampus(1, 7)],
+  ["createCampus", () => campuses.createCampus(1, { name: "Main Campus", campus_code: "MAIN", address: { city: "Pune" } })],
+  ["updateCampus", () => campuses.updateCampus(1, 7, 2, { name: "Main Campus", status: "INACTIVE" })],
+  ["listAssignments organization", () => assignments.listAssignments(1, { campus_id: 7, status: "ACTIVE", timeframe: "CURRENT", limit: 100, offset: 0 })],
+  ["listAssignments school", () => assignments.listAssignments(1, { school_id: 3, status: "CANCELLED" })],
+  ["assignCampus", () => assignments.assignCampus(1, 3, { campus_id: 7, starts_on: "2026-04-01", ends_on: null })],
+  ["endAssignment", () => assignments.endAssignment(1, 3, 9, { ends_on: "2027-03-31", expected_row_version: 1 })],
+  ["cancelAssignment", () => assignments.cancelAssignment(1, 3, 9, { expected_row_version: 1 })],
+  ["createSchoolCampus", () => assignments.createSchoolCampus(1, 3, { name: "Annex", campus_code: "ANX", address: { city: "Pune" }, starts_on: "2026-04-01", ends_on: null })],
   ["getMe", () => auth.getMe()],
   ["getSession", () => auth.getSession()],
   ["listWorkspaces", () => workspaces.listWorkspaces()],
@@ -204,6 +275,8 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ],
   ["getSchool", () => api.getSchool(9001, 301)],
   ["pageSchools", () => api.pageSchools(9001, 25, 0)],
+  ["transitionSchool", () => api.transitionSchool(9001, 17, { target_status: "INACTIVE", reason: "Example", expected_row_version: 1 })],
+  ["getWorkingDay", () => api.getWorkingDay(9001, 17, "2026-12-18")],
   ["createSchool", () => api.createSchool(9001, { school_code: "S9", legal_name: "a", display_name: "b" })],
   ["listSupportGrants", () => api.listSupportGrants(9001)],
   [

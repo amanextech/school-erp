@@ -29,24 +29,24 @@ Git: `d30d033` (committed and pushed, 16 December) contains this work. The `Migr
 | Activity | Name | DB | BE | FE | Migration state and open points | Recommended tracker change |
 |---|---|---|---|---|---|---|
 | SCH-001 | Schools under a Trust | C | C | C | Persistent 0028 | None |
-| SCH-002 | School registration and setup | C | C | P | Persistent 0028 | None |
+| SCH-002 | School registration and setup | C | C | P (`SCH-FE-002-004-019` implemented and verified 18 Dec 2026; PO acceptance and tracker update pending) | Persistent 0028 | None |
 | SCH-003 | School profile and contact details | C | C | C | Persistent 0028 | None |
-| SCH-004 | School activation/deactivation | C | C | P | Lifecycle candidate 0029; inactive-School enforcement verified | None |
+| SCH-004 | School activation/deactivation | C | C | P (`SCH-FE-002-004-019` implemented and verified 18 Dec 2026; PO acceptance and tracker update pending) | Lifecycle candidate 0029; inactive-School enforcement verified | None |
 | SCH-005 | School Admin management | C | C | C | Persistent 0028 | None |
 | SCH-006 | Principal management permissions | C | C | C | Principal default permissions undecided (F-46 / L-1) | None |
-| SCH-007 | Campus records | C | C | P | 0026 | None |
-| SCH-008 | School–Campus assignments | C | C | P | 0026–0028 | None |
-| SCH-009 | Campus assignment management APIs | C | C | P | 0026–0028 | None |
+| SCH-007 | Campus records | C | C | P (`SCH-FE-007` implemented and verified 18 Dec 2026; Product Owner acceptance and tracker update pending) | 0026 | None |
+| SCH-008 | School–Campus assignments | C | C | P (`SCH-FE-008-009-016` implemented and verified 18 Dec 2026; PO acceptance and tracker update pending) | 0026–0028 | None |
+| SCH-009 | Campus assignment management APIs | C | C | P (`SCH-FE-008-009-016` implemented and verified 18 Dec 2026; PO acceptance and tracker update pending) | 0026–0028 | None |
 | SCH-010 | Academic board selection and templates | C | C | P | 0028 | None |
 | SCH-011 | Academic years and calendars | C | C | P | 0028; draft-year calendar entries: decision open | None |
 | SCH-012 | Academic levels, classes, sections and streams | C | C | P | 0028 | None |
 | SCH-013 | Class progression and promotion rules | C | C | P | Candidate 0029 | None |
 | SCH-014 | School-specific approval policies and settings | C | P | P | Candidates 0029, 0036; L-3 closed (mandatory Trust rules, 004-D-04) | Backend: tracker shows Completed (read-only check, 17 December 2026); historical note follows (see §H2, Product Owner acceptance) |
 | SCH-015 | School data access & administrative workflows | C | C | P | Boundary remediation verified (SCH-015/F-33); acceptance of that pass pending | None |
-| SCH-016 | Historic school–campus assignment lifecycle | C | C | P | 0026–0028 | None |
+| SCH-016 | Historic school–campus assignment lifecycle | C | C | P (`SCH-FE-008-009-016` implemented and verified 18 Dec 2026; PO acceptance and tracker update pending) | 0026–0028 | None |
 | SCH-017 | School departments, streams and editable academic units | C | C | P | 0028; hierarchy guards added (SCH-024/F-31) | None |
 | SCH-018 | Academic configuration history and effective dates | C | C | P | 0028 | None |
-| SCH-019 | School timezone and local calendar settings | C | C | P | 0026–0028; L-4 | None |
+| SCH-019 | School timezone and local calendar settings | C | C | P (`SCH-FE-002-004-019` implemented and verified 18 Dec 2026; PO acceptance and tracker update pending) | 0026–0028; L-4 | None |
 | SCH-020 | School policies and legally scoped precedence | C | C | P | Candidate 0029; L-4; RISK-SF-001/002 | None |
 | SCH-021 | School Statutory & Regulatory Profile | C | C | P | Candidate 0030 | None |
 | SCH-022 | Board Affiliation & Recognition History | C | C | P | Candidate 0030 | None |
@@ -123,7 +123,7 @@ The assessor found no other material defect in what it reviewed, and states its 
 |---|---|---|---|---|---|---|---|---|---|
 | Standalone-School Onboarding | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE (`FOUNDATION-CLOSURE-002`) | VERIFIED (disposable) | ACCEPTED (dev scope, 2026-12-10) | **IMPLEMENTED** |
 | Trust-Linked Schools & Campuses (Read) | IMPLEMENTED | IMPLEMENTED (schools CRUD + campuses `GET`) | IMPLEMENTED (schools + authorized selector; campuses read-only) | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE | VERIFIED (`QA-P3-001` Alpha/Beta Campus isolation) | VERIFIED (disposable) | Accepted for implemented read/school scope (`FOUNDATION-REGRESSION-REMEDIATION-001`) | **IMPLEMENTED (Read / School)** |
-| Campus Records (`SCH-007`: Principal & Trust CRUD + Shared-Campus Authority) | IMPLEMENTED (`0026`, activated) | IMPLEMENTED (Principal exclusive & `campus.manage_shared` + Trust CRUD) | PARTIAL (School read-only; write UI pending) | VERIFIED FOR TESTED SCOPE | VERIFIED (`test_org_campus.py`, `test_org_campus_api.py`, `test_authority_alignment_001.py`) | N/A (new APIs) | VERIFIED (disposable) | Pending milestone acceptance (`0026` activated) | **IMPLEMENTED (DB & Backend)** |
+| Campus Records (`SCH-007`: Principal & Trust CRUD + Shared-Campus Authority) | IMPLEMENTED (`0026`, activated) | IMPLEMENTED (Principal exclusive & `campus.manage_shared` + Trust CRUD) | IMPLEMENTED (`SCH-FE-007`: Trust register, create, amend, activate/deactivate; School view and permitted amendment; read-only associations; verified, PO acceptance pending) | VERIFIED FOR TESTED SCOPE | VERIFIED (`test_org_campus.py`, `test_org_campus_api.py`, `test_authority_alignment_001.py`) | N/A (new APIs) | VERIFIED (disposable) | Pending milestone acceptance (`0026` activated) | **IMPLEMENTED (DB & Backend)** |
 | School–Campus Assignments & Historical Lifecycle (`SCH-008`, `SCH-009`, `SCH-016`) | IMPLEMENTED | IMPLEMENTED (Principal & Trust `assign`, `end`, `cancel`, per-School `timeframe`/`as_of`) | NOT STARTED (consolidated Frontend pass) | VERIFIED FOR TESTED SCOPE | VERIFIED (`test_org_assignments.py`, `test_org_campus_api.py`, `test_authority_alignment_001.py`) | N/A (new APIs) | VERIFIED (disposable) | Pending milestone acceptance | **IMPLEMENTED (DB & Backend)** |
 | School Timezone & Local Calendar (`SCH-019`) | IMPLEMENTED (`0026`, activated: nullable `school.timezone`) | IMPLEMENTED (dynamic inheritance, set/clear override, per-School `local_date_for_timezone`) | NOT STARTED | VERIFIED (`test_school_foundation_003_unit.py`) | VERIFIED (`test_authority_alignment_001.py`) | N/A | VERIFIED (disposable `0026`) | Pending milestone acceptance (`0026` activated) | **IMPLEMENTED (DB & Backend)** |
 | School-Scoped Permissions & Least-Privilege Shell | IMPLEMENTED | IMPLEMENTED | IMPLEMENTED (`DEF-P3-001` `TrustShell` + `OBS-P3-001` selector) | VERIFIED FOR TESTED SCOPE | VERIFIED FOR TESTED SCOPE | VERIFIED (`phase3-regression`, `phase4-security`, `closure-verification`) | VERIFIED (disposable) | Accepted for dev (`FOUNDATION-REGRESSION-REMEDIATION-001`) | **IMPLEMENTED** |
@@ -231,3 +231,165 @@ See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md) (`FOUNDATION-FIX-001`, `DB-MI
 
 ## L. Maintenance Metadata
 - **Last Updated:** 2026-12-17 | **Last Activity:** `SCH-014`/`SCH-027` acceptance, `0036` activation and milestone closure recorded; `0037`–`0041` activated; independent School and Trust Foundation assessment (`35` School activities within `54`; `0` confirmed defects; PASS recommendations at workstream level) and `SIGNIN-VERIFY-0041` recorded as separate exercises, neither resolving the retained risks or the `0035` re-check | **Baseline:** `397de05` + uncommitted | **Workstream:** School Foundation
+
+### SCH-FE-007 — Campus records Frontend (18 December 2026, Claude Code)
+
+**Status:** Implemented and focused-verified; Product Owner acceptance, commit and tracker update pending. Baseline `c0c2e2c`.
+
+- **Trust workspace:** new `Campuses` section (side navigation and Trust tab, shown with `campus.view`) at `/trusts/{id}/campuses`: register with status filter and pagination, create, detail, amend, activate and deactivate (with confirmation). Management controls appear only with the Trust-wide `campus.manage`.
+- **School workspace:** the existing `/schools/{id}/campuses` list now offers amendment of the Campus where the role holds `campus.manage` for that School, and read-only otherwise. **Activation and deactivation are offered only to the Trust-wide `campus.manage`.** The server remains the authority: a Campus shared with another School still needs `campus.manage_shared` or a Campus-administrator delegation, and the refusal is shown.
+- **Associations:** each Campus detail lists its School associations read-only (`GET campus-assignments?campus_id=`); the caller sees only Schools they may view. No assignment is created, changed or ended by Campus edits (verified in the browser).
+- **Lifecycle:** the backend supports only `ACTIVE` and `INACTIVE`; there is no retirement and no deletion. The backend does not refuse deactivating a Campus that has assignments (history is kept), so the confirmation says so. Refusal paths exercised: duplicate code (`409`), stale `expected_row_version`, permission (`403`).
+- **Address:** the API stores a free-form object. The form edits `line1`, `line2`, `city`, `state`, `postal_code`, `country` and preserves any other keys already present.
+- **Reused:** `school-campuses.tsx`, `listSchoolCampuses`/`getSchoolCampus`, `useResource`, `ActionError`, `FormDialog`, `DataTable`, `StatusBadge`. New: `lib/api/campuses.ts`, `campus-common.tsx`, `trust-campuses.tsx`.
+- **API operations integrated (5):** `GET/POST /campuses`, `GET/PATCH /campuses/{id}`, `GET /campus-assignments`. Coverage baseline `189 → 184`.
+- **Deferred:** `GET /campus-assignments/{id}` and school assignment list/create/end/cancel (`SCH-008`, `SCH-009`, `SCH-016`); `POST /schools/{id}/campuses` (creates a Campus and an assignment together; `SCH-008`); campus administrators, buildings, floors and facilities (`SCH-025`); academic campus associations (`SCH-035`). `campus.manage_shared` delegation has no screen.
+- **Verification:** Vitest `344/344` across 9 files (contract and design-system guards, new `campuses.test.tsx` `8/8`, school, dashboard and workspace suites); `tsc` 0; ESLint (`src`, `tests`, `e2e`) 0; browser `6/6` (run `716107c2`, disposable stack, `campuses.spec.ts` with `seed-campuses.py`; a first run failed on a spec fault and a second on a sign-out helper after a full page load, neither a product defect). Not run: full Backend, Frontend or browser suites, production build.
+- **Documentation note:** `FOUNDATION-API-REFERENCE.md` §5a says `PATCH` needs Trust-wide `campus.manage`; the service also allows `campus.manage` for the single School a Campus is assigned to (verified in the browser). §3 describes this correctly.
+
+### SCH-FE-008-009-016 — School–Campus assignments Frontend (18 December 2026, Claude Code)
+
+**Status:** Implemented and focused-verified; Product Owner acceptance, commit and tracker update pending. Baseline `c0c2e2c` plus the uncommitted `SCH-FE-007` work.
+
+- **One shared component** (`campus-assignments.tsx`) serves three views, so there is one source of assignment data: the Trust **School assignments** tab on `/trusts/{id}/campuses` (filters by School and Campus); the **School assignments** section of each Campus detail; and the **Assignments and history** tab of the School Campuses page. Each shows **Current**, **Scheduled** and **History** (ended and cancelled). The server classifies rows through the `timeframe` filter (`CURRENT`, `FUTURE`, `HISTORICAL`) and `status=CANCELLED`; the Frontend compares no dates.
+- **Actions** (shown with `campus_assignment.manage` for the row’s School; the server decides again): assign an existing Campus (School, Campus, start, optional end; a Campus already used by another School is flagged as shared), create a new Campus with its first assignment in one request (`POST /schools/{id}/campuses`, reusing the Campus form), end (current or scheduled; an end date can only be moved earlier) and cancel (scheduled only). Ended and cancelled rows are read-only. No reason field exists in the API, so none is collected.
+- **Shared Campus:** marked **Shared** where more than one School has a current or scheduled assignment within the rows loaded. School users see only their own School’s rows, so the mark appears for them only through the assign dialog’s notice.
+- **Preservation:** no call changes the Campus record; reassignment adds a new row and leaves earlier ended or cancelled rows untouched; deactivating a Campus does not alter its assignments (all verified in the browser).
+- **API operations integrated (5):** `GET /schools/{id}/campus-assignments`, `POST …/campus-assignments`, `POST …/{assignment_id}/end`, `POST …/{assignment_id}/cancel`, `POST /schools/{id}/campuses`. The organization-level `GET /campus-assignments` (already covered by `SCH-FE-007`) now powers the register and Campus detail. Coverage baseline `184 → 179`.
+- **Intentionally unused:** `GET /campus-assignments/{assignment_id}`: every row already carries the full record. Still deferred: Campus administrators, buildings, floors and facilities (`SCH-025`) and academic campus associations (`SCH-035`).
+- **Limits found:** (1) the backend refuses ending an assignment in the past (unless recorded today) and cancelling one already in effect, so an ended-in-the-past record cannot be produced from the screen; history rows in the browser run were seeded. (2) A School user cannot see Campuses used only by other Schools, so the Principal “take another School’s Campus” refusal is by invisibility, not a visible server error. (3) Ending or cancelling is refused by the server while dependent academic campus associations exist (`SCH-035`); the message is shown.
+- **Verification:** Vitest `348/348` across 9 files (contract and design-system guards, new `campus-assignments.test.tsx` `9/9`, `campuses.test.tsx`, school, dashboard and workspace suites); `tsc` 0; ESLint (`src`, `tests`, `e2e`) 0; browser `4/4` (`campus-assignments.spec.ts`, run `aabb30ee`) plus the `SCH-FE-007` spec re-run `6/6` (run `5671f0de`) because its Campus detail changed (first run failed on the renamed table, a spec update, not a defect). Disposable stacks removed. Not run: full suites, production build.
+
+### SCH-FE-002-004-019 — School registration, lifecycle and Indian Standard Time (18 December 2026, Claude Code)
+
+**Status:** Implemented and focused-verified; Product Owner acceptance, commit and tracker update pending. Baseline `c0c2e2c` plus the uncommitted `SCH-FE-007` and `SCH-FE-008-009-016` work.
+
+- **Locked Product Owner decision (Gujarat-first, IST-only MVP).** The initial launch targets Trusts, Schools and students in Gujarat, India. The institutional business time zone is **Indian Standard Time (IST), `Asia/Kolkata`, UTC+05:30**. International markets, multi-time-zone configuration, timezone dropdowns, student-specific zones and routine timezone setup by Trust administrators or Principals are outside the MVP. The decision adds no geographical address restriction, location verification or change to tenant eligibility. The backend and database timezone capability is **kept** for later expansion; no field was removed and no migration made. UTC storage, audit and API timestamps are unchanged.
+- **Backend timezone behaviour found (not changed).** `organizations.timezone` is mandatory and validated as an IANA name (`validate_iana_timezone`; a fixed offset is refused). `schools.timezone` is nullable: `NULL` means inherit. `SchoolOut` returns `timezone`, `effective_timezone` (`school.timezone or organization.timezone`) and `timezone_inherited`. `POST /schools` (`SchoolCreateIn`) has **no** timezone field, so a new School always inherits its organization’s zone; `PATCH /schools/{id}` can set one. Registering an organization or standalone School requires a `timezone`. Working-day resolution and effective-dated defaults use `school.timezone or organization.timezone`, falling back to `Asia/Kolkata` only if the organization record is missing.
+- **Server enforcement boundary (FR-18).** The backend is **not** IST-only: `POST /organizations`, `POST /organizations/standalone-school`, `PATCH /organizations/{id}` and `PATCH /schools/{id}` accept any valid IANA zone (the disposable seed created a `Europe/London` organization through the service layer). The IST-only behaviour is therefore a **Frontend and onboarding-default** decision, not a server guarantee; a direct API caller can set another zone, and a non-IST School inherits a non-IST Trust. Risk: a product inconsistency for such records only, no data corruption. Minimum proposed correction (not implemented, needs Product Owner approval): reject a `timezone` other than `Asia/Kolkata` on those four operations for new records while leaving stored values and the column untouched. Existing non-IST records are not amended; they are shown exactly as the server reports them.
+- **Frontend changes.** One shared note component (`TimezoneNote`) replaces every timezone selector in the Trust register form, the Trust profile edit form, the Platform Trust and standalone-School onboarding wizards and the Trust’s standalone-School form; requests send the constant `Asia/Kolkata` through `INSTITUTION_TIME_ZONE` (`lib/format.ts`). Trust edits send only changed fields, so an existing non-IST Trust zone is left alone. Time zone is shown as read-only “Indian Standard Time (IST)” when the server’s effective zone is `Asia/Kolkata` and as the server’s own identifier otherwise. Registering a School (`Add a school`) needs no zone and ends with an “Open its profile” handoff; readiness (`SCH-033`) is **not** implemented or faked, and `GET /schools/{id}/readiness` stays uncovered.
+- **Lifecycle (SCH-004).** The School register has a status badge and per-row Open / Deactivate / Reactivate; the School profile has the same action. Both use `POST /schools/{id}/lifecycle` with a required reason (500 characters) and the record version, behind `school.administer`; the server’s refusals (already in that state, stale version, no permission) are shown in the dialog. No permanent closure or deletion exists. After success the register and profile reload and the workspace is re-resolved (`useWorkspace().retry()`); an inactive School’s workspace becomes view-only, so a Principal who deactivates their own School loses the edit and lifecycle controls and needs a Trust administrator to reactivate. The re-resolution remounts the screen, so the confirmation is handed across the remount (`takeLifecycleNotice`).
+- **Local dates (SCH-019).** `todayAtInstitution()` and `formatDate`/`formatDateTime` use `Asia/Kolkata` through `Intl` (no hand-written offset). The School profile has a read-only “Working day” check (`GET /schools/{id}/working-day-resolution`, `academic.view`) showing the server’s answer; it adds no working-pattern, shift or calendar editing (`SCH-027`, `SCH-011`).
+- **API operations integrated (2):** `POST /organizations/{id}/schools/{school_id}/lifecycle`, `GET /organizations/{id}/schools/{school_id}/working-day-resolution`. Registration reuses the existing `POST /schools`. Coverage baseline `179 → 177`. No timezone management client was added.
+- **Verification:** `tests/components/school-ist-lifecycle.test.tsx` `12/12`; `tests/contract` + `tests/components` `668/668` (37 files, broader than the focused selection: it was run once after the shared-form change); `tsc` 0; ESLint (`src`, `tests`, `e2e`) 0; browser `8/8` (`school-ist.spec.ts`, run `57119936`, after five earlier runs fixed spec and two Frontend defects: the IST label shown for a non-IST School’s working-day section and for a non-IST Trust’s Add dialog, and the lost lifecycle confirmation after workspace re-resolution). Not run: the Platform Trust and standalone-School onboarding wizards in a browser (no Platform Owner seeded; their request body is covered by existing unit tests), full suites, production build.
+
+### SCH-POLICY-001 — IST enforcement and Trust-level School lifecycle (18 December 2026, Claude Code, Product Owner-authorized Backend and Frontend correction)
+
+**Status:** Implemented and focused-verified; Product Owner acceptance, commit and tracker update pending. Supersedes, for `SCH-FE-002-004-019` above, the “Server enforcement boundary” finding and the Principal self-deactivation behaviour. No schema change, migration or persistent data change.
+
+- **DEC-IST-001 (approved).** Backend: `require_institution_timezone` (`app/organizations/timezones.py`) is applied to organization registration, standalone onboarding (and its School step), organization amendment, School amendment (the *resulting* zone, so clearing an override under a non-IST organization is refused) and School creation (409 under a non-IST organization; nothing is altered). Only a newly set value is checked, so older non-IST records keep accepting unrelated amendments and keep their truthful `effective_timezone`.
+- **Older non-IST records.** Frontend shows the stored zone as is; the working-day default date uses the zone shown. The Trust profile offers one correction only, a “Change to Indian Standard Time” checkbox, for a non-IST Trust. A non-IST School override has no screen control; it can be corrected through `PATCH …/schools/{id}`. No general migration was done.
+- **DEC-SCH-001 (approved).** `transition_school_lifecycle` and the `status` field of `update_school` require organization-wide `school.administer` (`access.require("school.administer")` with no School). The Principal bundle and the School-scoped uses of `school.administer` are unchanged. The Frontend shows Deactivate and Reactivate only for `can("school.administer")` in the active workspace; School users see the status read-only.
+- **Existing tests amended:** `test_academic_foundation.py` and `test_authority_alignment_001.py` set a New York override through the API; they now arrange it as an older record (and assert the new 422).
+- **Verification:** new `tests/test_sch_policy_001.py` `4/4` (HTTP, disposable MariaDB); affected existing Backend files in three disposable shards, `521` passed and `0` failed (`61` + `385` + `75`); Vitest `402/402` (contract, design-system and affected component files), new School IST tests included; `tsc` 0; ESLint 0; browser `8/8` (`school-ist.spec.ts`, run `972dcf08`), including the Platform Trust and standalone-School onboarding wizards not browser-verified before. Coverage baseline unchanged at `177`. Not run: full Backend or Frontend regression, production build.
+
+### SCH-FE-010-011 — Academic boards, templates, years and calendars (18 December 2026, Claude Code)
+
+**Status:** Frontend implemented and focused-verified on the existing Backend; Product Owner acceptance, commit and tracker update pending. No Backend, schema or persistent data change. Recommendation: `SCH-010` complete; `SCH-011` partial until the overlap question below is decided.
+
+- **Screen:** `/trusts/{trustId}/schools/{schoolId}/academic-setup` (tabs: boards, templates, years, calendars), in the School navigation and linked from the School profile. Trust templates keep their `TRUST-018` screen; it is linked, not duplicated.
+- **Boards (`SCH-010`):** a board is selected per School academic configuration (`source_board_id`), so one School may hold configurations for several boards. The screen states that this is not affiliation or recognition (`SCH-022` untouched). Product templates are read-only; using one creates a new configuration and overwrites nothing. Only list, create, copy, from-template and activate are offered; hierarchy editing, rename and archive stay with `SCH-012`/`SCH-018`.
+- **Years and calendars (`SCH-011`):** draft → active → closed → archived (draft may also be archived). Closed and archived years are read-only. Terms and entries are added, amended or cancelled, never deleted. A draft year is labelled “Not in effect”, matching the server’s working-day resolution. “Current” is decided on the year’s effective (IST) date.
+- **Verification:** Vitest `421/421` (contract, design-system and affected component files, `9` new); `tsc` 0; ESLint 0; browser `6/6` (`academics.spec.ts`, run `60c837ab`, disposable). Coverage baseline `177` → `161`. Not run: full regression, production build, Backend tests (no Backend change).
+- **Backend gap (open, Product Owner decision):** nothing refuses academic years whose dates overlap, or more than one `ACTIVE` year in a School (verified over HTTP in the browser run). `FR-12`/`AC-011-03` expect an overlap refusal. The Frontend adds no rule of its own. Where two activated years cover a date, the server’s resolution prefers the active one activated latest.
+- **Other limits:** a calendar entry’s term is chosen when it is created (the update API has no term field); the calendar is a table, not a month grid; the configuration and calendar year pickers read the first `100` records.
+
+### SCH-POLICY-002 — Academic year overlap and effective-year integrity (18 December 2026, Claude Code, Product Owner authorised Backend change)
+
+**Status:** implemented and focused-verified; Product Owner acceptance, commit and tracker update pending. Closes the Backend gap recorded under `SCH-FE-010-011`.
+
+Scope is one School. A year archived straight from draft never took effect and is ignored.
+
+- **Effective years:** no two years that are or have been in effect (`ACTIVE`, `CLOSED`, or archived after activation) may share a date in one School, whatever their academic configuration. Working-day resolution has no configuration dimension, so a second one would be ambiguous. Checked at activation and when an active year is amended.
+- **Planning years:** two years may share dates only when each names a different academic configuration lineage (`config_code`; all its versions count as one). A year with no configuration cannot share dates with any year. Checked at creation, amendment and rollover.
+- **Ranges** are inclusive; adjacent years are allowed; future non-overlapping years may be prepared.
+- **Rollover:** the destination may not overlap its source year; preview reports `DESTINATION_YEAR_OVERLAP`.
+- **Overlaps already on record** are not repaired. Such a year can still be renamed or moved to reduce the overlap, never to enlarge it.
+- **Concurrency:** every write holds the School row lock and checks with a locking read. No schema change.
+
+- **Code:** `app/academics/service.py` (`assert_year_dates_free`), `app/academics/rollover_service.py`, `tests/test_sch_policy_002.py`; screen wording and browser journey.
+- **Limit (accepted by the Product Owner, 18 December 2026, for now):** parallel board calendars in effect together are not supported. Persistent data was not inspected; where overlapping effective years already exist, resolution still prefers the active year activated latest.
+
+### SCH-FE-012-017-018 — Academic structure, departments and configuration history (18 December 2026, Claude Code)
+
+**Status:** Frontend implemented and focused-verified on the existing Backend; Product Owner acceptance, commit and tracker update pending. No Backend, schema or persistent data change.
+
+- **Screens:** Academic Setup gains **Configurations** (register; detail with structure overview, levels, classes, sections, streams; details, new version, activate, archive; as-of view) and **Departments**.
+- **Model:** departments belong to the School; levels (optional parent), streams (optional department), classes (optional level and department, `allows_streams`) and sections (one class, fixed; optional stream) belong to one configuration. Codes are fixed; units are deactivated, never deleted.
+- **History:** a configuration that an academic year has used, or an archived one, has a read-only structure; a change means a new version (same `config_code`). A configuration not yet used is amended in place, so no earlier form of it is kept. History shows the department name recorded on the unit. The as-of date filters levels, classes and sections, not streams.
+- **API:** `14` operations newly covered (configuration detail, update, archive; departments list, create, update; create and update of levels, streams, classes, sections); coverage baseline `161` → `147`. The four per-unit list operations stay unused because the detail call returns them.
+- **Template independence:** reuses `TRUST-018` evidence (`trust-templates.spec.ts` AC-16), not rerun.
+- **Verification:** Vitest `446/446` (15 files, `11` new); `tsc` 0; ESLint 0; browser `academic-structure.spec.ts` `7/7` (run `890a3da2`) and `academics.spec.ts` `6/6` (run `a87ec113`), disposable. Not run: full regression, production build, Backend tests.
+- **Backend defect found (corrected by `SCH-FE-018-R1` below):** effective-date changes on levels, classes and sections, and class/section display-order changes, are missing from the audit diff in `app/academics/service.py`; a change of only those fields writes no audit event. Proposed fix: add the fields to the three before/after dictionaries, with a test.
+- **For School Foundation milestone acceptance (Product Owner, 18 December 2026):** run a read-only check of `school_erp_dev` for overlapping effective academic years left from before `SCH-POLICY-002`.
+
+### SCH-FE-018-R1 — Academic unit audit integrity (18 December 2026, Claude Code, Product Owner authorised Backend correction)
+
+**Status:** corrected and focused-verified; Product Owner acceptance and commit pending. Resolves `RISK-SF-006`.
+
+- **Cause:** the before/after comparison behind `academic.level|class|section.update` listed only some mutable attributes, and an empty difference writes no event.
+- **Corrected:** level `effective_from`/`effective_to`; class and section `display_order`, `effective_from`/`effective_to`. Department, stream and configuration comparisons were already complete. Same event, one per amendment; no schema change. Past amendments made without an event cannot be reconstructed.
+- **Streams and as-of:** `academic_stream` has no effective dates, so the as-of view does not filter streams. Existing model boundary, unchanged.
+- **Verification:** `tests/test_sch_fe_018_r1.py` (`7` tests) with affected Backend files in disposable MariaDB shards.
+- **Found, not changed (outside this assignment):** amending only a calendar entry's `description` or `is_working_day` also writes no audit event (`RISK-SF-007`).
+
+### SCH-FE-011-R1 — Calendar entry audit integrity (18 December 2026, Claude Code, Product Owner authorised Backend correction)
+
+**Status:** corrected and focused-verified; Product Owner acceptance and commit pending. Resolves `RISK-SF-007`.
+
+- **Cause and fix:** the before/after comparison behind `academic.calendar.update` omitted `description` and `is_working_day`; both are now included. Working-day rules, lifecycle and schema unchanged.
+- **Reproduction:** `tests/test_sch_fe_011_r1.py` on the uncorrected code, `5` failed and `2` passed; after the correction all `7` pass within a `49`-test disposable shard with the affected calendar and academic files.
+- **Limit:** amendments made without an audit event before this correction cannot be automatically reconstructed.
+
+### SCH-FE-011-R1 — Calendar entry audit integrity (18 December 2026, Claude Code, Product Owner authorised Backend correction)
+
+**Status:** corrected and focused-verified; Product Owner acceptance and commit pending. Resolves `RISK-SF-007`.
+
+- **Cause and fix:** the before/after comparison behind `academic.calendar.update` omitted `description` and `is_working_day`; both are now included. Working-day rules, lifecycle and schema unchanged.
+- **Reproduction:** `tests/test_sch_fe_011_r1.py` on the uncorrected code, `5` failed and `2` passed; after the correction all `7` pass within a `49`-test disposable shard with the affected calendar and academic files.
+- **Limit:** amendments made without an audit event before this correction cannot be automatically reconstructed.
+
+### SCH-FE-013 — Class progression and promotion rules, Frontend (18 December 2026, Claude Code)
+
+**Status:** implemented and focused-verified; Product Owner acceptance and commit pending. No Backend or schema change.
+
+- **Screen:** School Academic Setup, tab *Progression rules*: register per configuration, draft creation, activation, retirement or cancellation, read-only history and the read-only "which rule applies" check.
+- **Model:** rules live inside one configuration; outcomes `PROMOTE`, `GRADUATE`, `RETAIN`, `ALTERNATIVE_PATHWAY`; states `DRAFT`, `ACTIVE`, `RETIRED`, `CANCELLED`; `effective_to` is exclusive; rules cannot be edited; no student is moved.
+- **Not offered:** `criteria_json` entry (no approved criteria meaning), cross-configuration progression, templating.
+- **Verification:** `401` Vitest tests (contract and six component files), TypeScript and ESLint clean, browser `progression` `5/5`, `academics` `6/6`, `academic-structure` `7/7` on disposable infrastructure. Uncovered API operations `147` to `142`.
+- **Open:** `RISK-SF-008` (Backend rule-integrity limits).
+
+### SCH-FE-013-R1 — Progression rule integrity (18 December 2026, Claude Code, Product Owner authorised Backend correction)
+
+**Status:** corrected and focused-verified; Product Owner acceptance and commit pending. Resolves `RISK-SF-008`. No schema change.
+
+- **Policy:** see `ARCHITECTURE-DECISIONS.md`, `SCH-013` (the stream question was decided as `DEC-PROG-001`).
+- **Frontend:** stream choices are offered only for classes that allow streams.
+- **Verification:** `tests/test_sch_fe_013_r1.py` on the uncorrected code `10` failed and `3` passed; after correction all pass. Disposable shards `37` and `293` passed; browser `progression` `7/7`; component and design-system files `21/21`; TypeScript and ESLint clean.
+- **Existing data:** persistent records were not inspected or changed. Include a read-only check for conflicting progression rules in the School Foundation milestone acceptance.
+
+### SCH-FE-013-R2 — Stream-aware cycles and class stream dependencies (18 December 2026, Claude Code, Product Owner authorised)
+
+**Status:** implemented and focused-verified; Product Owner acceptance and commit pending. Closes `RISK-SF-008`. No schema or Frontend source change.
+
+- **Decisions:** `DEC-PROG-001` and `DEC-PROG-002` (`ARCHITECTURE-DECISIONS.md`, `SCH-013`).
+- **Verification:** `tests/test_sch_fe_013_r2.py` before the correction `10` failed and `5` passed; after it `15/15`. Affected progression, academic structure, audit and academic year tests passed in disposable shards; browser `progression` `7/7` including both new refusals.
+- **Superseded test:** the `R1` test asserting that an unspecified destination stream does not reach stream-specific rules was removed.
+
+### SCH-FE-023-024 — Teaching mediums and curriculum, Frontend (18 December 2026, Claude Code)
+
+**Status:** implemented and focused-verified; Product Owner acceptance and commit pending. No Backend or schema change.
+
+- **Screens:** School Academic Setup tabs *Teaching mediums* (register, assignments, medium check), *Subjects* (register with search and filters) and *Curriculum* (offerings and subject groups).
+- **SCH-023:** acceptance criteria met. Limit: a medium has no separate language attribute in the Backend.
+- **SCH-024:** partial. Group members cannot be listed or removed (`RISK-SF-009`).
+- **Verification:** `429` Vitest tests (contract and component files), TypeScript and ESLint clean; browser `curriculum` `8/8`, `academics` `6/6`, `progression` `7/7`, `academic-structure` `7/7` on disposable infrastructure.
+
+### SCH-FE-024-R1 — Subject group members (18 December 2026, Claude Code, Backend and Frontend)
+
+**Status:** implemented and focused-verified; Product Owner acceptance and commit pending. No schema change.
+
+- **Backend:** subject group responses carry ACTIVE members (`RISK-SF-009`).
+- **Screen:** Curriculum lists each group's members and removes them after confirmation; read-only users and locked configurations see members without actions.
+- **SCH-024:** the group membership gap recorded under `SCH-FE-023-024` is closed.
+- **Verification:** new Backend file `5/5` plus the SCH-024 hierarchy file (`22` passed together), and the other group route tests (`school_foundation_008`, `_008_r1`, `sch015` boundaries) `12/12`; Vitest `434/434`; TypeScript and ESLint clean; curriculum browser journeys `8/8`; baseline `122`.

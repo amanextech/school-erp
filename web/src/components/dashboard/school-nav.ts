@@ -30,7 +30,8 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
   const isOverview = pathname === "/dashboard";
   const isCampuses = pathname.startsWith(`${base}/schools/`) && pathname.endsWith("/campuses");
   const isTemplates = pathname.startsWith(`${base}/schools/`) && pathname.endsWith("/trust-templates");
-  const isSchools = (pathname === `${base}/schools` || pathname.startsWith(`${base}/schools/`)) && !isCampuses && !isTemplates;
+  const isAcademic = pathname.startsWith(`${base}/schools/`) && pathname.endsWith("/academic-setup");
+  const isSchools = (pathname === `${base}/schools` || pathname.startsWith(`${base}/schools/`)) && !isCampuses && !isTemplates && !isAcademic;
   const isStaff = pathname.startsWith(`${base}/staff`);
   const isRoles = pathname.startsWith(`${base}/roles`);
   const isAssignments = pathname.startsWith(`${base}/assignments`);
@@ -71,7 +72,9 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
         ...(canViewAcademic
           ? [{ href: `${base}/schools/${primarySchoolId}/trust-templates`, label: "Trust Templates", icon: "checklist" as const, tone: "teal" as const, current: isTemplates }]
           : []),
-        { label: "Academic Setup", icon: "legal", tone: "brown", statusLabel: "Planned" },
+        ...(canViewAcademic
+          ? [{ href: `${base}/schools/${primarySchoolId}/academic-setup`, label: "Academic Setup", icon: "legal" as const, tone: "brown" as const, current: isAcademic }]
+          : []),
       ],
     },
     ...(adminItems.length > 0 ? [{ heading: "ADMINISTRATION", items: adminItems }] : []),

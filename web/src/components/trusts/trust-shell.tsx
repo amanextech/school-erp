@@ -51,6 +51,7 @@ const TABS: [path: string, label: string, needs: string[], anySchool?: boolean][
   ["", "Profile", []],
   ["/legal-entity", "Legal entity", ["trust_legal.view"]],
   ["/branding", "Branding", ["trust_branding.view"]],
+  ["/campuses", "Campuses", ["campus.view"]],
   ["/governance-register", "Governance register", ["trust_governance.view"]],
   ["/documents", "Documents", ["trust_document.view"]],
   ["/templates", "Templates", ["trust_template.view"]],

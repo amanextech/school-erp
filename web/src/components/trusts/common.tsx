@@ -5,39 +5,19 @@ import { useState, type FormEvent } from "react";
 import { ActionError, useAction } from "@/components/api-states";
 import { Button, FormField, Input, Notice } from "@/design-system";
 import { appointFirstSuperAdmin, type Invitation } from "@/lib/api/organizations";
-import { emailError } from "@/lib/format";
+import { emailError, INSTITUTION_TIME_ZONE, INSTITUTION_TIME_ZONE_LABEL } from "@/lib/format";
 
-export function TimezoneField({
-  value,
-  onChange,
-  error,
-  disabled,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  error?: string;
-  disabled?: boolean;
-}) {
+/**
+ * The institutional time zone as plain information; there is nothing to choose. When the server reports a zone
+ * other than Asia/Kolkata (an older record) it is shown as is, never relabelled as IST.
+ */
+export function TimezoneNote({ zone, bare }: { zone?: string | null; bare?: boolean }) {
+  const label = !zone || zone === INSTITUTION_TIME_ZONE ? INSTITUTION_TIME_ZONE_LABEL : zone;
+  if (bare) return <span data-testid="timezone-value">{label}</span>;
   return (
-    <FormField label="Time zone" error={error} hint="For schools in India, use Asia/Kolkata.">
-      {(props) => (
-        <>
-          <Input
-            {...props}
-            list="time-zones"
-            maxLength={64}
-            disabled={disabled}
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-          />
-          <datalist id="time-zones">
-            {["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "UTC"].map((zone) => (
-              <option key={zone} value={zone} />
-            ))}
-          </datalist>
-        </>
-      )}
-    </FormField>
+    <p className="text-sm text-secondary" data-testid="timezone-note">
+      Time zone: <span className="font-medium text-primary">{label}</span>
+    </p>
   );
 }
 

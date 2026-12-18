@@ -305,6 +305,11 @@ export interface School {
   school_code: string;
   legal_name: string;
   display_name: string;
+  /** The School's own zone, or null when it inherits the organization's. */
+  timezone?: string | null;
+  /** What the server actually resolves for this School. */
+  effective_timezone?: string | null;
+  timezone_inherited?: boolean | null;
   contact_email: string | null;
   contact_phone: string | null;
   contact_address: string | null;
@@ -499,3 +504,31 @@ export const createApproval = (
     body,
     headers: { "Idempotency-Key": idempotencyKey },
   });
+
+/** SCH-004: deactivate or reactivate a School; the reason is required and recorded by the server. */
+export const transitionSchool = (
+  id: number,
+  schoolId: number,
+  body: { target_status: "ACTIVE" | "INACTIVE"; reason: string; expected_row_version: number },
+) => request<School>("POST", `${org(id)}/schools/${schoolId}/lifecycle`, { body });
+
+export interface WorkingDay {
+  target_date: string;
+  timezone: string;
+  is_working_day: boolean;
+  resolution_source: string;
+  from_historical_record: boolean;
+  operating_windows: {
+    shift_code: string;
+    name: string;
+    start_time_local: string;
+    end_time_local: string;
+  }[];
+}
+
+/** SCH-019: the server's read-only working-day answer for a School-local date. */
+export const getWorkingDay = (id: number, schoolId: number, targetDate: string) =>
+  request<WorkingDay>(
+    "GET",
+    `${org(id)}/schools/${schoolId}/working-day-resolution?target_date=${encodeURIComponent(targetDate)}`,
+  );

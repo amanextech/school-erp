@@ -209,6 +209,19 @@ class SubjectGroupActionIn(BaseModel):
     expected_row_version: int = Field(ge=1)
 
 
+class SubjectGroupItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    organization_id: int
+    school_id: int
+    config_id: int
+    group_id: int
+    offering_id: int
+    display_order: int
+    status: str
+
+
 class SubjectGroupOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -226,6 +239,8 @@ class SubjectGroupOut(BaseModel):
     display_order: int
     status: str
     row_version: int
+    #: Current (ACTIVE) members, in display order.
+    items: list[SubjectGroupItemOut]
 
 
 class SubjectGroupListOut(BaseModel):
@@ -237,19 +252,6 @@ class SubjectGroupItemCreateIn(BaseModel):
 
     offering_id: int = Field(ge=1)
     display_order: int = Field(default=1, ge=1)
-
-
-class SubjectGroupItemOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    organization_id: int
-    school_id: int
-    config_id: int
-    group_id: int
-    offering_id: int
-    display_order: int
-    status: str
 
 
 class WorkingPatternCreateIn(BaseModel):

@@ -308,11 +308,16 @@ def test_principal_campus_creation_shared_campus_and_school_timezone(sessions: S
         == 422
     )
 
-    # Set override -> America/New_York
-    s1_ny = pr1_client.patch(
+    # DEC-IST-001: a non-IST override can no longer be set ...
+    refused = pr1_client.patch(
         f"/api/v1/organizations/{org_id}/schools/{s1.id}",
         json={"expected_row_version": s1_get["row_version"], "timezone": "America/New_York"},
     )
+    assert refused.status_code == 422
+
+    # ... while one recorded before the policy is still resolved truthfully.
+    sup.sql(sessions, "UPDATE school SET timezone = 'America/New_York' WHERE id = :i", i=s1.id)
+    s1_ny = pr1_client.get(f"/api/v1/organizations/{org_id}/schools/{s1.id}")
     assert s1_ny.status_code == 200
     assert s1_ny.json()["timezone"] == "America/New_York"
     assert s1_ny.json()["effective_timezone"] == "America/New_York"

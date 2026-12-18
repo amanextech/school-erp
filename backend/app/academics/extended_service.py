@@ -1155,6 +1155,28 @@ def list_subject_groups(
     )
 
 
+def subject_group_members(
+    session: Session, organization_id: int, school_id: int, config_id: int, group_ids: list[int]
+) -> dict[int, list[SubjectGroupItem]]:
+    """ACTIVE members of the given groups, in one query. The caller has already authorized
+    the configuration the groups belong to."""
+    members: dict[int, list[SubjectGroupItem]] = {group_id: [] for group_id in group_ids}
+    if group_ids:
+        for item in session.scalars(
+            select(SubjectGroupItem)
+            .where(
+                SubjectGroupItem.organization_id == organization_id,
+                SubjectGroupItem.school_id == school_id,
+                SubjectGroupItem.config_id == config_id,
+                SubjectGroupItem.group_id.in_(group_ids),
+                SubjectGroupItem.status == ACTIVE,
+            )
+            .order_by(SubjectGroupItem.display_order, SubjectGroupItem.id)
+        ):
+            members[item.group_id].append(item)
+    return members
+
+
 def create_subject_group(
     session: Session,
     ctx: AuthContext,

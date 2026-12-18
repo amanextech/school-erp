@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from typing import Any, TypeVar
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.audit.events import _plain, tenant_event
@@ -347,6 +347,76 @@ def _ensure_no_level_cycle(
 # ---------------------------------------------------------------------------
 # SCH-010: Boards & Starter Templates
 # ---------------------------------------------------------------------------
+
+def _overlap_days(a_from: date, a_to: date, b_from: date, b_to: date) -> int:
+    """Shared days of two inclusive date ranges; adjacent ranges share none."""
+    return max(0, (min(a_to, b_to) - max(a_from, b_from)).days + 1)
+
+
+def config_lineage(session: Session, organization_id: int, school_id: int, config_id: int | None) -> str | None:
+    """The configuration's ``config_code`` (all its versions are one lineage), compared as the collation does."""
+    if config_id is None:
+        return None
+    return _require_config(session, organization_id, school_id, config_id).config_code.casefold()
+
+
+def assert_year_dates_free(
+    session: Session,
+    organization_id: int,
+    school_id: int,
+    *,
+    starts_on: date,
+    ends_on: date,
+    lineage: str | None,
+    effective: bool,
+    planning: bool = True,
+    year_id: int | None = None,
+    previous: tuple[date, date, str | None] | None = None,
+    successor_of: int | None = None,
+    lock: bool = True,
+) -> None:
+    """SCH-POLICY-002: which academic years may share dates in one School.
+
+    ``planning``: two years may share dates only when each names a different configuration lineage.
+    ``effective``: the year is, or is about to be, in effect. Working-day resolution has no configuration
+    dimension, so no other year that is or was in effect may share a date with it.
+    A year archived straight from DRAFT never took effect and is ignored. ``previous`` is the amended
+    year's stored range and lineage: overlap already on record is tolerated but may never grow.
+    ``successor_of`` (rollover) is a source year the new one may not overlap whatever its configuration.
+    Callers that write hold the School row lock, so the locking read below sees every committed year.
+    """
+    query = select(AcademicYear).where(
+        AcademicYear.organization_id == organization_id,
+        AcademicYear.school_id == school_id,
+        or_(AcademicYear.status != ARCHIVED, AcademicYear.activated_at.is_not(None)),
+    ).order_by(AcademicYear.starts_on, AcademicYear.id)
+    if year_id is not None:
+        query = query.where(AcademicYear.id != year_id)
+    if lock:
+        query = query.with_for_update()
+    for other in session.scalars(query).all():
+        other_lineage = config_lineage(session, organization_id, school_id, other.academic_config_id)
+
+        def clashes(mine: str | None) -> bool:
+            same = mine is None or other_lineage is None or mine == other_lineage or other.id == successor_of
+            return (planning and same) or (effective and other.activated_at is not None)
+
+        now = _overlap_days(starts_on, ends_on, other.starts_on, other.ends_on) if clashes(lineage) else 0
+        before = 0
+        if previous is not None and clashes(previous[2]):
+            before = _overlap_days(previous[0], previous[1], other.starts_on, other.ends_on)
+        if now > before:
+            span = f"academic year {other.year_code} ({other.starts_on.isoformat()} to {other.ends_on.isoformat()})"
+            if effective and other.activated_at is not None:
+                raise Conflict(
+                    f"These dates overlap {span}, which is or has been in effect. "
+                    "Only one academic year can apply to a School on any date."
+                )
+            raise Conflict(
+                f"These dates overlap {span}. "
+                "Years may share dates only when each uses a different academic configuration."
+            )
+
 
 def list_boards_and_templates_for_user(
     session: Session,
@@ -1506,6 +1576,10 @@ def create_academic_year_for_user(
             raise Conflict("year_code already exists for this School.")
         if academic_config_id is not None:
             _require_config(session, organization_id, school_id, academic_config_id)
+        assert_year_dates_free(
+            session, organization_id, school_id, starts_on=starts_on, ends_on=ends_on,
+            lineage=config_lineage(session, organization_id, school_id, academic_config_id), effective=False,
+        )
         eff_tz, _ = _year_timezone_meta(school, org)
         year = AcademicYear(
             organization_id=organization_id,
@@ -1656,6 +1730,19 @@ def update_academic_year_for_user(
             raise Conflict("Existing calendar entries fall outside the updated academic year dates.")
         if (year.starts_on, year.ends_on) != (before["starts_on"], before["ends_on"]):
             _refuse_stranding_year_patterns(session, year)
+        moved = (year.starts_on, year.ends_on, year.academic_config_id) != (
+            before["starts_on"], before["ends_on"], before["academic_config_id"]
+        )
+        if moved:
+            assert_year_dates_free(
+                session, organization_id, school_id, starts_on=year.starts_on, ends_on=year.ends_on,
+                lineage=config_lineage(session, organization_id, school_id, year.academic_config_id),
+                effective=year.status == ACTIVE, year_id=year.id,
+                previous=(
+                    before["starts_on"], before["ends_on"],
+                    config_lineage(session, organization_id, school_id, before["academic_config_id"]),
+                ),
+            )
 
         after = {
             "name": year.name,
@@ -1727,6 +1814,10 @@ def transition_academic_year_for_user(
                 raise Conflict("Only a DRAFT academic year can be activated.")
             cfg = _assert_year_config_valid(
                 session, organization_id, school_id, year.starts_on, year.ends_on, year.academic_config_id
+            )
+            assert_year_dates_free(
+                session, organization_id, school_id, starts_on=year.starts_on, ends_on=year.ends_on,
+                lineage=cfg.config_code.casefold(), effective=True, planning=False, year_id=year.id,
             )
             _snapshot_config_departments(session, cfg)
             cfg.is_locked_for_history = True
@@ -2091,7 +2182,7 @@ def update_calendar_entry_for_user(
         if entry is None:
             raise NotFound("Academic calendar entry not found.")
         _check_version(entry, expected_row_version, "AcademicCalendarEntry")
-        before = {"title": entry.title, "entry_type": entry.entry_type, "starts_on": entry.starts_on, "ends_on": entry.ends_on, "status": entry.status}
+        before = {"title": entry.title, "entry_type": entry.entry_type, "starts_on": entry.starts_on, "ends_on": entry.ends_on, "status": entry.status, "description": entry.description, "is_working_day": entry.is_working_day}
         if title is not _UNCHANGED:
             entry.title = text_value(title, "title", 160)
         if entry_type is not _UNCHANGED:
@@ -2141,7 +2232,7 @@ def update_calendar_entry_for_user(
                 raise Conflict("Overlapping active calendar entry has a contradictory is_working_day value.")
         diff = _diff_changes(
             before,
-            {"title": entry.title, "entry_type": entry.entry_type, "starts_on": entry.starts_on, "ends_on": entry.ends_on, "status": entry.status},
+            {"title": entry.title, "entry_type": entry.entry_type, "starts_on": entry.starts_on, "ends_on": entry.ends_on, "status": entry.status, "description": entry.description, "is_working_day": entry.is_working_day},
         )
         if diff:
             tenant_event(session, ctx, "academic.calendar.update", entry, changes=diff)
@@ -2490,7 +2581,7 @@ def update_level_for_user(
         if level is None:
             raise NotFound("Academic level not found.")
         _check_version(level, expected_row_version, "AcademicLevel")
-        before = {"name": level.name, "parent_level_id": level.parent_level_id, "display_order": level.display_order, "status": level.status}
+        before = {"name": level.name, "parent_level_id": level.parent_level_id, "display_order": level.display_order, "status": level.status, "effective_from": level.effective_from, "effective_to": level.effective_to}
         if name is not _UNCHANGED:
             level.name = text_value(name, "name", 160)
         if parent_level_id is not _UNCHANGED:
@@ -2508,7 +2599,7 @@ def update_level_for_user(
             if status not in UNIT_STATUSES:
                 raise InvalidInput("status must be ACTIVE or INACTIVE.")
             level.status = status
-        diff = _diff_changes(before, {"name": level.name, "parent_level_id": level.parent_level_id, "display_order": level.display_order, "status": level.status})
+        diff = _diff_changes(before, {"name": level.name, "parent_level_id": level.parent_level_id, "display_order": level.display_order, "status": level.status, "effective_from": level.effective_from, "effective_to": level.effective_to})
         if diff:
             tenant_event(session, ctx, "academic.level.update", level, changes=diff)
         session.flush()
@@ -2600,7 +2691,7 @@ def update_class_for_user(
     if session.in_transaction():
         session.rollback()
     with service_transaction(session):
-        _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
+        org, school, _ = _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
         cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
         _assert_config_mutable(cfg, structural=True)
         lineage = lineage_problems(session, cfg)
@@ -2615,7 +2706,7 @@ def update_class_for_user(
         if cls is None:
             raise NotFound("Academic class not found.")
         _check_version(cls, expected_row_version, "AcademicClass")
-        before = {"name": cls.name, "level_id": cls.level_id, "department_id": cls.department_id, "allows_streams": cls.allows_streams, "status": cls.status}
+        before = {"name": cls.name, "level_id": cls.level_id, "department_id": cls.department_id, "allows_streams": cls.allows_streams, "status": cls.status, "display_order": cls.display_order, "effective_from": cls.effective_from, "effective_to": cls.effective_to}
         if name is not _UNCHANGED:
             cls.name = text_value(name, "name", 160)
         if level_id is not _UNCHANGED:
@@ -2653,6 +2744,8 @@ def update_class_for_user(
                 )
             ) is not None:
                 raise Conflict("Cannot disable allows_streams while sections reference a stream.")
+            if not allows_streams and cls.allows_streams:
+                _assert_no_live_stream_rules(session, cls, _school_today(org, school))
             cls.allows_streams = bool(allows_streams)
         if effective_from is not _UNCHANGED:
             cls.effective_from = date_value(effective_from, "effective_from") if effective_from is not None else None
@@ -2663,7 +2756,7 @@ def update_class_for_user(
             if status not in UNIT_STATUSES:
                 raise InvalidInput("status must be ACTIVE or INACTIVE.")
             cls.status = status
-        diff = _diff_changes(before, {"name": cls.name, "level_id": cls.level_id, "department_id": cls.department_id, "allows_streams": cls.allows_streams, "status": cls.status})
+        diff = _diff_changes(before, {"name": cls.name, "level_id": cls.level_id, "department_id": cls.department_id, "allows_streams": cls.allows_streams, "status": cls.status, "display_order": cls.display_order, "effective_from": cls.effective_from, "effective_to": cls.effective_to})
         if diff:
             tenant_event(session, ctx, "academic.class.update", cls, changes=diff)
         session.flush()
@@ -2786,7 +2879,7 @@ def update_section_for_user(
         if section is None:
             raise NotFound("Academic section not found.")
         _check_version(section, expected_row_version, "AcademicSection")
-        before = {"name": section.name, "stream_id": section.stream_id, "capacity": section.capacity, "status": section.status}
+        before = {"name": section.name, "stream_id": section.stream_id, "capacity": section.capacity, "status": section.status, "display_order": section.display_order, "effective_from": section.effective_from, "effective_to": section.effective_to}
         if name is not _UNCHANGED:
             section.name = text_value(name, "name", 160)
         if stream_id is not _UNCHANGED:
@@ -2822,7 +2915,7 @@ def update_section_for_user(
             if status not in UNIT_STATUSES:
                 raise InvalidInput("status must be ACTIVE or INACTIVE.")
             section.status = status
-        diff = _diff_changes(before, {"name": section.name, "stream_id": section.stream_id, "capacity": section.capacity, "status": section.status})
+        diff = _diff_changes(before, {"name": section.name, "stream_id": section.stream_id, "capacity": section.capacity, "status": section.status, "display_order": section.display_order, "effective_from": section.effective_from, "effective_to": section.effective_to})
         if diff:
             tenant_event(session, ctx, "academic.section.update", section, changes=diff)
         session.flush()
@@ -2855,6 +2948,121 @@ def _progression_overlap(a_from: date, a_to: date | None, b_from: date, b_to: da
     if b_to is not None and b_to <= a_from:
         return False
     return True
+
+
+# RISK-SF-008: integrity between rules. Callers hold the School row lock, and read the peers with a
+# locking (current) read, so concurrent creations and activations cannot both pass.
+
+def _progression_peers(
+    session: Session, organization_id: int, school_id: int, config_id: int, statuses: tuple[str, ...]
+) -> list[AcademicProgressionRule]:
+    return list(
+        session.scalars(
+            select(AcademicProgressionRule)
+            .where(
+                AcademicProgressionRule.organization_id == organization_id,
+                AcademicProgressionRule.school_id == school_id,
+                AcademicProgressionRule.config_id == config_id,
+                AcademicProgressionRule.status.in_(statuses),
+            )
+            .with_for_update()
+        ).all()
+    )
+
+
+def _assert_no_live_stream_rules(session: Session, cls: AcademicClass, today: date) -> None:
+    """DEC-PROG-002: drafts and rules still in effect or to come keep a class's streams in use.
+
+    Ended, retired and cancelled rules are history and are left as they are.
+    """
+    rule = AcademicProgressionRule
+    names = session.scalars(
+        select(rule.rule_name)
+        .where(
+            rule.organization_id == cls.organization_id,
+            rule.school_id == cls.school_id,
+            rule.config_id == cls.config_id,
+            or_(
+                and_(rule.source_class_id == cls.id, rule.source_stream_id.is_not(None)),
+                and_(rule.target_class_id == cls.id, rule.target_stream_id.is_not(None)),
+            ),
+            or_(
+                rule.status == DRAFT,
+                and_(rule.status.in_((ACTIVE, "RETIRED")), or_(rule.effective_to.is_(None), rule.effective_to > today)),
+            ),
+        )
+        .order_by(rule.id)
+        .with_for_update()
+    ).all()
+    if names:
+        listed = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+        raise Conflict(
+            f"Cannot disable allows_streams while progression rules use this class's streams: {listed}. "
+            "Retire or cancel them first."
+        )
+
+
+def _assert_not_duplicate(rule: AcademicProgressionRule, peers: list[AcademicProgressionRule]) -> None:
+    """Name, default flag and approval mark do not make a different transition; criteria do."""
+
+    def key(r: AcademicProgressionRule) -> tuple:
+        return (r.source_class_id, r.source_stream_id, r.outcome_type, r.target_class_id, r.target_stream_id, r.criteria_json or None)
+
+    for peer in peers:
+        if peer.id != rule.id and key(peer) == key(rule) and _progression_overlap(
+            peer.effective_from, peer.effective_to, rule.effective_from, rule.effective_to
+        ):
+            raise Conflict("An identical progression rule already exists for an overlapping period.")
+
+
+def _closes_progression_cycle(
+    rule: AcademicProgressionRule, peers: list[AcademicProgressionRule], stream_classes: set[int]
+) -> bool:
+    """Would ``rule`` complete a chain, live on one date, that leads back to itself through a class change?
+
+    Retention and graduation are not transitions. A stream change within one class is not progression by
+    itself. DEC-PROG-001: a rule with no destination stream may be followed by a rule for any stream of
+    its destination class, when that class allows streams. No stream is assigned to anyone.
+    """
+    transitions = ("PROMOTE", "ALTERNATIVE_PATHWAY")
+    if rule.outcome_type not in transitions:
+        return False
+
+    def follows(a: AcademicProgressionRule, b: AcademicProgressionRule) -> bool:
+        if a.target_class_id != b.source_class_id:
+            return False
+        if b.source_stream_id in (None, a.target_stream_id):
+            return True
+        return a.target_stream_id is None and a.target_class_id in stream_classes
+
+    def moves(r: AcademicProgressionRule) -> bool:
+        return r.target_class_id != r.source_class_id
+
+    others = [p for p in peers if p.id != rule.id and p.outcome_type in transitions]
+    # The set of live rules only grows on a start date, so those dates are enough to examine.
+    dates = {rule.effective_from} | {
+        p.effective_from
+        for p in others
+        if p.effective_from > rule.effective_from and (rule.effective_to is None or p.effective_from < rule.effective_to)
+    }
+    for day in dates:
+        live = [rule] + [p for p in others if p.effective_from <= day and (p.effective_to is None or day < p.effective_to)]
+        stack = [(rule, moves(rule))]
+        seen: set[tuple[int, bool]] = set()
+        while stack:
+            current, moved = stack.pop()
+            for nxt in live:
+                if not follows(current, nxt):
+                    continue
+                if nxt is rule:
+                    if moved:
+                        return True
+                    continue
+                state = (nxt.id, moved or moves(nxt))
+                if state not in seen:
+                    seen.add(state)
+                    stack.append((nxt, state[1]))
+    return False
 
 
 def list_progression_rules_for_user(
@@ -2919,6 +3127,8 @@ def create_progression_rule_for_user(
     if clean_outcome == "GRADUATE":
         if target_class_id is not None:
             raise InvalidInput("GRADUATE progression rules must not specify target_class_id.")
+        if target_stream_id is not None:
+            raise InvalidInput("GRADUATE progression rules must not specify target_stream_id.")
     else:
         if target_class_id is None:
             raise InvalidInput(f"{clean_outcome} progression rules require target_class_id.")
@@ -2953,6 +3163,7 @@ def create_progression_rule_for_user(
         if src_cls.status != ACTIVE:
             raise InvalidInput("Inactive source academic class cannot be used in a new progression rule.")
 
+        tgt_cls = None
         if target_class_id is not None:
             tgt_cls = session.scalar(
                 select(AcademicClass).where(
@@ -2982,6 +3193,11 @@ def create_progression_rule_for_user(
                 if st.status != ACTIVE:
                     raise InvalidInput(f"Inactive {label} cannot be used in a progression rule.")
 
+        if source_stream_id is not None and not src_cls.allows_streams:
+            raise InvalidInput("The source class does not allow streams.")
+        if target_stream_id is not None and not tgt_cls.allows_streams:
+            raise InvalidInput("The destination class does not allow streams.")
+
         row = AcademicProgressionRule(
             organization_id=organization_id,
             school_id=school_id,
@@ -2999,6 +3215,9 @@ def create_progression_rule_for_user(
             effective_to=effective_to,
             status=DRAFT,
             created_by_user_id=user_id,
+        )
+        _assert_not_duplicate(
+            row, _progression_peers(session, organization_id, school_id, config_id, (DRAFT, ACTIVE, "RETIRED"))
         )
         session.add(row)
         session.flush()
@@ -3055,6 +3274,21 @@ def activate_progression_rule_for_user(
             if cls is None or cls.status != ACTIVE:
                 raise Conflict("A class referenced by this progression rule is no longer active.")
 
+        # RISK-SF-008: also revalidates drafts written before these rules were enforced.
+        if row.outcome_type == "GRADUATE" and row.target_stream_id is not None:
+            raise Conflict("GRADUATE progression rules must not specify target_stream_id.")
+        for cls_id, stream_id in ((row.source_class_id, row.source_stream_id), (row.target_class_id, row.target_stream_id)):
+            if stream_id is None:
+                continue
+            cls = session.scalar(select(AcademicClass).where(AcademicClass.id == cls_id, AcademicClass.organization_id == organization_id))
+            stream = session.scalar(
+                select(AcademicStream).where(AcademicStream.id == stream_id, AcademicStream.organization_id == organization_id)
+            )
+            if cls is None or not cls.allows_streams:
+                raise Conflict("A class referenced by this progression rule does not allow streams.")
+            if stream is None or stream.status != ACTIVE:
+                raise Conflict("A stream referenced by this progression rule is no longer active.")
+
         if row.is_default:
             peers = session.scalars(
                 select(AcademicProgressionRule)
@@ -3076,6 +3310,23 @@ def activate_progression_rule_for_user(
                         "An active or historically effective default progression rule already exists "
                         "for this class and period."
                     )
+
+        peers = _progression_peers(session, organization_id, school_id, row.config_id, (ACTIVE, "RETIRED"))
+        _assert_not_duplicate(row, peers)
+        stream_classes = set(
+            session.scalars(
+                select(AcademicClass.id).where(
+                    AcademicClass.organization_id == organization_id,
+                    AcademicClass.config_id == row.config_id,
+                    AcademicClass.allows_streams.is_(True),
+                )
+            )
+        )
+        if _closes_progression_cycle(row, peers, stream_classes):
+            raise Conflict(
+                "Activating this rule would create a circular progression chain between classes. "
+                "Review the active rules of these classes and retire or cancel one first."
+            )
 
         row.status = ACTIVE
         row.row_version += 1

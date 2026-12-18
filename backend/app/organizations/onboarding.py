@@ -28,6 +28,7 @@ from app.authz.context import PlatformContext
 from app.errors import AccessDenied, ConcurrentUpdate, Conflict, InvalidInput
 from app.organizations import service
 from app.organizations.models import Organization, School
+from app.organizations.timezones import require_institution_timezone
 from app.validation import code_value, text_value
 
 
@@ -56,7 +57,7 @@ def validate_standalone_onboarding(
     return StandaloneOnboardingInput(
         legal_name=text_value(legal_name, "legal_name", 200),
         display_name=text_value(display_name, "display_name", 160),
-        timezone=service._timezone(timezone),
+        timezone=require_institution_timezone(timezone),
         school_code=code_value(school_code, "school_code", 40),
         contact_email=service._contact("contact_email", contact_email),
         contact_phone=service._contact("contact_phone", contact_phone),

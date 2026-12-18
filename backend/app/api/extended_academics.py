@@ -414,6 +414,20 @@ def retire_curriculum_offering(
         return CurriculumOfferingOut.model_validate(row)
 
 
+def _group_outs(
+    session: Session, organization_id: int, school_id: int, config_id: int, rows: list
+) -> list[SubjectGroupOut]:
+    members = ext_svc.subject_group_members(session, organization_id, school_id, config_id, [r.id for r in rows])
+    fields = [name for name in SubjectGroupOut.model_fields if name != "items"]
+    return [
+        SubjectGroupOut(
+            **{name: getattr(row, name) for name in fields},
+            items=[SubjectGroupItemOut.model_validate(item) for item in members[row.id]],
+        )
+        for row in rows
+    ]
+
+
 @router.get("/academic-configs/{config_id}/subject-groups", response_model=SubjectGroupListOut)
 def list_subject_groups(
     organization_id: int,
@@ -424,7 +438,7 @@ def list_subject_groups(
 ) -> SubjectGroupListOut:
     ctx = _ctx(session, auth_session, organization_id, "academic.view")
     rows = ext_svc.list_subject_groups(session, ctx, organization_id, school_id, config_id)
-    return SubjectGroupListOut(items=[SubjectGroupOut.model_validate(r) for r in rows])
+    return SubjectGroupListOut(items=_group_outs(session, organization_id, school_id, config_id, rows))
 
 
 @router.post(
@@ -457,7 +471,7 @@ def create_subject_group(
             max_select=payload.max_select,
             display_order=payload.display_order,
         )
-        return SubjectGroupOut.model_validate(row)
+        return _group_outs(session, organization_id, school_id, config_id, [row])[0]
 
 
 @router.post(
@@ -517,7 +531,7 @@ def update_subject_group(
             display_order=payload.display_order,
             expected_row_version=payload.expected_row_version,
         )
-        return SubjectGroupOut.model_validate(row)
+        return _group_outs(session, organization_id, school_id, config_id, [row])[0]
 
 
 @router.post(
@@ -544,7 +558,7 @@ def retire_subject_group(
             group_id,
             expected_row_version=payload.expected_row_version,
         )
-        return SubjectGroupOut.model_validate(row)
+        return _group_outs(session, organization_id, school_id, config_id, [row])[0]
 
 
 @router.post(

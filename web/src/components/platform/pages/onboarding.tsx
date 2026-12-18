@@ -14,7 +14,7 @@ import {
   type School,
   type SchoolDetails,
 } from "@/lib/api/organizations";
-import { emailError } from "@/lib/format";
+import { emailError, INSTITUTION_TIME_ZONE, INSTITUTION_TIME_ZONE_LABEL } from "@/lib/format";
 import { newKey } from "@/lib/organization";
 import { useSession } from "@/lib/session";
 
@@ -33,8 +33,6 @@ import { Callout, Field, PageHeading, Panel, Stepper, buttonProps, useLeaveGuard
  * A retry with unchanged details reuses its key, so nothing is ever created twice. No
  * password is set for anyone: the administrator accepts an invitation and chooses their own.
  */
-
-const TIME_ZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "UTC"];
 
 const FORBIDDEN: Record<string, string> = {
   register: "Only a Platform Owner can register a Trust.",
@@ -93,23 +91,12 @@ function TextField({
   );
 }
 
-function TimeZoneField(props: { value: string; onChange: (v: string) => void; error?: string; disabled?: boolean }) {
+/** Gujarat-first launch: the institutional time zone is fixed, so it is shown, not asked. */
+function TimeZoneNote() {
   return (
-    <>
-      <TextField
-        label="Time zone"
-        required
-        maxLength={64}
-        list="pa-time-zones"
-        hint="For schools in India, use Asia/Kolkata."
-        {...props}
-      />
-      <datalist id="pa-time-zones">
-        {TIME_ZONES.map((zone) => (
-          <option key={zone} value={zone} />
-        ))}
-      </datalist>
-    </>
+    <p className="pa-muted pa-tiny" data-testid="timezone-note">
+      Time zone: <strong>{INSTITUTION_TIME_ZONE_LABEL}</strong>
+    </p>
   );
 }
 
@@ -230,7 +217,7 @@ function TrustWizard() {
   const trimmed = {
     legal_name: values.legal_name.trim(),
     display_name: values.display_name.trim(),
-    timezone: values.timezone.trim(),
+    timezone: INSTITUTION_TIME_ZONE,
   };
 
   function validate(at: number) {
@@ -238,7 +225,6 @@ function TrustWizard() {
     if (at === 0) {
       if (!trimmed.legal_name) problems.legal_name = "Enter the legal name.";
       if (!trimmed.display_name) problems.display_name = "Enter the display name.";
-      if (!trimmed.timezone) problems.timezone = "Choose a time zone.";
     }
     if (at === 1) {
       const email = emailError(values.admin_email);
@@ -327,7 +313,7 @@ function TrustWizard() {
           <Field label="Organization type" hint="Standalone schools are onboarded separately.">
             {(props) => <input {...props} type="text" value="Educational Trust" readOnly />}
           </Field>
-          <TimeZoneField value={values.timezone} onChange={set("timezone")} error={errors.timezone} />
+          <TimeZoneNote />
           <p className="pa-muted pa-tiny">
             Registration number, state and city are not stored by the current registration API,
             so they are not collected here.
@@ -351,7 +337,7 @@ function TrustWizard() {
               ["Legal name", trimmed.legal_name],
               ["Display name", trimmed.display_name],
               ["Organization type", "Educational Trust"],
-              ["Time zone", trimmed.timezone],
+              ["Time zone", INSTITUTION_TIME_ZONE_LABEL],
               ["First Super Administrator", values.admin_email.trim()],
             ]}
           />
@@ -431,7 +417,7 @@ function SchoolWizard() {
     school_code: values.school_code.trim(),
     legal_name: values.legal_name.trim(),
     display_name: values.display_name.trim(),
-    timezone: values.timezone.trim(),
+    timezone: INSTITUTION_TIME_ZONE,
     contact_email: values.contact_email.trim(),
     contact_phone: values.contact_phone.trim() || null,
     contact_address: values.contact_address.trim() || null,
@@ -446,8 +432,7 @@ function SchoolWizard() {
       if (!body.school_code) problems.school_code = "Enter a school code.";
       if (!body.legal_name) problems.legal_name = "Enter the legal name.";
       if (!body.display_name) problems.display_name = "Enter the display name.";
-      if (!body.timezone) problems.timezone = "Choose a time zone.";
-      const email = emailError(values.contact_email);
+        const email = emailError(values.contact_email);
       if (email) problems.contact_email = email;
     }
     if (at === 1) {
@@ -554,7 +539,7 @@ function SchoolWizard() {
             This platform process is for standalone schools. Trust-managed schools are created
             through the Trust&rsquo;s own workflow.
           </Callout>
-          <TimeZoneField value={values.timezone} onChange={set("timezone")} error={errors.timezone} />
+          <TimeZoneNote />
           <TextField label="School contact email" type="email" required maxLength={254} value={values.contact_email} onChange={set("contact_email")} error={errors.contact_email} />
           <div className="pa-form-cols">
             <TextField label="Contact phone" type="tel" maxLength={32} value={values.contact_phone} onChange={set("contact_phone")} hint="Optional" />
@@ -579,7 +564,7 @@ function SchoolWizard() {
               ["School name (legal)", body.legal_name],
               ["Display name", body.display_name],
               ["School code", body.school_code],
-              ["Time zone", body.timezone],
+              ["Time zone", INSTITUTION_TIME_ZONE_LABEL],
               ["School contact email", body.contact_email ?? ""],
               ["Contact phone", body.contact_phone ?? ""],
               ["Address", body.contact_address ?? ""],

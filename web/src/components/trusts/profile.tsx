@@ -4,16 +4,16 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 import { ActionError, useAction } from "@/components/api-states";
-import { Button, Card, DetailList, FormField, Input, Notice, Section, StatusBadge, Textarea, linkClass } from "@/design-system";
+import { Button, Card, Checkbox, DetailList, FormField, Input, Notice, Section, StatusBadge, Textarea, linkClass } from "@/design-system";
 import {
   updateOrganization,
   type Organization,
   type ProfileChanges,
 } from "@/lib/api/organizations";
-import { emailError, formatDateTime } from "@/lib/format";
+import { emailError, formatDateTime, INSTITUTION_TIME_ZONE, INSTITUTION_TIME_ZONE_LABEL } from "@/lib/format";
 import { useAccess } from "@/lib/session";
 
-import { TimezoneField } from "./common";
+import { TimezoneNote } from "./common";
 import { useTrust } from "./trust-shell";
 
 const FIELDS = [
@@ -71,7 +71,7 @@ export function TrustProfile() {
               items={[
                 ["Legal name", trust.legal_name],
                 ["Display name", trust.display_name],
-                ["Time zone", trust.timezone],
+                ["Time zone", <TimezoneNote key="tz" bare zone={trust.timezone} />],
                 ["Contact email", trust.contact_email],
                 ["Contact phone", trust.contact_phone],
                 ["Contact address", trust.contact_address],
@@ -129,7 +129,6 @@ function ProfileForm({
     const problems: Partial<Values> = {};
     if (!values.legal_name.trim()) problems.legal_name = "Enter the legal name.";
     if (!values.display_name.trim()) problems.display_name = "Enter the display name.";
-    if (!values.timezone.trim()) problems.timezone = "Choose a time zone.";
     if (values.contact_email.trim()) problems.contact_email = emailError(values.contact_email);
     const phone = values.contact_phone.trim();
     if (phone && !/^\+?[0-9 ()./-]{5,31}$/.test(phone)) {
@@ -167,11 +166,21 @@ function ProfileForm({
             <FormField label="Display name" error={errors.display_name}>
               {(props) => <Input {...props} maxLength={160} {...input("display_name")} />}
             </FormField>
-            <TimezoneField
-              value={values.timezone}
-              error={errors.timezone}
-              onChange={(timezone) => setValues((current) => ({ ...current, timezone }))}
-            />
+            <div className="space-y-2">
+              <TimezoneNote zone={trust.timezone} />
+              {/* The one permitted correction for a record older than the IST policy. No other zone is offered. */}
+              {trust.timezone !== INSTITUTION_TIME_ZONE && (
+                <Checkbox
+                  checked={values.timezone === INSTITUTION_TIME_ZONE}
+                  onChange={(event) => {
+                    const timezone = event.target.checked ? INSTITUTION_TIME_ZONE : trust.timezone;
+                    setValues((current) => ({ ...current, timezone }));
+                  }}
+                >
+                  Change to {INSTITUTION_TIME_ZONE_LABEL}
+                </Checkbox>
+              )}
+            </div>
             <FormField label="Contact email" optional error={errors.contact_email}>
               {(props) => (
                 <Input {...props} type="email" maxLength={254} {...input("contact_email")} />

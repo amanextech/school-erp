@@ -7,33 +7,29 @@ import { ResourceView } from "@/components/api-states";
 import {
   Button,
   DataTable,
-  DetailList,
   EmptyState,
   Notice,
+  PanelTabs,
   Pagination,
   Section,
+  TabPanel,
   StatusBadge,
 } from "@/design-system";
 import {
   getSchoolCampus,
+  pageSchools,
   listSchoolCampuses,
   type Campus,
 } from "@/lib/api/organizations";
-import { formatDateTime } from "@/lib/format";
 import { useAccess } from "@/lib/session";
+import { listCampuses } from "@/lib/api/campuses";
 import { useResource } from "@/lib/use-resource";
 
+import { AssignmentSections } from "./campus-assignments";
+import { CampusDetail, CampusFormDialog, CampusStatusDialog, formatAddress } from "./campus-common";
 import { useTrust } from "./trust-shell";
 
 const LIMIT = 25;
-
-function formatAddress(address: Record<string, unknown> | null): string {
-  if (!address) return "Not provided";
-  const parts = Object.values(address)
-    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-    .map((v) => v.trim());
-  return parts.length > 0 ? parts.join(", ") : "Not provided";
-}
 
 export function SchoolCampuses({ schoolId: propSchoolId }: { schoolId?: number } = {}) {
   const params = useParams<{ schoolId?: string }>();
@@ -43,6 +39,11 @@ export function SchoolCampuses({ schoolId: propSchoolId }: { schoolId?: number }
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<Campus | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [mode, setMode] = useState<"edit" | "status" | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const [tab, setTab] = useState<"campuses" | "assignments">("campuses");
+  const [adding, setAdding] = useState(false);
 
   const canView = can("campus.view", schoolId);
   const { resource, retry } = useResource(async () => {
@@ -54,10 +55,37 @@ export function SchoolCampuses({ schoolId: propSchoolId }: { schoolId?: number }
       };
     }
     return listSchoolCampuses(trust.id, schoolId, LIMIT, offset);
-  }, `school-campuses-${trust.id}-${schoolId}-${offset}-${canView}`);
+  }, `school-campuses-${trust.id}-${schoolId}-${offset}-${canView}-${version}`);
+
+  // The server decides what this role may change, including a Campus shared with other Schools.
+  const canEdit = can("campus.manage", schoolId);
+  // Activation and deactivation are Trust-level lifecycle decisions.
+  const canChangeStatus = can("campus.manage");
+  const canAssign = can("campus_assignment.manage", schoolId);
+  const canAddCampus = can("campus.manage", schoolId) && canAssign;
+  const names = useResource(
+    () => listCampuses(trust.id, { limit: 100, offset: 0 }),
+    `school-campus-names-${trust.id}-${schoolId}-${version}`,
+  );
+  const campusNames = new Map<number, string>(
+    names.resource.state === "ready" ? names.resource.data.items.map((c) => [c.id, c.name]) : [],
+  );
+  const schools = useResource(() => pageSchools(trust.id, 100, 0), `school-names-${trust.id}`);
+  const schoolNames = new Map<number, string>(
+    schools.resource.state === "ready" ? schools.resource.data.items.map((x) => [x.id, x.display_name]) : [[schoolId, "This school"]],
+  );
+  if (!schoolNames.has(schoolId)) schoolNames.set(schoolId, "This school");
+
+  function saved(campus: Campus, message: string) {
+    setMode(null);
+    setSelected(campus);
+    setNotice(message);
+    setVersion((v) => v + 1);
+  }
 
   async function openDetail(campusId: number) {
     setDetailError(null);
+    setNotice(null);
     const res = await getSchoolCampus(trust.id, schoolId, campusId);
     if (res.ok) setSelected(res.data);
     else setDetailError(res.message);
@@ -66,10 +94,49 @@ export function SchoolCampuses({ schoolId: propSchoolId }: { schoolId?: number }
   return (
     <div className="space-y-4">
       <Notice tone="info">
-        Campuses are shared Trust-level physical sites. Campus creation, school-campus
-        assignments, and shared campus edits are managed at Trust level.
+        Campuses are physical sites owned by the Trust. This list shows the Campuses assigned to this school.
+        Assigning a Campus to a school is managed separately, and a Campus shared with other schools can only be
+        changed by those who manage shared Campuses.
       </Notice>
 
+      <PanelTabs
+        label="School campus sections"
+        idPrefix="schoolcampus"
+        tabs={[
+          { id: "campuses" as const, label: "Assigned campuses" },
+          { id: "assignments" as const, label: "Assignments and history" },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+
+      {tab === "assignments" && (
+        <TabPanel idPrefix="schoolcampus" id="assignments">
+          <Section
+            title="Campus assignments"
+            description="Which campuses this school uses now, will use, or has used."
+            actions={canAddCampus ? <Button onClick={() => setAdding(true)}>Add new campus</Button> : undefined}
+          >
+            {notice && <Notice tone="success">{notice}</Notice>}
+            <AssignmentSections
+              organizationId={trust.id}
+              scope={{ schoolId }}
+              lockedSchool={schoolId}
+              schoolNames={schoolNames}
+              campusNames={campusNames}
+              canAssign={canAssign}
+              canManage={(sid) => can("campus_assignment.manage", sid)}
+              refreshKey={version}
+              onChanged={(message) => {
+                setNotice(message);
+                setVersion((v) => v + 1);
+              }}
+            />
+          </Section>
+        </TabPanel>
+      )}
+
+      {tab === "campuses" && (
       <Section
         title="Assigned Campuses"
         description="Physical campuses currently assigned to this school."
@@ -110,28 +177,51 @@ export function SchoolCampuses({ schoolId: propSchoolId }: { schoolId?: number }
           }
         </ResourceView>
       </Section>
+      )}
 
       {detailError && <Notice tone="error">{detailError}</Notice>}
 
-      {selected && (
-        <Section
-          title={`Campus Details — ${selected.name}`}
-          actions={
-            <Button variant="secondary" onClick={() => setSelected(null)}>
-              Close
-            </Button>
-          }
-        >
-          <DetailList
-            items={[
-              ["Campus name", selected.name],
-              ["Campus code", selected.campus_code ?? "Not assigned"],
-              ["Address", formatAddress(selected.address_json)],
-              ["Status", <StatusBadge key="status" status={selected.status} />],
-              ["Last updated", formatDateTime(selected.updated_at)],
-            ]}
-          />
-        </Section>
+      {selected && tab === "campuses" && (
+        <CampusDetail
+          organizationId={trust.id}
+          campus={selected}
+          canEdit={canEdit}
+          canChangeStatus={canChangeStatus}
+          notice={notice}
+          schoolNames={schoolNames}
+          canAssign={canAssign}
+          canManageAssignment={(sid) => can("campus_assignment.manage", sid)}
+          refreshKey={version}
+          onAssignmentChanged={(message) => {
+            setNotice(message);
+            setVersion((v) => v + 1);
+          }}
+          onEdit={() => setMode("edit")}
+          onStatus={() => setMode("status")}
+          onClose={() => {
+            setSelected(null);
+            setNotice(null);
+          }}
+        />
+      )}
+
+      {adding && (
+        <CampusFormDialog
+          organizationId={trust.id}
+          schoolId={schoolId}
+          onClose={() => setAdding(false)}
+          onSaved={(_campus, message) => {
+            setAdding(false);
+            setNotice(message);
+            setVersion((v) => v + 1);
+          }}
+        />
+      )}
+      {mode === "edit" && selected && (
+        <CampusFormDialog organizationId={trust.id} campus={selected} onClose={() => setMode(null)} onSaved={saved} />
+      )}
+      {mode === "status" && selected && (
+        <CampusStatusDialog organizationId={trust.id} campus={selected} onClose={() => setMode(null)} onSaved={saved} />
       )}
     </div>
   );

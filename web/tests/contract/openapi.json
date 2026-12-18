@@ -22324,6 +22324,13 @@
       "title": "Id",
       "type": "integer"
      },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SubjectGroupItemOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
      "max_select": {
       "title": "Max Select",
       "type": "integer"
@@ -22376,7 +22383,8 @@
      "max_select",
      "display_order",
      "status",
-     "row_version"
+     "row_version",
+     "items"
     ],
     "title": "SubjectGroupOut",
     "type": "object"

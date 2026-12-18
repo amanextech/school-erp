@@ -13,6 +13,7 @@ export function buildTrusteeNav({ orgId, permissions, pathname }: TrusteeNavInpu
 } {
   const perms = new Set(permissions);
   const canViewSchools = perms.has("school.view");
+  const canViewCampuses = perms.has("campus.view");
   const canViewStaff = perms.has("membership.view");
   const canViewRoles = perms.has("role.view");
   const canViewSupport = perms.has("support_grant.view");
@@ -75,6 +76,9 @@ export function buildTrusteeNav({ orgId, permissions, pathname }: TrusteeNavInpu
           : []),
         ...(canViewSchools
           ? [{ href: `${base}/schools`, label: "Schools", icon: "schools" as const, tone: "blue" as const, current: isSchools }]
+          : []),
+        ...(canViewCampuses
+          ? [{ href: `${base}/campuses`, label: "Campuses", icon: "pin" as const, tone: "purple" as const, current: pathname.startsWith(`${base}/campuses`) }]
           : []),
       ],
     },

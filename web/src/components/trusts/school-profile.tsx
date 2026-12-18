@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
@@ -25,6 +26,8 @@ import { formatDateTime } from "@/lib/format";
 import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 
+import { TimezoneNote } from "./common";
+import { SchoolLifecycleDialog, takeLifecycleNotice, WorkingDayCheck } from "./school-lifecycle";
 import { useTrust } from "./trust-shell";
 
 export function SchoolProfile({ schoolId: propSchoolId }: { schoolId?: number } = {}) {
@@ -34,6 +37,11 @@ export function SchoolProfile({ schoolId: propSchoolId }: { schoolId?: number } 
   const { can } = useAccess(trust.id);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const [transitioned, setTransitioned] = useState<string | null>(() => {
+    const done = takeLifecycleNotice();
+    return done?.schoolId === schoolId ? (done.status === "ACTIVE" ? "School reactivated." : "School deactivated.") : null;
+  });
 
   const { resource, reload, retry } = useResource(async () => {
     if (!Number.isSafeInteger(schoolId) || schoolId < 1) {
@@ -47,6 +55,7 @@ export function SchoolProfile({ schoolId: propSchoolId }: { schoolId?: number } 
   return (
     <div className="space-y-4">
       {saved && <Notice tone="success">School profile updated.</Notice>}
+      {transitioned && <Notice tone="success">{transitioned}</Notice>}
       <ResourceView resource={resource} onRetry={retry} label="Loading school profile">
         {(school) => (
           <>
@@ -54,11 +63,22 @@ export function SchoolProfile({ schoolId: propSchoolId }: { schoolId?: number } 
               title={school.display_name}
               description={`School profile under ${trust.display_name}`}
               actions={
-                canManageSchool ? (
-                  <Button variant="primary" onClick={() => { setSaved(false); setEditing(true); }}>
-                    Edit profile
-                  </Button>
-                ) : undefined
+                <div className="flex flex-wrap gap-2">
+                  {canManageSchool && (
+                    <Button variant="primary" onClick={() => { setSaved(false); setEditing(true); }}>
+                      Edit profile
+                    </Button>
+                  )}
+                  {/* DEC-SCH-001: organization-level only, so no school is named. */}
+                  {can("school.administer") && (
+                    <Button
+                      variant="secondary"
+                      onClick={() => { setTransitioned(null); setChanging(true); }}
+                    >
+                      {school.status === "ACTIVE" ? "Deactivate school" : "Reactivate school"}
+                    </Button>
+                  )}
+                </div>
               }
             >
               <DetailList
@@ -68,6 +88,7 @@ export function SchoolProfile({ schoolId: propSchoolId }: { schoolId?: number } 
                   ["School code", school.school_code],
                   ["Parent Trust", trust.display_name],
                   ["Status", <StatusBadge key="status" status={school.status} />],
+                  ["Time zone", <TimezoneNote key="tz" bare zone={school.effective_timezone} />],
                   ["Contact email", school.contact_email ?? "Not provided"],
                   ["Contact phone", school.contact_phone ?? "Not provided"],
                   ["Contact address", school.contact_address ?? "Not provided"],
@@ -75,13 +96,45 @@ export function SchoolProfile({ schoolId: propSchoolId }: { schoolId?: number } 
               />
             </Section>
 
+            {can("academic.view", schoolId) && (
+              <Section title="Working day" description="The school’s own calendar answer for a date.">
+                <WorkingDayCheck organizationId={trust.id} schoolId={school.id} zone={school.effective_timezone} />
+              </Section>
+            )}
+
+            {can("academic.view", schoolId) && (
+              <Section title="Academic setup" description="Academic boards, templates, academic years and calendars.">
+                <Link className="font-medium text-heading underline underline-offset-2" href={`/trusts/${trust.id}/schools/${school.id}/academic-setup`}>
+                  Open Academic Setup
+                </Link>
+              </Section>
+            )}
+
             <Section title="Governance & Record Metadata">
               <p className="text-sm text-secondary">
-                School code and active/inactive lifecycle status are controlled at Trust level.
+                School code is controlled at Trust level, and only Trust-level administrators can deactivate or reactivate a school.
                 Last updated {formatDateTime(school.updated_at)} (School ID {school.id}, record version{" "}
                 {school.row_version}).
               </p>
             </Section>
+
+            {changing && (
+              <SchoolLifecycleDialog
+                organizationId={trust.id}
+                school={school}
+                onClose={() => setChanging(false)}
+                onDone={async (updated) => {
+                  setChanging(false);
+                  await Promise.all([
+                    reload(),
+                    selectedSchool?.id === school.id ? selectedSchool.reload() : undefined,
+                  ]);
+                  setTransitioned(
+                    updated.status === "ACTIVE" ? "School reactivated." : "School deactivated.",
+                  );
+                }}
+              />
+            )}
 
             {editing && (
               <EditSchoolProfileDialog

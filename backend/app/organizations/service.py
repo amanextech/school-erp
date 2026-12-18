@@ -48,7 +48,12 @@ from app.organizations.models import (
     SchoolCampusAssignment,
 )
 from app.platform.service import require_platform_owner
-from app.organizations.timezones import local_date_for_timezone, validate_iana_timezone
+from app.organizations.timezones import (
+    INSTITUTION_TIMEZONE,
+    local_date_for_timezone,
+    require_institution_timezone,
+    validate_iana_timezone,
+)
 from app.validation import code_value, date_value, email_value, text_value
 
 _UNCHANGED: Any = object()
@@ -182,7 +187,7 @@ def create_organization(
         )
     clean_legal = text_value(legal_name, "legal_name", 240)
     clean_display = text_value(display_name, "display_name", 160)
-    clean_tz = _timezone(timezone)
+    clean_tz = require_institution_timezone(timezone)
     if idempotency_key is not None:
         clean_key = text_value(idempotency_key, "idempotency_key", 120)
         corr_id = str(
@@ -389,6 +394,8 @@ def create_standalone_initial_school(
             if existing.school_code != clean_code:
                 raise Conflict("This organization already has its school, with a different code.")
             return existing
+        if org.timezone != INSTITUTION_TIMEZONE:
+            raise Conflict("This organization is not set to Indian Standard Time (Asia/Kolkata).")
         school = School(
             organization_id=org.id,
             organization_type=org.organization_type,
@@ -637,6 +644,8 @@ def update_organization(
         _require_active(record)
         _check_version(record, expected_row_version)
         changed = changes_between(record, changes)
+        if "timezone" in changed:
+            require_institution_timezone(changes["timezone"])
         if "legal_name" in changed:
             # TRUST-015: once a legal profile exists, the legal name changes only by an amendment,
             # so that its history and evidence are kept in one place.
@@ -727,6 +736,11 @@ def create_school(
             )
             if has_school:
                 raise Conflict("A standalone school organization can have only one school.")
+        if organization.timezone != INSTITUTION_TIMEZONE:
+            raise Conflict(
+                f"This organization's time zone is {organization.timezone}. A new school would inherit it; "
+                "correct the organization to Indian Standard Time (Asia/Kolkata) first."
+            )
         record = School(
             organization_id=organization.id,
             organization_type=organization.organization_type,
@@ -788,12 +802,18 @@ def update_school(
         record = _found(record, School)
         if details or not structure:
             access.require("school.manage", school_id)
-        if structure:
+        if "school_code" in structure:
             access.require("school.administer", school_id)
+        if "status" in structure:
+            # DEC-SCH-001: activation and deactivation need organization-level authority.
+            access.require("school.administer")
         _check_version(record, expected_row_version)
         if record.status != ACTIVE and structure.get("status") != ACTIVE:
             raise Conflict("Inactive schools cannot be modified until reactivated.")
         changed = changes_between(record, details | structure)
+        if "timezone" in changed:
+            # Clearing the override means inheriting, so the resulting zone is what is checked.
+            require_institution_timezone(details["timezone"] or organization.timezone)
         for name, value in (details | structure).items():
             setattr(record, name, value)
         if changed:
@@ -824,7 +844,10 @@ def transition_school_lifecycle(
         ):
             record = None
         record = _found(record, School)
-        access.require("school.administer", school_id)
+        # DEC-SCH-001: activation and deactivation need organization-level authority. No school
+        # is named, so a School-scoped permission never satisfies it, and a School workspace
+        # holds no organization-wide permissions at all.
+        access.require("school.administer")
         _require_active(organization)
         _check_version(record, expected_row_version)
         if record.status == clean_status:

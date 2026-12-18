@@ -530,7 +530,7 @@ Local only: not committed, not run on hosted CI, not reachable over HTTP.
 
 - **Board & Starter Template Separation (`SCH-010`):** `academic_board`, `academic_template`, and `academic_template_version` (`CBSE`, `CISCE`, `GSEB` starter templates) are product-seeded, non-certified starting points. Applying a template (`POST /academic-configs/from-template`) atomically clones levels, departments, streams, classes, and sections into a School-owned `school_academic_config` so School edits never affect templates or other Schools.
 - **Versioned Historical Academic Configuration (`SCH-018`):** `school_academic_config` uses `(organization_id, school_id, config_code, version_number)` and half-open `[effective_from, effective_to)` dates (`effective_to IS NULL OR effective_to > effective_from`), plus `is_locked_for_history` (set when linked to an activated `academic_year` or archived). Overlapping `ACTIVE` versions of the same `config_code` lineage are refused while independent `config_code` lineages remain permitted; locked configs refuse both child edits and child additions; Schools clone to a new version (`source_config_id`) to rename/restructure future years while preserving historical labels.
-- **Academic Years, Terms & Calendars (`SCH-011`):** `academic_year` and `academic_term` / `academic_calendar_entry` use closed calendar intervals (`ends_on >= starts_on`). A `DRAFT` planning year may omit `academic_config_id`, whereas an `ACTIVE` academic year requires an `ACTIVE` `school_academic_config` whose `[effective_from, effective_to)` covers `[year.starts_on, year.ends_on]` (and an `ACTIVE` year blocks archiving its linked config). Term/entry dates are bounded within their parent year/term under `FOR UPDATE` parent locks, dynamically inherit `school.timezone or organization.timezone`, and do not impose an unapproved blanket prohibition on overlapping planning years.
+- **Academic Years, Terms & Calendars (`SCH-011`):** `academic_year` and `academic_term` / `academic_calendar_entry` use closed calendar intervals (`ends_on >= starts_on`). A `DRAFT` planning year may omit `academic_config_id`, whereas an `ACTIVE` academic year requires an `ACTIVE` `school_academic_config` whose `[effective_from, effective_to)` covers `[year.starts_on, year.ends_on]` (and an `ACTIVE` year blocks archiving its linked config). Term/entry dates are bounded within their parent year/term under `FOR UPDATE` parent locks, dynamically inherit `school.timezone or organization.timezone`, Overlapping dates are governed by `SCH-POLICY-002` below (which replaces the earlier statement that overlapping planning years are not prohibited).
 - **Departments & Configurable Hierarchy (`SCH-012`, `SCH-017`):** `academic_department` is School-owned and independent of class hierarchy; `academic_stream` and `academic_class` capture `department_name_snapshot` so renaming/deactivating a department never rewrites historical locked configurations. `academic_level` (cycle-checked self-FK), `academic_class`, `academic_stream` (optional), and `academic_section` enforce `(organization_id, school_id, config_id)` composite FKs, refuse inactive parent/unit selection on new links, and refuse disabling `allows_streams` when sections reference a stream.
 - **Academic Permissions & Support Boundaries:** Added `academic.view`, `academic.manage`, and `academic_calendar.manage` (all School-applicable, granted only to `TENANT_SUPER_ADMIN` in `0028`; existing custom roles untouched; existing ordinary School Administrators require explicit grants). `SUPPORT_GRANTABLE` includes `academic.view` only (read-only; `academic.manage` and `academic_calendar.manage` excluded).
 
@@ -696,3 +696,48 @@ The code behaves as below. **None of it is an approved product decision.**
 - **Departs from:** `MIG-02` (activation after the expanded School Foundation milestone) and §6A.4 items 1–2, for this activation only. `MIG-02` and `MIG-03` otherwise stand.
 - **Deferred to acceptance:** independent re-check of the F1 correction, finding F4, and the known limitations in [SCHOOL-FOUNDATION.md](completed-work/SCHOOL-FOUNDATION.md) §I. The open decisions L-1 to L-5 are **not** decided by this exception.
 - **Consequence:** `0029`–`0035` are now activated migrations and are never rewritten; corrections need new revisions.
+
+## GUJARAT-FIRST-IST — Initial market and institutional time zone (18 December 2026, APPROVED)
+
+- **Decision (Product Owner):** the initial launch targets educational Trusts, Schools and students within Gujarat, India. The institutional business time zone is **Indian Standard Time (IST), IANA `Asia/Kolkata`, UTC+05:30**.
+- **Consequences:** no international time-zone selection, no user-facing School time-zone configuration, no student-specific zone, and no routine timezone setup by Trust administrators or Principals in the MVP. Institutional-local business dates and times use `Asia/Kolkata` through the platform date helpers (no hard-coded offsets). UTC storage, audit and technical timestamps are unchanged. The existing backend and database timezone-capable design (nullable `schools.timezone`, mandatory `organizations.timezone`, `effective_timezone`) is **preserved** for future expansion; nothing is removed or migrated.
+- **Not decided:** no address, location or tenant-eligibility restriction follows from this decision.
+- **Enforcement:** server-side enforcement was open at first and is now decided and implemented under `DEC-IST-001` below.
+
+## DEC-IST-001 — Server-side Indian Standard Time policy (18 December 2026, APPROVED, implemented under `SCH-POLICY-001`)
+
+- The backend refuses to **newly set** any zone other than `Asia/Kolkata`: organization registration, standalone-School onboarding, and organization or School time-zone amendments (422). Creating a School under a non-IST organization is refused (409), because it would inherit that zone. Clearing a School override is refused when the inherited zone is not IST.
+- Records that pre-date the policy are never migrated, amended or relabelled; unrelated amendments (including a request that repeats the stored zone) stay possible; correcting to IST uses the existing amendment operation.
+- The rule lives in one place (`app/organizations/timezones.py`); columns, inheritance, IANA validation, UTC storage and audit semantics are unchanged; no migration.
+
+## DEC-SCH-001 — School activation and deactivation are Trust-level (18 December 2026, APPROVED, implemented under `SCH-POLICY-001`)
+
+- Changing a School's status needs `school.administer` held **organization-wide**: `POST …/schools/{id}/lifecycle`, and the `status` field of `PATCH …/schools/{id}`. A School-scoped assignment never suffices, and a School workspace carries no organization-wide permission.
+- The Principal bundle is unchanged: the School-scoped `school.administer` still covers its other uses (including the School code) and `school.manage` the profile.
+- In a standalone-School organization the same rule applies: an organization-level role is needed.
+
+## SCH-POLICY-002 — Academic year overlap and effective year (18 December 2026, APPROVED by the Product Owner, implemented)
+
+Scope is one School. A year archived straight from draft never took effect and is ignored.
+
+- **Effective years:** no two years that are or have been in effect (`ACTIVE`, `CLOSED`, or archived after activation) may share a date in one School, whatever their academic configuration. Working-day resolution has no configuration dimension, so a second one would be ambiguous. Checked at activation and when an active year is amended.
+- **Planning years:** two years may share dates only when each names a different academic configuration lineage (`config_code`; all its versions count as one). A year with no configuration cannot share dates with any year. Checked at creation, amendment and rollover.
+- **Ranges** are inclusive; adjacent years are allowed; future non-overlapping years may be prepared.
+- **Rollover:** the destination may not overlap its source year; preview reports `DESTINATION_YEAR_OVERLAP`.
+- **Overlaps already on record** are not repaired. Such a year can still be renamed or moved to reduce the overlap, never to enlarge it.
+- **Concurrency:** every write holds the School row lock and checks with a locking read. No schema change.
+
+**Accepted limit (Product Owner, 18 December 2026):** one effective academic year per School on any date, for now. Two boards with their own calendars in effect on the same dates are not supported. Supporting them needs a configuration (or board) dimension in working-day, calendar and readiness resolution, and is a separate Product Owner decision.
+
+## SCH-013 — Academic progression rule integrity (`SCH-FE-013-R1`, APPROVED 18 December 2026)
+
+Authorised by the Product Owner sending the `SCH-FE-013-R1` assignment.
+
+1. **Duplicates:** within one configuration, two rules with overlapping periods and the same source class and stream, outcome, destination class and stream, and criteria are refused, at creation and at activation. Name, default flag and approval mark do not make a rule different. Cancelled rules are ignored.
+2. **Cycles:** activation is refused when the rule would complete a chain of promotion or alternative-pathway rules, all live on one date, that returns to its start through a change of class. Stay in Class, graduation and a stream change within one class are not cycles by themselves. A following rule must apply to any stream or to the stream the preceding rule names.
+3. **Streams:** a source or destination stream needs a class that allows streams.
+4. **Graduation:** no destination class or stream.
+5. Rules stay immutable; no existing record is amended and no student is moved.
+
+6. **`DEC-PROG-001` (APPROVED 18 December 2026, `SCH-FE-013-R2`):** for cycle detection, a rule naming no destination stream may be followed by a general rule or a rule for any stream of its destination class, when that class allows streams. This assigns no stream to any student.
+7. **`DEC-PROG-002` (APPROVED 18 December 2026, `SCH-FE-013-R2`):** a class cannot stop allowing streams while a draft rule, or a rule in effect or to come, names one of its streams. Ended, retired and cancelled rules are kept unchanged and do not block. Nothing is retired or rewritten automatically.

@@ -7,9 +7,10 @@ import { ActionError, useAction } from "@/components/api-states";
 import { Button, Card, FormField, Input, Notice, PageHeader, buttonClass } from "@/design-system";
 import { registerOrganization, type Organization } from "@/lib/api/organizations";
 
-import { FirstAdminForm, TimezoneField } from "./common";
+import { INSTITUTION_TIME_ZONE } from "@/lib/format";
+import { FirstAdminForm, TimezoneNote } from "./common";
 
-const EMPTY = { legal_name: "", display_name: "", timezone: "Asia/Kolkata" };
+const EMPTY = { legal_name: "", display_name: "" };
 
 const newKey = () =>
   globalThis.crypto?.randomUUID?.() ?? `trust-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -30,12 +31,11 @@ export function RegisterTrust() {
     const body = {
       legal_name: values.legal_name.trim(),
       display_name: values.display_name.trim(),
-      timezone: values.timezone.trim(),
+      timezone: INSTITUTION_TIME_ZONE,
     };
     const problems: Partial<typeof EMPTY> = {};
     if (!body.legal_name) problems.legal_name = "Enter the legal name.";
     if (!body.display_name) problems.display_name = "Enter the display name.";
-    if (!body.timezone) problems.timezone = "Choose a time zone.";
     setErrors(problems);
     if (Object.keys(problems).length) return;
 
@@ -105,7 +105,7 @@ export function RegisterTrust() {
               />
             )}
           </FormField>
-          <TimezoneField value={values.timezone} onChange={set("timezone")} error={errors.timezone} />
+          <TimezoneNote />
           <ActionError failure={failure} forbidden="Only a platform owner can register a Trust." />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="primary" disabled={pending}>
