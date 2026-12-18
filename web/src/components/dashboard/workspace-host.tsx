@@ -8,7 +8,10 @@ import { LegalStatusBanner } from "@/components/legal/legal-status-banner";
 import { WorkspaceShell } from "@/components/platform/shell";
 import { Loading } from "@/components/platform/ui";
 import { pageSchools } from "@/lib/api/organizations";
+import { WorkspacePicker } from "@/components/workspace/picker";
 import { useSession } from "@/lib/session";
+import { useWorkspace } from "@/lib/workspace";
+import { scopeMembership, useActiveWorkspaceInfo } from "@/lib/workspace-scope";
 import { useResource } from "@/lib/use-resource";
 
 import { buildSchoolNav, resolveActiveSchoolMembership, resolveSchoolId } from "./school-nav";
@@ -39,11 +42,19 @@ export function useInsideWorkspaceShell(): WorkspaceShellContextValue {
 export function WorkspaceHost({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { status } = useSession();
-  const [selectedOrgId, setSelectedOrgId] = useState<number | null>(null);
+  const [chosenOrgId, setSelectedOrgId] = useState<number | null>(null);
+  const workspace = useWorkspace();
+  const activeInfo = useActiveWorkspaceInfo();
+  // Inside a workspace the shell follows the workspace the server issued, not a local guess.
+  const selectedOrgId = activeInfo?.organizationId ?? chosenOrgId;
 
   const isDashboard = pathname === "/dashboard";
 
-  const me = status.state === "ready" ? status.me : null;
+  const sessionMe = status.state === "ready" ? status.me : null;
+  const me = sessionMe && {
+    ...sessionMe,
+    memberships: sessionMe.memberships.map((m) => scopeMembership(m, activeInfo)),
+  };
   const trustMembership =
     me && !me.is_platform_operator
       ? resolveActiveTrustMembership(me.memberships, pathname, selectedOrgId)
@@ -105,6 +116,33 @@ export function WorkspaceHost({ children }: { children: ReactNode }) {
     );
   }
 
+  // An institutional person must have a workspace before any institutional screen is drawn:
+  // wait while it is found, or ask them to choose when the server lists more than one.
+  const wsStatus = workspace.status;
+  const hasActiveMembership = !!me?.memberships.some((m) => m.membership_status === "ACTIVE");
+  const waitingForWorkspace =
+    wsStatus.state === "idle" ||
+    wsStatus.state === "loading" ||
+    wsStatus.state === "choose" ||
+    wsStatus.state === "failed" ||
+    (wsStatus.state === "empty" && hasActiveMembership);
+  const isWorkspaceRoute = isDashboard || /^\/trusts\/\d+(?:\/|$)/.test(pathname);
+  if (me && !me.is_platform_operator && isWorkspaceRoute && waitingForWorkspace) {
+    return (
+      <WorkspaceShellContext.Provider value={{ inside: true, selectedOrgId, setSelectedOrgId }}>
+        <WorkspaceShell
+          subtitle="Institutional Administration"
+          topNav={[]}
+          sideSections={[]}
+          sidebarLabel="Workspace navigation"
+          testId="workspace-choice-shell"
+        >
+          <WorkspacePicker />
+        </WorkspaceShell>
+      </WorkspaceShellContext.Provider>
+    );
+  }
+
   // Trustee Administration: one persistent WorkspaceShell across /dashboard, /trusts/*, /account/*
   if (me && trustMembership) {
     const { topNav, sideSections } = buildTrusteeNav({
@@ -122,7 +160,7 @@ export function WorkspaceHost({ children }: { children: ReactNode }) {
           sidebarLabel="Trust navigation"
           testId="trustee-shell"
         >
-          <div key={me.user.id}>
+          <div key={`${me.user.id}-${activeInfo?.epoch ?? 0}`}>
             <LegalStatusBanner />
             <Suspense fallback={<Loading label="Loading" />}>{children}</Suspense>
           </div>
@@ -154,7 +192,7 @@ export function WorkspaceHost({ children }: { children: ReactNode }) {
           sidebarLabel="School navigation"
           testId="school-shell"
         >
-          <div key={me.user.id}>
+          <div key={`${me.user.id}-${activeInfo?.epoch ?? 0}`}>
             <LegalStatusBanner />
             <Suspense fallback={<Loading label="Loading" />}>{children}</Suspense>
           </div>

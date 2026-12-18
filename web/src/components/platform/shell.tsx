@@ -17,6 +17,7 @@ import {
 
 import { useAction } from "@/components/api-states";
 import { LEGAL_OWNER_NAME, PUBLIC_LEGAL_DOCUMENTS } from "@/components/legal/legal-catalog";
+import { WorkspaceSwitcher } from "@/components/workspace/switcher";
 import type { Me } from "@/lib/api/auth";
 import { signedOutHref } from "@/lib/entry";
 import { SessionProvider, useSession } from "@/lib/session";
@@ -115,6 +116,7 @@ function WorkspaceHeader({
           </Link>
         ))}
       </nav>
+      <WorkspaceSwitcher />
       <div className="pa-profile">
         <span className="pa-profile-icon">
           <Icon name="account" size={20} />

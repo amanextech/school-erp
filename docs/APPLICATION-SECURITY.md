@@ -196,6 +196,7 @@ There are no wildcards. Exactly one external origin is allowed, Cloudflare Turns
 - Error responses use the generic envelope `{code, message, details, correlation_id}`. Internal errors show no stack traces.
 - Delivery adapters log generic outcomes, not addresses or codes. Capture adapters exist in development/test only.
 - The frontend has no `console.*` calls and writes nothing to `localStorage` or `sessionStorage`.
+- **Workspace context (`FE-WORKSPACE-001`):** the server-issued `X-Workspace-Context` token is held only in JavaScript memory of the tab, never stored, logged or exposed to screens; it is dropped on sign-out, session end, workspace switch and any server context fault. Institutional requests for an organization are not sent without that organization's context, and answers that arrive after a workspace change are discarded.
 - The e2e harness runs uvicorn with `--no-access-log`.
 - **Rule for future code:** log identifiers (`user_id`, `organization_id`, `correlation_id`), never contact details, names or student data.
 

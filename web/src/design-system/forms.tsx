@@ -48,8 +48,13 @@ export function InputAction({
   );
 }
 
-export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className={`${CONTROL} ${className}`} {...props} />;
+/** `unstyled` keeps the native element and its behaviour but takes the caller's `className` alone (Platform surfaces with their own styling). */
+export function Select({
+  className = "",
+  unstyled,
+  ...props
+}: SelectHTMLAttributes<HTMLSelectElement> & { unstyled?: boolean }) {
+  return <select className={unstyled ? className : `${CONTROL} ${className}`} {...props} />;
 }
 
 export function Textarea({ className = "", ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {

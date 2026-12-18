@@ -42,7 +42,8 @@ Import from `@/design-system` only.
 | `Section` | A titled block (`h2`) with actions |
 | `Card`, `CardLink`, `Panel`, `StatCard`, `Disclosure` | Surfaces |
 | `DetailList` | Labelled values of one record |
-| `Tabs`, `BackLink` | Movement within a record |
+| `Tabs`, `BackLink` | Movement within a record (route links) |
+| `PanelTabs`, `TabPanel` | Switching panels on one page: controlled, arrow/Home/End keys, `${idPrefix}-tab-${id}` / `-panel-` ids |
 | `Button`, `buttonClass`, `linkClass`, `LinkButton` | Actions and links (`LinkButton`: an in-text action styled as a link) |
 | `FormField`, `Input`, `Select`, `Textarea`, `Checkbox`, `FieldGroup`, `FieldError` | Forms |
 | `PasswordField` | Password box with Show / Hide inside its border, full field width (added for authentication) |

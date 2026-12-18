@@ -1,7 +1,7 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
-import { forgetCsrfToken, rememberSession, sessionState } from "@/lib/api/client";
+import { forgetCsrfToken, rememberSession, sessionState, workspaceContext } from "@/lib/api/client";
 
 // jsdom does not implement modal dialogs.
 if (typeof HTMLDialogElement !== "undefined") {
@@ -15,6 +15,10 @@ if (typeof HTMLDialogElement !== "undefined") {
 
 afterEach(() => {
   cleanup();
+  workspaceContext.require(false);
+  workspaceContext.clear();
+  // Suites that declare the node environment have no window.
+  if (typeof window !== "undefined") window.sessionStorage.clear();
   sessionState.reset();
   rememberSession(null);
   forgetCsrfToken();

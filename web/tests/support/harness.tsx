@@ -24,7 +24,13 @@ export function mockApi() {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const method = init?.method ?? "GET";
     const path = url.replace(/^.*\/api\/v1/, "");
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    // A file upload is multipart: record its fields (and the file) rather than parsing JSON.
+    const body =
+      init?.body instanceof FormData
+        ? Object.fromEntries(init.body.entries())
+        : init?.body
+          ? JSON.parse(String(init.body))
+          : undefined;
     calls.push({ method, path, body, headers: (init?.headers ?? {}) as Record<string, string> });
     const failure = failures.get(`${method} ${path.split("?")[0]}`);
     if (failure === "offline") throw new TypeError("offline");

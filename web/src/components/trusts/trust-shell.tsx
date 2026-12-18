@@ -49,6 +49,11 @@ export function useSchoolScope(organizationId: number) {
 // that role's schools by the server).
 const TABS: [path: string, label: string, needs: string[], anySchool?: boolean][] = [
   ["", "Profile", []],
+  ["/legal-entity", "Legal entity", ["trust_legal.view"]],
+  ["/branding", "Branding", ["trust_branding.view"]],
+  ["/governance-register", "Governance register", ["trust_governance.view"]],
+  ["/documents", "Documents", ["trust_document.view"]],
+  ["/templates", "Templates", ["trust_template.view"]],
   ["/administrators", "Super Admins", ["role.view", "membership.view"]],
   ["/staff", "Staff", ["membership.view"]],
   ["/roles", "Roles", ["role.view"]],

@@ -7,4 +7,5 @@ export * from "./dialog";
 export * from "./feedback";
 export * from "./forms";
 export * from "./password-field";
+export * from "./tabs";
 export * from "./layout";

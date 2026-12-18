@@ -4,11 +4,11 @@
 - **Purpose:** Multi-tenant organization/Trust lifecycle, organization memberships, configurable RBAC roles & permissions, verified-email administrator/staff invitations, administrator recovery, support-access grants, and shared approval infrastructure (`TRUST-001`–`014`).
 - **MVP activity inventory (revised 15 December 2026, `PRODUCT-SCOPE-REVISION-001`):** 19 activities.
   - `TRUST-001`–`TRUST-014`: implemented, with accepted development scope as recorded below.
-  - `TRUST-015`: Database and Backend **IMPLEMENTED, ACCEPTED and ACTIVATED as `0037` on `school_erp_dev` (17 December 2026)**; Frontend not started.
-  - `TRUST-016`: Database and Backend **IMPLEMENTED, ACCEPTED and ACTIVATED as `0038` on `school_erp_dev` (17 December 2026)**; Frontend not started.
-  - `TRUST-017`: Database and Backend **IMPLEMENTED, ACCEPTED and ACTIVATED as `0039` on `school_erp_dev` (17 December 2026)**.
-  - `TRUST-018`: Database and Backend **IMPLEMENTED, ACCEPTED and ACTIVATED as `0040` on `school_erp_dev` (17 December 2026)**.
-  - `TRUST-019`: Database and Backend **IMPLEMENTED, ACCEPTED and ACTIVATED as `0041` on `school_erp_dev` (17 December 2026)**.
+  - `TRUST-015`: Database and Backend **IMPLEMENTED, ACCEPTED and ACTIVATED as `0037` on `school_erp_dev` (17 December 2026)**; Frontend **implemented 17 December 2026 (`TRUST-FE-015`), Product Owner acceptance pending**: profile, identifiers and history are complete; authorized representatives were transferred to `TRUST-016` by Product Owner scope correction (17 December 2026), the Representatives tab was removed and the page links to the Governance Register.
+  - `TRUST-016`: Database and Backend **IMPLEMENTED, ACCEPTED and ACTIVATED as `0038` on `school_erp_dev` (17 December 2026)**; Frontend **implemented 17 December 2026 (`TRUST-FE-016`, includes the representatives transferred from `TRUST-015`), Product Owner acceptance pending**.
+  - `TRUST-017`: Database and Backend **IMPLEMENTED, ACCEPTED and ACTIVATED as `0039` on `school_erp_dev` (17 December 2026)**; Frontend **implemented 17 December 2026 (`TRUST-FE-017`), Product Owner acceptance pending**.
+  - `TRUST-018`: Database and Backend **IMPLEMENTED, ACCEPTED and ACTIVATED as `0040` on `school_erp_dev` (17 December 2026)**; Frontend **implemented 17 December 2026 (`TRUST-FE-018`; Trust route `/trusts/{id}/templates`, School route `/trusts/{id}/schools/{schoolId}/trust-templates`), Product Owner acceptance pending**.
+  - `TRUST-019`: Database and Backend **IMPLEMENTED, ACCEPTED and ACTIVATED as `0041` on `school_erp_dev` (17 December 2026)**; Frontend **implemented 18 December 2026 (`TRUST-FE-019`; Trust route `/trusts/{id}/branding`, "Institutional Branding"), Product Owner acceptance pending**.
   - **Trust Foundation Database and Backend milestone (`TRUST-015`–`TRUST-019`): closed 17 December 2026** (§B7). Frontend, production readiness and the limits recorded per activity remain outstanding.
   - `TRUST-020`–`TRUST-022`: deferred, outside the MVP.
 
@@ -65,6 +65,9 @@
 - **`RISK-003` Resolution:** `appoint_first_administrator` and member invitations create a `UserInvitation` only (no placeholder `UserAccount` or membership); acceptance requires the caller's `verified_email` to match `invited_email`.
 
 ## F. Frontend Implementation
+- **`TRUST-017` route:** `/trusts/[trustId]/documents` (`web/src/components/trusts/trust-documents.tsx`, `trust-document-detail.tsx`, `document-common.tsx`; client `web/src/lib/api/trust-documents.ts`).
+- **`TRUST-016` route:** `/trusts/[trustId]/governance-register` (`web/src/components/trusts/governance-register.tsx`, `governance-appointments.tsx`, `governance-members.tsx`; client `web/src/lib/api/governance-register.ts`).
+- **`TRUST-015` route:** `/trusts/[trustId]/legal-entity` (`web/src/components/trusts/legal-entity.tsx`, `legal-identifiers.tsx`, `legal-common.ts`; client `web/src/lib/api/legal-entity.ts`).
 - **Routes (`web/src/app/trusts/`):** `/trusts`, `/trusts/new`, `/trusts/platform`, `/trusts/[trustId]/{page,administrators,approvals,approvals/[requestId],assignments,roles,roles/new,roles/[roleId],staff,staff/[membershipId],support}`.
 - **Guards:** `SessionGate` (`web/src/components/app-shell.tsx`), `RequirePermission` & `RequirePlatformOwner` (`web/src/components/trusts/require.tsx`).
 
@@ -134,3 +137,37 @@ See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md) (`TRUST-001`–`014`, `FOUNDA
 - **Not done / limits:** no PDF, letterhead designer, seal or signature; a replacement must start after the active version's start (the SCH-030 rule), so two replacements on one day need a later date; Frontend and `web/tests/contract/openapi.json` synchronization outstanding.
 - **Product decisions (17 December 2026):** the School-specific presentation value always wins over the Trust's (logo, colours, tagline); **mandatory Trust branding is not implemented**. `allow_school_override` is a stored flag with **no effect today**: it is not read by resolution, and the School-wins rule applies regardless of it. The existing effective-date convention is retained.
 - **First-logo-upload race (corrected):** `upload_logo` now takes the organization lock exclusively, so two concurrent first uploads serialize: the second finds the document the first created and appends a version. Verified by a concurrency test (both `201`; exactly one `BRAND_LOGO` document titled `Trust logo`; versions `1` and `2`).
+
+### B8. `TRUST-ACCEPTANCE-001` — Consolidated Trust Foundation acceptance (18 December 2026, Claude Code)
+
+**Status vocabulary (not interchangeable):** *Implemented* = code exists; *Verified* = focused evidence recorded; *Technically accepted* = Technical Architect accepted the activity; *Product Owner accepted* = Product Owner decision (none recorded for `TRUST-015`–`019` Frontend yet); *Committed* = in Git (none of this work is; baseline `e167335`); *Production-ready* = not claimed for any activity.
+
+| Activity | Name | Database | Backend | Frontend | Acceptance recommendation |
+|---|---|---|---|---|---|
+| `TRUST-001` | Trust/Organization records | Implemented, accepted (dev) | Implemented, accepted (dev) | Implemented, accepted (dev) | Accept |
+| `TRUST-002` | Trust registration and setup | Same | Same | Same | Accept |
+| `TRUST-003` | Trust profile and contact details | Same | Same | Same | Accept |
+| `TRUST-004` | Trust activation/deactivation | Same | Same | Same | Accept |
+| `TRUST-005` | Trust Super Admin management | Same | Same | Same | Accept |
+| `TRUST-006` | Trust staff memberships | Same | Same | Same | Accept |
+| `TRUST-007` | Trust roles and permissions | Same | Same | Same | Accept |
+| `TRUST-008` | Trust management web journeys | Same | Same | Same | Accept |
+| `TRUST-009` | Trust authentication session integration | Same | Same | Same | Accept |
+| `TRUST-010` | Trust sign-in and permission-aware UI | Same | Same | Same | Accept |
+| `TRUST-011` | Shared design system and responsive UI | n/a | n/a | Implemented; design-system guards pass | Accept |
+| `TRUST-012` | Scoped customer-authorized support access | Implemented | Implemented; enforcement on `GET /organizations/{id}` only | Customer side implemented | Accept with documented limitation |
+| `TRUST-013` | Approval authority and separation of duties | Implemented | Implemented; no production policies configured | Implemented | Accept with documented limitation |
+| `TRUST-014` | Standalone school organization onboarding | Implemented | Implemented | Implemented | Accept |
+| `TRUST-015` | Legal Entity & Registration | `0037` activated | Accepted | Implemented (`TRUST-FE-015`) | Accept |
+| `TRUST-016` | Trustees & Governing Body Register | `0038` activated | Accepted | Implemented (`TRUST-FE-016`) | Accept (three single-record GETs unused, accepted) |
+| `TRUST-017` | Institutional Documents & Compliance | `0039` activated | Accepted | Implemented (`TRUST-FE-017`) | Accept with documented limitations |
+| `TRUST-018` | Master Configuration & Templates | `0040` activated | Accepted | Implemented (`TRUST-FE-018`) | Accept with documented limitations |
+| `TRUST-019` | Trust Branding & Institutional Identity | `0041` activated | Accepted | Implemented (`TRUST-FE-019`) | Accept with documented limitations |
+
+**Consolidated verification (18 December 2026, current uncommitted tree):** contract and design-system guards `285/285` (`tests/contract`); `tsc --noEmit` 0 errors; ESLint over `src`, `tests`, `e2e` 0 problems; production `next build` succeeded (exit 0, all Trust routes present). Disposable full-stack run `f76fc991` (removed), `e2e/trust-acceptance.spec.ts` with synthetic seed `seed-acceptance.py`: **`4/4`** (administrator journey across sign-in, overview, profile, staff, roles, legal entity, governance register, documents, templates, branding and Schools to sign-out; read-only user; unauthorized, School-only and other-Trust refusal on every feature API; Trust-and-School user switching workspaces). Integration points shown: the registered name stays a legal-entity record and appears beside, not instead of, the branding display name; a governance member created without an account adds nobody to Staff or Roles; a document links to the Trust's governing body; branding fallback leaves School legal name unchanged; no Trust data remains visible after switching to a School workspace. **Reused, not repeated:** Backend regression (`1,203` at GIT-RECON-001 and the per-activity Backend runs), per-activity browser specs (`TRUST-FE-015`–`019`), template publish/adoption independence (`TRUST-FE-018` `12/12`), `dashboard-workspaces` `1/1` (`275f88e7`).
+
+**Coverage baseline `189` reconciled** against `openapi.json` (333 in-scope operations): `3` Trust governance single-record GETs (accepted, no screen needs them); `5` `approval-policy-rules` (shared approval-policy administration; `TRUST-013` production policies not configured); `181` School Foundation (campuses, academic configuration, policies and settings, regulatory, committees, documents, SCH-030 branding profiles and similar). **No genuine uncovered Trust Foundation requirement.**
+
+**Accepted limitations and deferred production requirements (unchanged, none newly found as defects):** `TRUST-012` limited support endpoint coverage; `TRUST-013` no production approval policies; `TRUST-017` no document verification-recording action, development-only document storage, no production malware scanner, clean-scan download lifecycle not production-qualified; `TRUST-018` product-template content and versions not viewable, board selection not exposed, no progression rules or section-level curriculum; `TRUST-019` mandatory Trust branding not implemented and `allow_school_override` inactive; production infrastructure, authorization clock and hosted CI qualification outstanding. Open risks `RISK-001` and `RISK-002-B` unchanged.
+
+**Recommendation:** Trust Foundation (`TRUST-001`–`019`) is **verified and technically ready for formal milestone closure** subject to Product Owner acceptance; it is **not** committed and **not** production-ready. The tree is suitable for a Product Owner Git checkpoint (nothing staged by this assignment).

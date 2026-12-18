@@ -26,6 +26,7 @@ import {
   type ApiResult,
 } from "./api/client";
 import { useResource } from "./use-resource";
+import { scopeMembership, useActiveWorkspaceInfo } from "./workspace-scope";
 
 export type SessionStatus =
   | { state: "loading" }
@@ -129,7 +130,10 @@ export const PLATFORM_OWNER = "PLATFORM_OWNER";
 export function useAccess(trustId?: number) {
   const { status } = useSession();
   const me = status.state === "ready" ? status.me : null;
-  const membership = me?.memberships.find((item) => item.organization_id === trustId) ?? null;
+  const workspace = useActiveWorkspaceInfo();
+  const found = me?.memberships.find((item) => item.organization_id === trustId) ?? null;
+  // Inside a workspace, authority is only what the server reported for that workspace.
+  const membership = found ? scopeMembership(found, workspace) : null;
   const tenant = membership?.tenant_permissions ?? [];
   const schools = membership?.school_permissions ?? {};
 

@@ -17,10 +17,17 @@ export function buildTrusteeNav({ orgId, permissions, pathname }: TrusteeNavInpu
   const canViewRoles = perms.has("role.view");
   const canViewSupport = perms.has("support_grant.view");
   const canViewPrivacy = perms.has("privacy_request.view");
+  const canViewLegal = perms.has("trust_legal.view");
+  const canViewGovernance = perms.has("trust_governance.view");
+  const canViewDocuments = perms.has("trust_document.view");
+  const canViewTemplates = perms.has("trust_template.view");
+  const canViewBranding = perms.has("trust_branding.view");
 
   const base = `/trusts/${orgId}`;
   const isOverview = pathname === "/dashboard";
   const isProfile = pathname === base;
+  const isLegal = pathname.startsWith(`${base}/legal-entity`);
+  const isGovernanceRegister = pathname.startsWith(`${base}/governance-register`);
   const isSchools = pathname.startsWith(`${base}/schools`);
   const isStaff = pathname.startsWith(`${base}/staff`);
   const isRoles = pathname.startsWith(`${base}/roles`);
@@ -60,6 +67,12 @@ export function buildTrusteeNav({ orgId, permissions, pathname }: TrusteeNavInpu
       items: [
         { href: "/dashboard", label: "Overview", icon: "overview", tone: "orange", current: isOverview },
         { href: base, label: "Trust Profile", icon: "organizations", tone: "purple", current: isProfile },
+        ...(canViewLegal
+          ? [{ href: `${base}/legal-entity`, label: "Legal Entity & Registration", icon: "legal" as const, tone: "brown" as const, current: isLegal }]
+          : []),
+        ...(canViewBranding
+          ? [{ href: `${base}/branding`, label: "Institutional Branding", icon: "organizations" as const, tone: "orange" as const, current: pathname.startsWith(`${base}/branding`) }]
+          : []),
         ...(canViewSchools
           ? [{ href: `${base}/schools`, label: "Schools", icon: "schools" as const, tone: "blue" as const, current: isSchools }]
           : []),
@@ -69,6 +82,15 @@ export function buildTrusteeNav({ orgId, permissions, pathname }: TrusteeNavInpu
     {
       heading: "GOVERNANCE",
       items: [
+        ...(canViewGovernance
+          ? [{ href: `${base}/governance-register`, label: "Governance Register", icon: "checklist" as const, tone: "purple" as const, current: isGovernanceRegister }]
+          : []),
+        ...(canViewTemplates
+          ? [{ href: `${base}/templates`, label: "Master Templates", icon: "checklist" as const, tone: "teal" as const, current: pathname.startsWith(`${base}/templates`) }]
+          : []),
+        ...(canViewDocuments
+          ? [{ href: `${base}/documents`, label: "Documents & Compliance", icon: "legal" as const, tone: "brown" as const, current: pathname.startsWith(`${base}/documents`) }]
+          : []),
         ...(canViewSupport
           ? [{ href: `${base}/support`, label: "Support Access", icon: "support" as const, tone: "green" as const, current: isSupport }]
           : []),

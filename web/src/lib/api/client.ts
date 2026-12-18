@@ -75,6 +75,7 @@ export function onAccessMayHaveChanged(listener: () => void) {
 export const sessionState = {
   end: () => {
     forgetCsrfToken();
+    workspaceContext.clear();
     setSessionEnded(true);
   },
   subscribe(listener: () => void) {
@@ -86,6 +87,102 @@ export const sessionState = {
   isEnded: () => sessionEnded,
   reset: () => setSessionEnded(false),
 };
+
+
+// --- Institutional workspace context ----------------------------------------
+// The backend issues a session-bound context per workspace (POST /auth/workspaces/select).
+// It is held here, in memory only: never in browser storage, never readable by screens.
+// Once an institutional user is signed in, every /organizations/{id}/... request must carry
+// the context for that same organization or it is not sent at all. Platform operators and
+// signed-out pages never switch this on, so their requests are untouched.
+
+export type ActiveWorkspaceInfo = {
+  organizationId: number;
+  scopeType: "TENANT" | "SCHOOL";
+  schoolId: number | null;
+  /** The effective permissions the server reported when it issued the context. */
+  permissions: readonly string[];
+  /** Changes on every selection, so work started for an earlier workspace can be discarded. */
+  epoch: number;
+};
+
+export const WORKSPACE_HEADER = "X-Workspace-Context";
+
+let workspaceRequired = false;
+let workspaceToken: string | null = null;
+let workspaceInfo: ActiveWorkspaceInfo | null = null;
+let workspaceEpoch = 0;
+const workspaceListeners = new Set<() => void>();
+const faultListeners = new Set<(code: string) => void>();
+
+const announceWorkspace = () => workspaceListeners.forEach((listener) => listener());
+
+export const workspaceContext = {
+  /** Institutional users: requests for an organization wait for its context. */
+  require(on: boolean) {
+    if (workspaceRequired === on) return;
+    workspaceRequired = on;
+    announceWorkspace();
+  },
+  isRequired: () => workspaceRequired,
+  activate(selection: {
+    token: string;
+    organizationId: number;
+    scopeType: "TENANT" | "SCHOOL";
+    schoolId: number | null;
+    permissions: readonly string[];
+  }) {
+    workspaceToken = selection.token;
+    workspaceInfo = {
+      organizationId: selection.organizationId,
+      scopeType: selection.scopeType,
+      schoolId: selection.schoolId,
+      permissions: [...selection.permissions],
+      epoch: ++workspaceEpoch,
+    };
+    announceWorkspace();
+  },
+  /** Forget the context (sign-out, a different person, or an invalid context). */
+  clear() {
+    if (workspaceToken === null && workspaceInfo === null) return;
+    workspaceToken = null;
+    workspaceInfo = null;
+    workspaceEpoch += 1;
+    announceWorkspace();
+  },
+  current: (): ActiveWorkspaceInfo | null => workspaceInfo,
+  subscribe(listener: () => void) {
+    workspaceListeners.add(listener);
+    return () => {
+      workspaceListeners.delete(listener);
+    };
+  },
+  /** Told when the server says the context is missing, invalid, expired or revoked. */
+  onFault(listener: (code: string) => void) {
+    faultListeners.add(listener);
+    return () => {
+      faultListeners.delete(listener);
+    };
+  },
+};
+
+const WORKSPACE_FAULTS = new Set(["WORKSPACE_CONTEXT_REQUIRED", "WORKSPACE_CONTEXT_INVALID"]);
+
+/** Which organization a path belongs to, when it is under /organizations/{id}. */
+const organizationOf = (path: string) => /^\/organizations\/(\d+)(?:[/?]|$)/.exec(path)?.[1];
+
+function workspaceFaultMessage(code: string) {
+  return code === "WORKSPACE_CONTEXT_REQUIRED"
+    ? "Choose the workspace you want to work in before continuing."
+    : "Your workspace session is no longer valid. Choose your workspace again.";
+}
+
+const workspaceFailure = (code: string, message: string): ApiFailure => ({
+  ok: false,
+  kind: "forbidden",
+  code,
+  message,
+});
 
 // --- Requests ---------------------------------------------------------------
 
@@ -210,10 +307,12 @@ async function csrfToken(): Promise<ApiResult<CsrfToken>> {
 async function send<T>(
   method: Method,
   path: string,
-  options: { body?: unknown; headers?: Record<string, string> } = {},
+  options: { body?: unknown; headers?: Record<string, string>; as?: "blob" } = {},
 ): Promise<ApiResult<T>> {
-  const headers: Record<string, string> = { Accept: "application/json", ...options.headers };
-  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  const headers: Record<string, string> = { Accept: options.as === "blob" ? "*/*" : "application/json", ...options.headers };
+  // A file upload is sent as multipart; the browser supplies the boundary header.
+  const isForm = typeof FormData !== "undefined" && options.body instanceof FormData;
+  if (options.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
 
   let response: Response;
   try {
@@ -222,10 +321,17 @@ async function send<T>(
       headers,
       credentials: "include",
       cache: "no-store",
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : JSON.stringify(options.body),
     });
   } catch {
     return { ok: false, kind: "network", message: DEFAULT_MESSAGES.network };
+  }
+
+  if (options.as === "blob" && response.ok) {
+    // The file is held in memory only; it is never given a public address.
+    const blob = await response.blob();
+    const named = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
+    return { ok: true, data: { blob, filename: named?.[1] ?? "document" } as T };
   }
 
   let body: unknown = null;
@@ -278,8 +384,23 @@ export async function request<T>(
     anonymousAllowed?: boolean;
     /** Public, read-only POSTs that the server accepts without any CSRF token. */
     noCsrf?: boolean;
+    /** Read the answer as a file instead of JSON. */
+    as?: "blob";
   } = {},
 ): Promise<ApiResult<T>> {
+  // Institutional requests carry the context of the workspace they were made for.
+  const orgInPath = organizationOf(path);
+  const dispatchEpoch = workspaceEpoch;
+  if (workspaceRequired && orgInPath !== undefined) {
+    if (!workspaceToken || !workspaceInfo || workspaceInfo.organizationId !== Number(orgInPath)) {
+      return workspaceFailure(
+        "WORKSPACE_CONTEXT_REQUIRED",
+        "Choose the workspace you want to work in before continuing.",
+      );
+    }
+    options = { ...options, headers: { ...options.headers, [WORKSPACE_HEADER]: workspaceToken } };
+  }
+
   const attempt = async (): Promise<ApiResult<T>> => {
     if (method === "GET" || options.noCsrf) return send<T>(method, path, options);
     const token = await csrfToken();
@@ -304,6 +425,18 @@ export async function request<T>(
   if (!result.ok && result.code === "CSRF_INVALID") {
     forgetCsrfToken();
     if (drawnFor !== null && drawnFor === sessionId) result = await attempt();
+  }
+
+  // The workspace changed while this was on its way: its answer belongs to the old one.
+  if (dispatchEpoch !== workspaceEpoch && orgInPath !== undefined && workspaceRequired) {
+    return workspaceFailure(
+      "WORKSPACE_CHANGED",
+      "The workspace changed, so this answer was discarded.",
+    );
+  }
+  if (!result.ok && result.code && WORKSPACE_FAULTS.has(result.code)) {
+    faultListeners.forEach((listener) => listener(result.code!));
+    return { ...result, message: workspaceFaultMessage(result.code) };
   }
 
   if (!result.ok && result.kind === "unauthenticated") {

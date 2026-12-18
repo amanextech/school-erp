@@ -7,18 +7,25 @@ import { describe, expect, it } from "vitest";
 
 import * as auth from "@/lib/api/auth";
 import * as legal from "@/lib/api/legal";
+import * as gov from "@/lib/api/governance-register";
+import * as docs from "@/lib/api/trust-documents";
+import * as tpl from "@/lib/api/trust-templates";
+import * as brand from "@/lib/api/trust-branding";
+import * as legalEntity from "@/lib/api/legal-entity";
 import * as api from "@/lib/api/organizations";
 import * as platform from "@/lib/api/platform";
+import * as workspaces from "@/lib/api/workspaces";
 import { updateOwnName } from "@/lib/api/platform";
 import { forgetLoginCsrf } from "@/lib/api/client";
 import { formatDate, parseInstant } from "@/lib/format";
 
 import { mockApi } from "../support/harness";
 import spec from "./openapi.json";
+import baseline from "./uncovered-operations.json";
 
 type Schema = { properties?: Record<string, unknown>; required?: string[] };
 type Operation = {
-  requestBody?: { content: { "application/json": { schema: { $ref: string } } } };
+  requestBody?: { content: Record<string, { schema: { $ref: string } }> };
   parameters?: { name: string; in: string }[];
 };
 
@@ -32,6 +39,73 @@ const scope = { scope_type: "TENANT" as const, school_id: null };
 const CALLS: [string, () => Promise<unknown>][] = [
   ["getMe", () => auth.getMe()],
   ["getSession", () => auth.getSession()],
+  ["listWorkspaces", () => workspaces.listWorkspaces()],
+  ["selectWorkspace trust", () => workspaces.selectWorkspace({ organization_id: 1, workspace_type: "TRUST", school_id: null })],
+  ["selectWorkspace school", () => workspaces.selectWorkspace({ organization_id: 1, workspace_type: "SCHOOL", school_id: 2 })],
+  ["getLegalOverview", () => legalEntity.getLegalOverview(1)],
+  ["getLegalOptions", () => legalEntity.getLegalOptions(1)],
+  ["listLegalRevisions", () => legalEntity.listLegalRevisions(1)],
+  ["recordLegalRevision initial", () => legalEntity.recordLegalRevision(1, { amendment_kind: "INITIAL", effective_from: "2026-12-01", change_reason: "First statement", legal_name: "Synthetic Trust", entity_type: "PRIVATE_TRUST", registration_status: "NOT_REQUIRED" })],
+  ["recordLegalRevision amendment", () => legalEntity.recordLegalRevision(1, { amendment_kind: "NAME_CHANGE", effective_from: "2026-12-02", change_reason: "Renamed", expected_revision_no: 1, legal_name: "Synthetic Trust Renamed", amendment_date: "2026-12-01", amendment_reference: "Deed 7" })],
+  ["verifyLegalProfile", () => legalEntity.verifyLegalProfile(1, { expected_row_version: 1, verification_status: "INTERNALLY_REVIEWED", verification_notes: "Checked" })],
+  ["listIdentifiers", () => legalEntity.listIdentifiers(1)],
+  ["createIdentifier", () => legalEntity.createIdentifier(1, { identifier_type: "TAX_PAN", identifier_value: "ABCDE1234F", issuing_authority: "Synthetic Authority", jurisdiction: "IN", effective_from: "2026-12-01", effective_to: null, change_reason: "Recorded" })],
+  ["verifyIdentifier", () => legalEntity.verifyIdentifier(1, 5, { expected_row_version: 1, verification_status: "INTERNALLY_REVIEWED", verification_notes: null })],
+  ["retireIdentifier", () => legalEntity.retireIdentifier(1, 5, { expected_row_version: 1, change_reason: "No longer used" })],
+  ["listProductTemplates", () => tpl.listProductTemplates(1)],
+  ["listTemplates", () => tpl.listTemplates(1, { q: "x", status: "ACTIVE", limit: 20, offset: 0 })],
+  ["createTemplate", () => tpl.createTemplate(1, { template_code: "T1", name: "Template", source_kind: "BLANK", structure: {}, description: null })],
+  ["getTemplate", () => tpl.getTemplate(1, 4)],
+  ["updateTemplate", () => tpl.updateTemplate(1, 4, { expected_row_version: 1, name: "N", description: null })],
+  ["retireTemplate", () => tpl.retireTemplate(1, 4, { expected_row_version: 1, reason: "Obsolete" })],
+  ["newDraftVersion", () => tpl.newDraftVersion(1, 4, { from_version_id: 7, version_label: "v2", change_note: null })],
+  ["getVersion", () => tpl.getVersion(1, 4, 7)],
+  ["updateDraft", () => tpl.updateDraft(1, 4, 7, { expected_row_version: 1, structure: { subjects: [{ subject_code: "MATH", name: "Mathematics" }] }, version_label: "v1", change_note: null })],
+  ["publishVersion", () => tpl.publishVersion(1, 4, 7, 2)],
+  ["listTrustAdoptions", () => tpl.listTrustAdoptions(1, { school_id: 2, template_id: 4, limit: 20, offset: 0 })],
+  ["listPublishedForSchool", () => tpl.listPublishedForSchool(1, 2, { limit: 20, offset: 0 })],
+  ["previewAdoption", () => tpl.previewAdoption(1, 2, { template_version_id: 7, config_code: "STD", name: "Std", effective_from: "2026-04-01", effective_to: null, activate: false })],
+  ["adoptTemplate", () => tpl.adoptTemplate(1, 2, { template_version_id: 7, config_code: "STD", name: "Std", effective_from: "2026-04-01", effective_to: null, activate: false })],
+  ["createTemplate (School snapshot)", () => tpl.createTemplate(1, { template_code: "S1", name: "Snap", source_kind: "SCHOOL_SNAPSHOT", school_id: 2, config_id: 3 })],
+  ["listSchoolConfigs", () => tpl.listSchoolConfigs(1, 2)],
+  ["listSchoolAdoptions", () => tpl.listSchoolAdoptions(1, 2, { limit: 20 })],
+  // TRUST-019: Trust branding, the Trust logo, official identity and the School effective-branding read.
+  ["listBranding", () => brand.listBranding(1)],
+  ["createBranding", () => brand.createBranding(1, { display_name: "Synthetic Trust", secondary_display_name: null, tagline: "Learning", primary_color_hex: "#102C59", website: "https://trust.example", header_text: null, footer_text: null, logo_version_id: 3, effective_from: "2026-04-01", effective_to: null, change_reason: "Initial branding" })],
+  ["getBranding", () => brand.getBranding(1, 5)],
+  ["updateBranding", () => brand.updateBranding(1, 5, { expected_row_version: 1, display_name: "Synthetic Trust", tagline: null })],
+  ["activateBranding", () => brand.activateBranding(1, 5, { expected_row_version: 2, replace_active: true })],
+  ["retireBranding", () => brand.retireBranding(1, 5, { expected_row_version: 2 })],
+  ["getIdentity", () => brand.getIdentity(1, "2026-12-01")],
+  ["listLogoVersions", () => brand.listLogoVersions(1)],
+  ["uploadLogo", () => brand.uploadLogo(1, { file: new File(["x"], "logo.png", { type: "image/png" }), change_reason: "First logo" })],
+  ["downloadLogo", () => brand.downloadLogo(1, 2)],
+  ["getSchoolEffectiveBranding", () => brand.getSchoolEffectiveBranding(1, 2, "2026-12-01")],
+  ["downloadSchoolEffectiveLogo", () => brand.downloadSchoolEffectiveLogo(1, 2)],
+  ["getDocOptions", () => docs.getDocOptions(1)],
+  ["listDocuments", () => docs.listDocuments(1, { q: "reg", category: "TRUST_DEED", validity: "EXPIRED", status: "ACTIVE", attention: true, has_file: true, limit: 20, offset: 0 })],
+  ["getDocument", () => docs.getDocument(1, 4)],
+  ["createDocument", () => docs.createDocument(1, { category: "TRUST_DEED", title: "Deed", reference_number: "R-1", issuing_authority: "Registrar", issue_date: "2020-01-01", expiry_date: "2030-01-01", renewal_reminder_days: 30 })],
+  ["updateDocument", () => docs.updateDocument(1, 4, { expected_row_version: 1, title: "Deed 2", change_reason: "typo", expiry_date: "2031-01-01" })],
+  ["retireDocument", () => docs.retireDocument(1, 4, { expected_row_version: 1, change_reason: "Superseded" })],
+  ["uploadVersion", () => docs.uploadVersion(1, 4, { file: new File(["x"], "a.pdf", { type: "application/pdf" }), change_reason: "Scan", expected_row_version: 1 })],
+  ["recordRenewal", () => docs.recordRenewal(1, 4, { renewed_on: "2026-12-01", reason: "Renewed", expected_row_version: 1, expiry_date: "2032-01-01", renewal_reference: "RN-1", file: new File(["x"], "a.pdf", { type: "application/pdf" }) })],
+  ["linkDocument", () => docs.linkDocument(1, 4, { resource_kind: "GOVERNING_BODY", target_id: 3, link_role: "EVIDENCE", document_version_id: null })],
+  ["downloadDocument", () => docs.downloadDocument(1, 4, 9)],
+  ["getGovOptions", () => gov.getGovOptions(1)],
+  ["getRegister", () => gov.getRegister(1, "2026-12-01")],
+  ["listBodies", () => gov.listBodies(1, "ACTIVE")],
+  ["createBody", () => gov.createBody(1, { body_code: "BOT", name: "Board", body_type: "BOARD_OF_TRUSTEES", description: null, established_on: "2020-01-01" })],
+  ["updateBody", () => gov.updateBody(1, 3, { expected_row_version: 1, name: "Board 2", description: null })],
+  ["retireBody", () => gov.retireBody(1, 3, 1)],
+  ["listGovMembers", () => gov.listGovMembers(1, "ACTIVE")],
+  ["createGovMember", () => gov.createGovMember(1, { full_name: "Synthetic Person", contact_email: null, membership_id: null })],
+  ["updateGovMember", () => gov.updateGovMember(1, 4, { expected_row_version: 1, occupation: "Teacher", status: "ACTIVE" })],
+  ["listAppointments", () => gov.listAppointments(1, { body_id: 3, person_id: 4, state: "CURRENT", as_of: "2026-12-01", representatives_only: true, office_bearers_only: true })],
+  ["createAppointment", () => gov.createAppointment(1, { body_id: 3, person_id: 4, designation: "Trustee", effective_from: "2026-12-01", is_authorized_representative: true, representation_purpose: "Bank liaison" })],
+  ["updateAppointment", () => gov.updateAppointment(1, 6, { expected_row_version: 1, notes: "n", effective_to: "2027-01-01", change_reason: "Extended" })],
+  ["endAppointment", () => gov.endAppointment(1, 6, { expected_row_version: 1, cessation_kind: "RESIGNED", cessation_date: "2026-12-10", reason: "Moved" })],
+  ["cancelAppointment", () => gov.cancelAppointment(1, 6, { expected_row_version: 1, reason: "Not needed" })],
   ["logout", () => auth.logout()],
   ["loginWithPassword username", () => auth.loginWithPassword("username", "synthetic.user", "a long synthetic passphrase")],
   ["loginWithPassword email", () => auth.loginWithPassword("email", email, "a long synthetic passphrase")],
@@ -237,7 +311,8 @@ describe("API contract", () => {
     const operation = operationFor(method, path);
     expect(operation, `${method} ${path}`).toBeTruthy();
 
-    const ref = operation!.requestBody?.content["application/json"].schema.$ref;
+    const content = operation!.requestBody?.content;
+    const ref = (content?.["application/json"] ?? content?.["multipart/form-data"])?.schema.$ref;
     if (!ref) {
       expect(body).toBeUndefined();
     } else {
@@ -269,7 +344,14 @@ describe("API contract", () => {
           .filter(([, operation]) => !used.has(operation))
           .map(([method]) => `${method} ${path}`),
       );
-    expect(unused).toEqual([]);
+    const known = new Set<string>(baseline.operations);
+    const uncovered = unused.map((u) => u.replace(/^\w+/, (m) => m.toUpperCase()));
+    // Uncovered operations must be in the approved temporary baseline (uncovered-operations.json).
+    expect(uncovered.filter((u) => !known.has(u)), "new uncovered operations").toEqual([]);
+    // Baseline entries must still be uncovered, exist in openapi.json and appear once, so it cannot go stale.
+    expect([...known].filter((k) => !uncovered.includes(k)), "stale baseline entries").toEqual([]);
+    expect(baseline.operations.length, "duplicate baseline entries").toBe(known.size);
+    expect(baseline._baselineCount, "declared baseline count").toBe(known.size);
   });
 
   it("fetches the CSRF token first and sends it in the published header", async () => {

@@ -22,13 +22,15 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
   const canViewCampuses = hasPerm("campus.view");
   const canViewStaff = hasPerm("membership.view");
   const canViewRoles = hasPerm("role.view");
+  const canViewAcademic = hasPerm("academic.view");
 
   const base = `/trusts/${orgId}`;
   const schoolProfileHref = `${base}/schools/${primarySchoolId}`;
   const campusesHref = `${base}/schools/${primarySchoolId}/campuses`;
   const isOverview = pathname === "/dashboard";
   const isCampuses = pathname.startsWith(`${base}/schools/`) && pathname.endsWith("/campuses");
-  const isSchools = (pathname === `${base}/schools` || pathname.startsWith(`${base}/schools/`)) && !isCampuses;
+  const isTemplates = pathname.startsWith(`${base}/schools/`) && pathname.endsWith("/trust-templates");
+  const isSchools = (pathname === `${base}/schools` || pathname.startsWith(`${base}/schools/`)) && !isCampuses && !isTemplates;
   const isStaff = pathname.startsWith(`${base}/staff`);
   const isRoles = pathname.startsWith(`${base}/roles`);
   const isAssignments = pathname.startsWith(`${base}/assignments`);
@@ -65,6 +67,9 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
           : []),
         ...(canViewCampuses
           ? [{ href: campusesHref, label: "Campuses", icon: "pin" as const, tone: "purple" as const, current: isCampuses }]
+          : []),
+        ...(canViewAcademic
+          ? [{ href: `${base}/schools/${primarySchoolId}/trust-templates`, label: "Trust Templates", icon: "checklist" as const, tone: "teal" as const, current: isTemplates }]
           : []),
         { label: "Academic Setup", icon: "legal", tone: "brown", statusLabel: "Planned" },
       ],

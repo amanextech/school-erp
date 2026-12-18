@@ -28,6 +28,8 @@ import {
   type School,
 } from "@/lib/api/organizations";
 import { useAccess } from "@/lib/session";
+import { useWorkspace } from "@/lib/workspace";
+import { scopeMembership, useActiveWorkspaceInfo } from "@/lib/workspace-scope";
 import { useResource } from "@/lib/use-resource";
 
 /**
@@ -37,13 +39,16 @@ import { useResource } from "@/lib/use-resource";
  */
 export function InstitutionalWorkspace() {
   const { me, isPlatformOperator } = useAccess();
-  const activeMemberships = (me?.memberships ?? []).filter(
-    (m) => m.membership_status === "ACTIVE",
-  );
+  const workspaceInfo = useActiveWorkspaceInfo();
+  const { status: workspaceStatus } = useWorkspace();
+  // Inside a workspace, the dashboard shows only what the server reported for it.
+  const activeMemberships = (me?.memberships ?? [])
+    .filter((m) => m.membership_status === "ACTIVE")
+    .map((m) => scopeMembership(m, workspaceInfo));
   const { inside: insideShell, selectedOrgId: hostOrgId, setSelectedOrgId: setHostOrgId } =
     useInsideWorkspaceShell();
   const [localOrgId, setLocalOrgId] = useState<number | null>(null);
-  const selectedOrgId = insideShell ? hostOrgId : localOrgId;
+  const selectedOrgId = workspaceInfo?.organizationId ?? (insideShell ? hostOrgId : localOrgId);
   const setSelectedOrgId = insideShell ? setHostOrgId : setLocalOrgId;
 
   if (!me) return null;
@@ -142,7 +147,7 @@ export function InstitutionalWorkspace() {
     membership.organization_type === "TRUST" && membership.tenant_permissions.length > 0;
 
   const orgSelector =
-    activeMemberships.length > 1 ? (
+    activeMemberships.length > 1 && workspaceStatus.state !== "ready" ? (
       <div className="flex items-center gap-2">
         <label htmlFor="workspace-org-select" className="text-xs font-medium text-secondary">
           Institution

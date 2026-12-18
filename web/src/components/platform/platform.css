@@ -1403,3 +1403,75 @@
   .pa-form-row { grid-template-columns: 1fr; }
   .pa-pager { flex-wrap: wrap; justify-content: flex-start; }
 }
+
+/* FE-WORKSPACE-001: active-workspace identity and switcher in the institutional header. */
+.pa-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.pa-ws {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+  font-size: 13px;
+  min-width: 0;
+}
+.pa-ws-kind {
+  border: 1px solid #f6bd69;
+  color: #f6bd69;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.pa-ws-name {
+  font-weight: 600;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pa-ws-select {
+  max-width: 240px;
+  min-height: 36px;
+  border-radius: 8px;
+  border: 1px solid #f6bd69;
+  background: #fff;
+  color: #102c59;
+  padding: 4px 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pa-ws-select:focus-visible {
+  outline: 3px solid #ff8a1f;
+  outline-offset: 2px;
+}
+.pa-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.pa-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #d9e0ec;
+  border-radius: 8px;
+  background: #fff;
+}
+@media (max-width: 520px) {
+  .pa-ws-kind { display: none; }
+  .pa-ws-select { max-width: 130px; font-size: 12px; }
+  .pa-ws-name { max-width: 100px; font-size: 12px; }
+  .pa-list-row { flex-direction: column; align-items: stretch; }
+}
