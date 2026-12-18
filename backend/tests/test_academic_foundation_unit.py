@@ -20,7 +20,7 @@ def test_academic_permissions_registered_and_school_applicable() -> None:
     assert expected.issubset(DEFAULT_PRINCIPAL_PERMISSIONS)
     assert "academic.view" in SUPPORT_GRANTABLE
     assert "academic.manage" not in SUPPORT_GRANTABLE
-    assert len(CATALOGUE) == 102  # +30 student, +14 student lifecycle permissions
+    assert len(CATALOGUE) == 111  # +39 student (incl. 2 approval, 7 reporting/regulatory), +14 student lifecycle permissions
 
 
 def test_starter_board_templates_cover_cbse_cisce_gseb() -> None:

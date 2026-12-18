@@ -7,7 +7,19 @@ identifier), and each shows here as an event with those details.
 
 The view is school-scoped: it reads this school's own records and the transfers this school is a party to. Another
 school's records, enrollments or numbers are never read. Identity values (names, date of birth) are included only
-for a caller who may also view students; everyone else sees that a version exists, who changed it and why.
+for a caller who may also view students; everyone else sees that a version exists and when it was superseded.
+
+Authorization rule (one, for every event): ``student_history.view`` opens the interface and nothing else. Each event
+category is then shown only to a caller holding the permission that already governs that category elsewhere:
+
+* identity versions, correction reasons and the actors who corrected: ``student.view`` (otherwise only that a version
+  exists); school-record import provenance: ``student_import.view``;
+* admission / GR numbers and number decisions: ``student_identifier.view``;
+* enrollments, placements, subject enrollments and promotions (academic history): ``student_enrollment.view``;
+* transfers, withdrawals and readmissions (and their reasons): ``student_lifecycle.view``;
+* certificates and their versions: ``student_certificate.view``.
+
+An event of a category the caller may not see is omitted, never blanked, and is not counted in ``total``.
 """
 
 from __future__ import annotations
@@ -34,6 +46,18 @@ from app.students.models import StudentIdentityVersion, StudentSchoolRecord
 from app.students.register_models import StudentIdentifier
 
 VIEW = "student_history.view"
+CATEGORY_PERMISSION = {
+    "IDENTIFIER": "student_identifier.view",
+    "ENROLLMENT": "student_enrollment.view",
+    "PLACEMENT": "student_enrollment.view",
+    "SUBJECT_ENROLLMENT": "student_enrollment.view",
+    "PROMOTION": "student_enrollment.view",
+    "TRANSFER": "student_lifecycle.view",
+    "WITHDRAWAL": "student_lifecycle.view",
+    "READMISSION": "student_lifecycle.view",
+    "CERTIFICATE": "student_certificate.view",
+    "CERTIFICATE_VERSION": "student_certificate.view",
+}
 MAX_LIMIT = 200
 KINDS = (
     "IDENTITY_VERSION", "SCHOOL_RECORD", "ENROLLMENT", "PLACEMENT", "SUBJECT_ENROLLMENT", "IDENTIFIER", "TRANSFER",
@@ -80,7 +104,13 @@ def student_history(
     out: list[dict[str, Any]] = []
 
     def want(kind: str) -> bool:
+        needed = CATEGORY_PERMISSION.get(kind)
+        if needed is not None and not access.allows(needed, school_id):
+            return False
         return kinds is None or kind in kinds
+
+    show_provenance = access.allows("student_import.view", school_id)
+    show_numbers = access.allows("student_identifier.view", school_id)
 
     if want("IDENTITY_VERSION"):
         for v in session.scalars(
@@ -90,11 +120,13 @@ def student_history(
         ):
             detail: dict[str, Any] = {
                 "version_number": v.version_number, "change_kind": v.change_kind,
-                "correction_reason": v.correction_reason, "changed_by_user_id": v.changed_by_user_id,
                 "superseded_at": v.superseded_at,
             }
             if show_identity:
-                detail.update(full_name=v.full_name, date_of_birth=v.date_of_birth)
+                detail.update(
+                    correction_reason=v.correction_reason, changed_by_user_id=v.changed_by_user_id,
+                    full_name=v.full_name, date_of_birth=v.date_of_birth,
+                )
             out.append(_event("IDENTITY_VERSION", v.id, v.created_at, None, **detail))
     if want("SCHOOL_RECORD"):
         records = list(
@@ -112,7 +144,8 @@ def student_history(
                 _event(
                     "SCHOOL_RECORD", r.id, r.started_on, school_id, origin=r.origin, status=r.status,
                     started_on=r.started_on, ended_on=r.ended_on,
-                    import_job_id=job[0] if job else None, import_row=job[1] if job else None,
+                    import_job_id=job[0] if job and show_provenance else None,
+                    import_row=job[1] if job and show_provenance else None,
                 )
             )
     if want("ENROLLMENT"):
@@ -256,7 +289,7 @@ def student_history(
                 _event(
                     "READMISSION", r.id, r.created_at, school_id, previous_record_id=r.previous_record_id,
                     new_record_id=r.new_record_id, reason=r.reason,
-                    admission_number_decision=r.admission_number_decision,
+                    admission_number_decision=r.admission_number_decision if show_numbers else None,
                 )
             )
     out.sort(key=lambda e: (e["at"], e["kind"], e["id"]))

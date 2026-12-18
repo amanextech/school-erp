@@ -154,6 +154,9 @@ STUDENT_FOUNDATION = {
     "student_privacy_request_event",
     "student_retention_policy",
     "student_retention_hold",
+    "student_government_id_type",
+    "student_government_identifier",
+    "student_regulatory_mapping",
 }
 EVERYTHING = (
     HIERARCHY

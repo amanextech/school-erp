@@ -31,6 +31,7 @@ from app.students.service import _clean, _school_today, _utcnow
 
 VIEW = "student_retention.view"
 MANAGE = "student_retention.manage"
+APPROVE = "student_retention.approve"
 
 
 def create_policy(
@@ -104,15 +105,20 @@ def activate_policy(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, policy_id: int,
     *, approval_reference: str, expected_row_version: int,
 ) -> StudentRetentionPolicy:
-    """Make a draft the one active version of its scope and category; the version it replaces is retired."""
-    _, access = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    """Make a draft the one active version of its scope and category; the version it replaces is retired.
+
+    Approval is its own permission and its own person: whoever prepared the version cannot approve it, and a
+    rejected version can only be replaced by a new, separately approved one."""
+    _, access = begin(session, ctx, organization_id, school_id, APPROVE, write=True)
     policy = _policy(session, organization_id, school_id, policy_id, for_update=True)
-    if policy.school_id is None and MANAGE not in access.tenant:
+    if policy.school_id is None and APPROVE not in access.tenant:
         raise InvalidInput("Only a trust-level administrator can activate a trust-wide policy.")
     if policy.row_version != expected_row_version:
         raise ConcurrentUpdate("The record was changed by someone else.")
     if policy.status != "DRAFT":
         raise CodedConflict("Only a draft policy can be activated.", reason="POLICY_STATE")
+    if policy.created_by_user_id == ctx.actor_user_id:
+        raise CodedConflict("A policy cannot be approved by the person who prepared it.", reason="SELF_APPROVAL")
     previous = session.scalar(
         select(StudentRetentionPolicy).where(
             StudentRetentionPolicy.organization_id == organization_id,
@@ -131,6 +137,31 @@ def activate_policy(
     tenant_event(
         session, ctx, "student_retention_policy.activated", policy,
         changes={"version": policy.policy_version, "replaced_version": previous.policy_version if previous else None},
+        school_id=school_id,
+    )
+    return policy
+
+
+def reject_policy(
+    session: Session, ctx: AuthContext, organization_id: int, school_id: int, policy_id: int,
+    *, reason: str, expected_row_version: int,
+) -> StudentRetentionPolicy:
+    """An approver turns a draft down. It can never be activated; the preparer revises it as a new version."""
+    _, access = begin(session, ctx, organization_id, school_id, APPROVE, write=True)
+    policy = _policy(session, organization_id, school_id, policy_id, for_update=True)
+    if policy.school_id is None and APPROVE not in access.tenant:
+        raise InvalidInput("Only a trust-level administrator can reject a trust-wide policy.")
+    if policy.row_version != expected_row_version:
+        raise ConcurrentUpdate("The record was changed by someone else.")
+    if policy.status != "DRAFT":
+        raise CodedConflict("Only a draft policy can be rejected.", reason="POLICY_STATE")
+    if policy.created_by_user_id == ctx.actor_user_id:
+        raise CodedConflict("A policy cannot be rejected by the person who prepared it.", reason="SELF_APPROVAL")
+    policy.rejection_reason = _clean(reason, "reason", 240, required=True)
+    policy.rejected_by_user_id, policy.rejected_at, policy.status = ctx.actor_user_id, _utcnow(), "REJECTED"
+    session.flush()
+    tenant_event(
+        session, ctx, "student_retention_policy.rejected", policy, changes={"version": policy.policy_version},
         school_id=school_id,
     )
     return policy

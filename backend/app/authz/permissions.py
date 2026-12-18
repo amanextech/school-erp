@@ -110,9 +110,18 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "student_consent.configure": ("Configure the school's student data processing purposes and grounds", True),
     "student_privacy.view": ("View student privacy requests", True),
     "student_privacy.submit": ("Register a student privacy request on behalf of a requester", True),
-    "student_privacy.review": ("Verify, decide and complete student privacy requests", True),
+    "student_privacy.review": ("Verify, prepare decisions on and complete student privacy requests", True),
+    "student_privacy.approve": ("Approve or return a consequential student privacy decision prepared by someone else", True),
     "student_retention.view": ("View retention policies, holds and retention evaluations", True),
-    "student_retention.manage": ("Configure retention policies and place or release holds", True),
+    "student_retention.manage": ("Prepare retention policies and place or release holds", True),
+    "student_retention.approve": ("Approve or reject a retention policy prepared by someone else", True),
+    "student_report.view": ("View student reports and the student dashboard for the school", True),
+    "student_report.export": ("Export a student report as a file (also needs the report's own view permissions)", True),
+    "student_government_id.view": ("View government student identifiers, masked, and their correction history", True),
+    "student_government_id.reveal": ("See government student identifier values unmasked", True),
+    "student_government_id.manage": ("Record, correct and verify government student identifiers and define their types", True),
+    "student_regulatory.manage": ("Define, activate and evaluate regulatory mappings of student information", True),
+    "student_exchange.use": ("Export and validate student data through the versioned exchange contracts", True),
     # --- END STUDENT FOUNDATION ---
 }
 

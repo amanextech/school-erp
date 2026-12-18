@@ -37,9 +37,12 @@ $appWritesExtra = [ordered]@{
     student_identity_match_decision = '*', ''
     student_processing_purpose = '*', 'status, updated_at, row_version'
     student_consent_decision  = '*', 'superseded_at'
-    student_privacy_request   = '*', 'status, verification_reference, verified_by_user_id, verified_at, disposition, decision_reason, retention_assessment, decided_by_user_id, decided_at, completion_evidence, completed_by_user_id, completed_at, updated_at, row_version'
+    student_privacy_request   = '*', 'status, verification_reference, verified_by_user_id, verified_at, disposition, decision_reason, retention_assessment, decided_by_user_id, decided_at, completion_evidence, completed_by_user_id, completed_at, requires_approval, prepared_by_user_id, prepared_at, approved_by_user_id, approved_at, approval_note, updated_at, row_version'
     student_privacy_request_event = '*', ''
-    student_retention_policy  = '*', 'status, approval_reference, approved_by_user_id, approved_at, updated_at, row_version'
+    student_retention_policy  = '*', 'status, approval_reference, approved_by_user_id, approved_at, rejected_by_user_id, rejected_at, rejection_reason, updated_at, row_version'
     student_retention_hold    = '*', 'status, released_by_user_id, released_at, release_reason, updated_at, row_version'
+    student_government_id_type = '*', 'status, updated_at, row_version'
+    student_government_identifier = '*', 'status, superseded_on, verification_status, verification_reference, verified_by_user_id, verified_at, updated_at, row_version'
+    student_regulatory_mapping = '*', 'status, name, authority_name, reporting_context, fields_json, effective_from, effective_to, basis_reference, activated_by_user_id, activated_at, updated_at, row_version'
 }
 # Nothing here changes who may do what, so the authority account gets no Student grants.

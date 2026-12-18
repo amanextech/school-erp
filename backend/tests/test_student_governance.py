@@ -25,16 +25,24 @@ from tests.test_students_foundation import FULL, PDF, World, _upload, storage  #
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
 IMPORT_VIEW = ("student_import.view",)
-IMPORT_UP = IMPORT_VIEW + ("student_import.upload",)
-IMPORT_EXE = IMPORT_VIEW + ("student_import.execute",)
+LEGACY = ("student_identifier.correct",)  # registering a number from a file is the identifier exception
+IMPORT_UP_BASE = IMPORT_VIEW + ("student_import.upload",)
+IMPORT_EXE_BASE = IMPORT_VIEW + ("student_import.execute",)
+IMPORT_UP = IMPORT_UP_BASE + LEGACY
+IMPORT_EXE = IMPORT_EXE_BASE + LEGACY
 CONTACT = ("student_relationship.view", "student_relationship.manage", "student_relationship.contact_view")
 NEW_PERMISSIONS = (
     "student_import.view", "student_import.upload", "student_import.execute", "student_history.view",
     "student_match.search", "student_match.review", "student_relationship.contact_view", "student_consent.view",
     "student_consent.record", "student_consent.configure", "student_privacy.view", "student_privacy.submit",
-    "student_privacy.review", "student_retention.view", "student_retention.manage",
+    "student_privacy.review", "student_privacy.approve", "student_retention.view", "student_retention.manage",
+    "student_retention.approve",
 )
 HEADER = "full_name,date_of_birth,admission_number,gr_number,joined_on"
+HISTORY_ALL = (
+    "student_history.view", "student.view", "student_identifier.view", "student_enrollment.view",
+    "student_lifecycle.view", "student_certificate.view", "student_import.view",
+)
 
 
 def _sql(w, statement: str, **values):
@@ -55,8 +63,13 @@ class G(World):
         self.people.update(
             imp=p(sessions, t, "imp", 0, permissions=IMPORT_UP),
             exe=p(sessions, t, "exe", 0, permissions=IMPORT_EXE),
+            impnl=p(sessions, t, "impnl", 0, permissions=IMPORT_UP_BASE),
+            exenl=p(sessions, t, "exenl", 0, permissions=IMPORT_EXE_BASE),
             impfull=p(sessions, t, "impfull", 0, permissions=IMPORT_UP + ("student_import.execute", "student_duplicate.review")),
-            hist=p(sessions, t, "hist", 0, permissions=("student_history.view", "student.view")),
+            hist=p(sessions, t, "hist", 0, permissions=HISTORY_ALL),
+            histid=p(sessions, t, "histid", 0, permissions=("student_history.view", "student.view",
+                                                           "student_identifier.view")),
+            histlife=p(sessions, t, "histlife", 0, permissions=("student_history.view", "student_lifecycle.view")),
             histnoid=p(sessions, t, "histnoid", 0, permissions=("student_history.view",)),
             s1hist=p(sessions, t, "s1hist", 1, permissions=("student_history.view", "student.view")),
             msearch=p(sessions, t, "msearch", 0, permissions=("student_match.search",)),
@@ -68,19 +81,30 @@ class G(World):
             consent_view=p(sessions, t, "consentview", 0, permissions=("student_consent.view",)),
             priv=p(sessions, t, "priv", 0, permissions=("student_privacy.view", "student_privacy.submit",
                                                          "student_privacy.review")),
+            papprove=p(sessions, t, "papprove", 0, permissions=("student_privacy.view", "student_privacy.approve")),
+            pboth=p(sessions, t, "pboth", 0, permissions=("student_privacy.view", "student_privacy.review",
+                                                           "student_privacy.approve")),
             privsub=p(sessions, t, "privsub", 0, permissions=("student_privacy.submit",)),
             ret=p(sessions, t, "ret", 0, permissions=("student_retention.view", "student_retention.manage")),
             retview=p(sessions, t, "retview", 0, permissions=("student_retention.view",)),
+            retapp=p(sessions, t, "retapp", 0, permissions=("student_retention.view", "student_retention.approve")),
+            retboth=p(sessions, t, "retboth", 0, permissions=("student_retention.view", "student_retention.manage",
+                                                              "student_retention.approve")),
         )
         # Contact details are masked unless the separate permission is held, so the usual manager needs it too.
         self.people["mgr"] = p(sessions, t, "mgr2", 0, permissions=FULL + ("student_relationship.contact_view",))
         self._clients.pop("mgr", None)
 
     def upload(self, who: str, content: bytes, name: str = "students.csv", mapping: dict | None = None,
-               key: str | None = None, school: int | None = None):
+               key: str | None = None, school: int | None = None, date_format: str | None = None,
+               excluded: list[str] | None = None):
         data: dict = {}
         if mapping is not None:
             data["mapping"] = json.dumps(mapping)
+        if date_format is not None:
+            data["date_format"] = date_format
+        if excluded is not None:
+            data["excluded_columns"] = json.dumps(excluded)
         if key is not None:
             data["idempotency_key"] = key
         return self.client(who).post(self.url(school, "/student-imports"), data=data,
@@ -107,21 +131,42 @@ def _csv(*lines: str, header: str = HEADER) -> bytes:
     return ("\n".join((header, *lines)) + "\n").encode()
 
 
-def _xlsx(rows: list[list]) -> bytes:
+def _col(index: int) -> str:
+    letters = ""
+    index += 1
+    while index:
+        index, rem = divmod(index - 1, 26)
+        letters = chr(65 + rem) + letters
+    return letters
+
+
+def _xlsx(rows: list[list | None]) -> bytes:
+    """Worksheet rows by position (``None`` is a blank row that still uses up its number). A value may be a
+    ``("date", serial)`` pair: a numeric cell formatted as a date."""
+
     def cell(col: int, row: int, value) -> str:
-        ref = f"{chr(65 + col)}{row}"
+        ref = f"{_col(col)}{row}"
+        if isinstance(value, tuple) and value[0] == "date":
+            return f'<c r="{ref}" s="1"><v>{value[1]}</v></c>'
         if isinstance(value, (int, float)):
             return f'<c r="{ref}"><v>{value}</v></c>'
+        if value == "":
+            return ""
         return f'<c r="{ref}" t="inlineStr"><is><t>{value}</t></is></c>'
 
     sheet = "".join(
         f'<row r="{r}">' + "".join(cell(c, r, v) for c, v in enumerate(vals)) + "</row>"
-        for r, vals in enumerate(rows, start=1)
+        for r, vals in enumerate(rows, start=1) if vals is not None
     )
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", "<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'/>")
         z.writestr("xl/workbook.xml", "<workbook xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'/>")
+        z.writestr(
+            "xl/styles.xml",
+            "<styleSheet xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'><cellXfs count='2'>"
+            "<xf numFmtId='0'/><xf numFmtId='14'/></cellXfs></styleSheet>",
+        )
         z.writestr(
             "xl/worksheets/sheet1.xml",
             "<worksheet xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'><sheetData>"
@@ -164,9 +209,10 @@ def test_csv_import_previews_without_changes_then_executes_once(sessions: Sessio
     )
     before = {t: _n(w, t) for t in ("student", "student_school_record", "student_identity_version", "student_identifier",
                                     "user_account")}
-    up = w.upload("imp", content)
+    up = w.upload("imp", content, date_format="DMY")
     assert up.status_code == 201, up.text
     job = up.json()
+    assert "file_name" not in job  # an original file name can carry personal data: never stored or returned
     assert job["status"] == "PREVIEWED" and job["total_rows"] == 9 and job["file_format"] == "CSV"
     assert job["outcomes"] == {"VALID": 2, "INVALID": 3, "POSSIBLE_DUPLICATE": 2, "NUMBER_CONFLICT": 2}
     assert before == {t: _n(w, t) for t in before}  # AC-04: previewing changed nothing
@@ -197,25 +243,30 @@ def test_csv_import_previews_without_changes_then_executes_once(sessions: Sessio
     # AC-09: a retry and a re-upload of the same file create nothing.
     again = w.execute(job["id"], "exe").json()
     assert again["replayed"] is True and again["imported_count"] == 2
-    replay = w.upload("imp", content)
+    replay = w.upload("imp", content, date_format="DMY")
     assert replay.status_code == 201 and replay.json()["id"] == job["id"] and replay.json()["replayed"] is True
     assert _n(w, "student") == before["student"] + 2
     _no_personal_data(w, "Ananya", "Bharat", "ADM-10", "Farhan", "TAKEN-1")
 
 
 def test_xlsx_import_reads_dates_and_refuses_unsafe_cells(sessions: Sessions) -> None:
-    """AC-02, AC-05, AC-08."""
+    """AC-02, AC-05, AC-08, AC-11, AC-12: only a date-formatted cell is a date; formulas and formula-like text refused."""
     w = G(sessions)
     serial = (date(2014, 6, 30) - date(1899, 12, 30)).days
     content = _xlsx([
         ["full_name", "date_of_birth", "admission_number"],
-        ["Gauri Desai", serial, "X-1"],
-        ["+cmd|calc", 41000, "X-2"],
+        ["Gauri Desai", ("date", serial), "X-1"],
+        ["+cmd|calc", ("date", 41000), "X-2"],
         ["Hari Om", "2013-03-03", "X-3"],
+        ["Ira Jain", 41000, "X-4"],  # a plain number is never a date
+        ["-2+3+cmd|' /C calc'!A0", "2013-03-03", "X-5"],
     ])
     up = w.upload("admin", content, name="students.xlsx")
     assert up.status_code == 201, up.text
-    assert up.json()["file_format"] == "XLSX" and up.json()["outcomes"] == {"VALID": 2, "INVALID": 1}
+    assert up.json()["file_format"] == "XLSX" and up.json()["outcomes"] == {"VALID": 2, "INVALID": 3}
+    rows = {r["row_number"]: r["reason_codes"] for r in w.rows(up.json()["id"])}
+    assert rows[3] == ["UNSAFE_FULL_NAME"] and rows[5] == ["NUMERIC_DATE_NOT_ACCEPTED_DATE_OF_BIRTH"]
+    assert rows[6] == ["UNSAFE_FULL_NAME"]
     assert _n(w, "student") == 0
     assert w.execute(up.json()["id"]).json()["imported_count"] == 2
     dob = _sql(w, "SELECT date_of_birth FROM student_identity_version WHERE full_name = 'Gauri Desai'")[0][0]
@@ -352,7 +403,8 @@ def test_history_is_consolidated_bounded_traceable_and_school_scoped(sessions: S
     # Without the right to view students the values are withheld but the trail is not.
     blind = [e["detail"] for e in w.get("histnoid", f"/students/{sid}/history").json()["items"]
              if e["kind"] == "IDENTITY_VERSION"]
-    assert all("full_name" not in v for v in blind) and blind[1]["correction_reason"]
+    assert blind and all("full_name" not in v and "correction_reason" not in v for v in blind)
+    assert all("changed_by_user_id" not in v for v in blind)  # correction details need student.view
     paged = w.get("hist", f"/students/{sid}/history?limit=1&offset=1").json()
     assert len(paged["items"]) == 1 and paged["total"] == body["total"] and paged["limit"] == 1
     assert w.get("hist", f"/students/{sid}/history?limit=500").status_code == 422
@@ -495,10 +547,7 @@ def test_documents_and_evidence_remain_owned_authorized_and_private(sessions: Se
         w.url(suffix=f"/students/{sid}/guardians"),
         json={"new_person": {"full_name": "Meena Anand"}, "relationship_type": "MOTHER"}).json()
     other_student = w.create("mgr", "Lakshya Bose", "2012-02-02").json()["id"]
-    wrong = w.client("mgr").post(
-        w.url(suffix=f"/students/{other_student}/guardians/{evidence['id']}/verify"),
-        json={"verification_status": "VERIFIED", "evidence_document_id": doc["id"], "expected_row_version": 1})
-    assert wrong.status_code in (403, 404, 409, 422)  # not this student's relationship or document
+    _guardian_evidence_is_scoped(w, sid, other_student, evidence, doc)
 
 
 # --- STU-026: consent --------------------------------------------------------------------------------------------------
@@ -590,11 +639,19 @@ def test_privacy_request_workflow_and_erasure_assessment_never_deletes(sessions:
                      reason="Delete it", expected_row_version=v)
     assert deleted.status_code == 409 and "never deletes" in deleted.text
     assert w.get("priv", f"/student-privacy-requests/{rid}").json()["status"] == "VERIFIED"
-    decided = w.post("priv", f"/student-privacy-requests/{rid}/decide", disposition="RETAINED_UNDER_POLICY",
-                     reason="Records must be kept while the hold stands", expected_row_version=v)
+    proposed = w.post("priv", f"/student-privacy-requests/{rid}/decide", disposition="RETAINED_UNDER_POLICY",
+                      reason="Records must be kept while the hold stands", expected_row_version=v)
+    assert proposed.status_code == 200, proposed.text
+    pr = proposed.json()
+    assert pr["status"] == "DECISION_PROPOSED" and pr["requires_approval"] is True and pr["approved_by_user_id"] is None
+    assert w.post("priv", f"/student-privacy-requests/{rid}/complete", completion_evidence="x",
+                  expected_row_version=pr["row_version"]).status_code == 409  # not decided yet
+    decided = w.post("papprove", f"/student-privacy-requests/{rid}/approve-decision", note="Agreed",
+                     expected_row_version=pr["row_version"])
     assert decided.status_code == 200, decided.text
     d = decided.json()
     assert d["status"] == "DECIDED" and d["disposition"] == "RETAINED_UNDER_POLICY"
+    assert d["approved_by_user_id"] and d["approved_by_user_id"] != d["prepared_by_user_id"]
     assert "active_holds=1" in d["retention_assessment"] and "deletion_available=false" in d["retention_assessment"]
     assert w.post("priv", f"/student-privacy-requests/{rid}/complete", completion_evidence="",
                   expected_row_version=d["row_version"]).status_code == 422
@@ -602,7 +659,7 @@ def test_privacy_request_workflow_and_erasure_assessment_never_deletes(sessions:
                   completion_evidence="Reply sent to the requester on file", expected_row_version=d["row_version"])
     assert done.status_code == 200 and done.json()["status"] == "COMPLETED"
     trail = w.get("priv", f"/student-privacy-requests/{rid}/events").json()["items"]
-    assert [e["to_status"] for e in trail] == ["SUBMITTED", "VERIFIED", "DECIDED", "COMPLETED"]
+    assert [e["to_status"] for e in trail] == ["SUBMITTED", "VERIFIED", "DECISION_PROPOSED", "DECIDED", "COMPLETED"]
     assert w.client("mgr").get(w.url(suffix=f"/students/{sid}")).status_code == 200  # AC-27: nothing was deleted
     assert _sql(w, "SELECT COUNT(*) FROM student WHERE id = :s", s=sid)[0][0] == 1
     other = w.post("privsub", "/student-privacy-requests", student_id=sid, category="ACCESS", requester_kind="STUDENT",
@@ -631,9 +688,11 @@ def test_retention_policies_are_versioned_evaluated_and_never_acted_on(sessions:
     assert draft.status_code == 201 and draft.json()["status"] == "DRAFT" and draft.json()["policy_version"] == 1
     assert w.post("ret", "/student-retention-policies", **{**body, "retention_days": 0}).status_code == 422
     assert w.get("ret", f"/students/{sid}/retention-evaluation").json()["categories"] == []  # a draft rules nothing
-    assert w.post("ret", f"/student-retention-policies/{draft.json()['id']}/activate", approval_reference="",
+    assert w.post("retapp", f"/student-retention-policies/{draft.json()['id']}/activate", approval_reference="",
                   expected_row_version=draft.json()["row_version"]).status_code == 422
-    active = w.post("ret", f"/student-retention-policies/{draft.json()['id']}/activate",
+    assert w.post("ret", f"/student-retention-policies/{draft.json()['id']}/activate", approval_reference="Self",
+                  expected_row_version=draft.json()["row_version"]).status_code == 403  # preparing is not approving
+    active = w.post("retapp", f"/student-retention-policies/{draft.json()['id']}/activate",
                     approval_reference="Trustee minute 4/2026", expected_row_version=draft.json()["row_version"])
     assert active.status_code == 200 and active.json()["status"] == "ACTIVE"
     # Still at the school: the clock has not started.
@@ -655,7 +714,7 @@ def test_retention_policies_are_versioned_evaluated_and_never_acted_on(sessions:
     # A new version replaces the old one; the old stays as history.
     v2 = w.post("ret", "/student-retention-policies", **{**body, "retention_days": 5000}).json()
     assert v2["policy_version"] == 2
-    w.post("ret", f"/student-retention-policies/{v2['id']}/activate", approval_reference="Trustee minute 5/2026",
+    w.post("retapp", f"/student-retention-policies/{v2['id']}/activate", approval_reference="Trustee minute 5/2026",
            expected_row_version=v2["row_version"])
     versions = w.get("ret", "/student-retention-policies").json()["items"]
     assert [(p["policy_version"], p["status"]) for p in versions] == [(1, "RETIRED"), (2, "ACTIVE")]
@@ -742,3 +801,467 @@ def test_new_permissions_are_least_privilege_and_never_support_grantable(session
     assert w.client("adder").get(w.url(suffix="/student-imports")).status_code == 403
     assert w.client("adder").get(w.url(suffix="/student-retention-policies")).status_code == 403
     assert w.client("adder").get(w.url(suffix="/student-privacy-requests")).status_code == 403
+
+
+# --- STU-IMPL-007-R2: corrections ---------------------------------------------------------------------------------------
+
+TODAY = date.today()
+
+
+def _guardian_evidence_is_scoped(w, sid: int, other_student: int, relationship: dict, doc: dict) -> None:
+    """AC-15 .. AC-18: exact refusals, the state unchanged after each, and one legitimate success."""
+    snapshot = lambda: [tuple(r) for r in _sql(  # noqa: E731
+        w, "SELECT id, verification_status, verified_by_user_id, evidence_document_id, row_version"
+           " FROM student_guardian_relationship ORDER BY id")]
+    docs_before = _n(w, "student_document")
+    before = snapshot()
+    rel_id = relationship["id"]
+    version = _sql(w, "SELECT row_version FROM student_guardian_relationship WHERE id = :r", r=rel_id)[0][0]
+    body = {"outcome": "VERIFIED", "evidence_document_id": doc["id"], "expected_row_version": version}
+    verify = lambda who, student, school=None: w.client(who).post(  # noqa: E731
+        w.url(school, f"/students/{student}/guardians/{rel_id}/verify"), json=body)
+    # Another student's relationship, addressed through the wrong student: not found.
+    assert verify("mgr", other_student).status_code == 404
+    # Evidence that belongs to another student: not found, and the relationship is untouched.
+    foreign_doc = _upload(w.client("mgr"), w.url(suffix=f"/students/{other_student}/documents"))
+    assert foreign_doc.status_code == 201, foreign_doc.text
+    docs_before += 1
+    stolen = w.client("mgr").post(
+        w.url(suffix=f"/students/{sid}/guardians/{rel_id}/verify"),
+        json={**body, "evidence_document_id": foreign_doc.json()["document"]["id"]})
+    assert stolen.status_code == 404, stolen.text
+    # No verification permission at all.
+    assert w.client("cmask").post(w.url(suffix=f"/students/{sid}/guardians/{rel_id}/verify"), json=body).status_code == 403
+    # Another school of the trust has no record of the student; another trust is refused outright.
+    assert verify("s1mgr", sid, w.s1).status_code == 404
+    assert w.client("outsider").post(w.url(suffix=f"/students/{sid}/guardians/{rel_id}/verify"),
+                                     json=body).status_code == 403
+    assert snapshot() == before and _n(w, "student_document") == docs_before  # no rejection changed anything
+    ok = w.client("mgr").post(w.url(suffix=f"/students/{sid}/guardians/{rel_id}/verify"), json=body)
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["verification_status"] == "VERIFIED"
+    assert snapshot() != before
+
+
+def test_legacy_admission_numbers_need_identifier_authority(sessions: Sessions) -> None:
+    """AC-01, AC-02, AC-13: student_import.* alone never registers a file-supplied number."""
+    w = G(sessions)
+    content = _csv("Ahana Roy,2014-01-01,LEG-1,,", "Binoy Sen,2014-02-02,,,")
+    denied = w.upload("impnl", content)
+    assert denied.status_code == 403 and _n(w, "student_import_job") == 0
+    no_numbers = w.upload("impnl", _csv("Binoy Sen,2014-02-02,,,"), mapping={"full_name": "full_name",
+                                                                           "date_of_birth": "date_of_birth"},
+                          excluded=["admission_number", "gr_number", "joined_on"])
+    assert no_numbers.status_code == 201, no_numbers.text  # an import without legacy numbers needs nothing more
+    job = w.upload("imp", content)
+    assert job.status_code == 201 and job.json()["legacy_number_rows"] == 1
+    assert _n(w, "student") == 0
+    refused = w.execute(job.json()["id"], "exenl")
+    assert refused.status_code == 403
+    assert w.job(job.json()["id"])["status"] == "PREVIEWED" and _n(w, "student") == 0 and _n(w, "student_identifier") == 0
+    done = w.execute(job.json()["id"], "exe")
+    assert done.status_code == 200 and done.json()["imported_count"] == 2
+    reason, source, issuer = _sql(w, "SELECT reason, source, issued_by_user_id FROM student_identifier")[0]
+    assert source == "MANUAL" and f"import {job.json()['id']} row 2" in reason and issuer
+    assert _sql(w, "SELECT COUNT(*) FROM audit_event WHERE action_code = 'student_identifier.legacy_registered'")[0][0] == 1
+    _no_personal_data(w, "LEG-1", "Ahana", "Binoy")
+
+
+def test_import_cannot_collide_with_the_numbering_scheme(sessions: Sessions) -> None:
+    """AC-03, AC-04: an imported number inside the range the scheme still issues is refused; nothing else changes."""
+    w = G(sessions)
+    admin = w.client("admin")
+    created = admin.post(w.url(suffix="/numbering-schemes"), json={
+        "scheme_code": "ADMLEG", "reference_type": "ADMISSION_NO", "prefix": "ADM-", "padding_width": 4,
+        "start_number": 100, "format_pattern": "{PREFIX}{SEQ}", "reset_policy": "NEVER",
+        "effective_from": str(TODAY - timedelta(days=30))})
+    assert created.status_code == 201, created.text
+    assert admin.post(w.url(suffix=f"/numbering-schemes/{created.json()['id']}/activate"),
+                      json={"expected_row_version": created.json()["row_version"]}).status_code == 200
+    scheme_before = _sql(w, "SELECT start_number, version_number FROM numbering_scheme WHERE scheme_code = 'ADMLEG'")
+    job = w.upload("admin", _csv("Chitra Rao,2014-01-01,ADM-0150,,", "Dilip Rao,2014-01-02,ADM-0050,,",
+                                 "Esha Rao,2014-01-03,OLD-77,,")).json()
+    rows = {r["row_number"]: r for r in w.rows(job["id"])}
+    assert rows[2]["outcome"] == "NUMBER_CONFLICT" and rows[2]["reason_codes"] == ["ADMISSION_NO_SCHEME_OVERLAP"]
+    assert rows[3]["outcome"] == "VALID" and rows[4]["outcome"] == "VALID"  # below the range / not the scheme's format
+    assert job["scheme_overlap_rows"] == 1
+    out = w.execute(job["id"]).json()
+    assert (out["imported_count"], out["skipped_count"]) == (2, 1)
+    # The scheme is untouched and still issues its first number, with no gap or collision.
+    assert [tuple(x) for x in _sql(w, "SELECT start_number, version_number FROM numbering_scheme"
+                                      " WHERE scheme_code = 'ADMLEG'")] == [tuple(x) for x in scheme_before]
+    sid = w.create("mgr", "Farida Khan", "2014-05-05").json()["id"]
+    issued = w.client("admin").post(w.url(suffix=f"/students/{sid}/identifiers/allocate"), json={"registry": "ADMISSION_NO"})
+    assert issued.status_code in (200, 201), issued.text
+    allocated = _sql(w, "SELECT identifier_value FROM student_identifier WHERE source = 'ALLOCATED'")
+    assert [r[0] for r in allocated] == ["ADM-0100"]
+    assert _sql(w, "SELECT COUNT(*) FROM student_identifier WHERE source = 'ALLOCATED'")[0][0] == 1
+
+
+def test_source_row_numbers_survive_blank_rows_and_multiline_fields(sessions: Sessions) -> None:
+    """AC-05, AC-06: a row keeps the number it has in the file, on preview, retry and execution."""
+    w = G(sessions)
+    csv_bytes = (HEADER + "\n"                                  # line 1
+                 "Gita Nair,2014-01-01,R-1,,\n"                 # 2
+                 "\n"                                           # 3 blank
+                 ",,,,\n"                                       # 4 blank cells
+                 '"Hema ' + "\n" + 'Iyer",2014-02-02,R-2,,\n'   # 5-6 (a quoted name spanning two lines)
+                 "\n"                                           # 7
+                 "Indu Bose,not-a-date,R-3,,\n").encode()       # 8
+    up = w.upload("admin", csv_bytes)
+    assert up.status_code == 201, up.text
+    rows = {r["row_number"]: r for r in w.rows(up.json()["id"])}
+    assert sorted(rows) == [2, 5, 8]
+    assert rows[2]["outcome"] == "VALID" and rows[5]["outcome"] == "VALID"
+    assert rows[8]["outcome"] == "INVALID" and rows[8]["reason_codes"] == ["INVALID_DATE_OF_BIRTH"]
+    replay = w.upload("admin", csv_bytes)
+    assert replay.json()["id"] == up.json()["id"] and sorted(r["row_number"] for r in w.rows(up.json()["id"])) == [2, 5, 8]
+    done = w.execute(up.json()["id"]).json()
+    assert done["imported_count"] == 2
+    provenance = {r[0]: r[1] for r in _sql(w, "SELECT row_number, execution_status FROM student_import_row")}
+    assert provenance == {2: "IMPORTED", 5: "IMPORTED", 8: "SKIPPED"}
+    sheet = _xlsx([["full_name", "date_of_birth"], None, ["Jai Dev", "2014-03-03"], None, None, ["Kiran Das", "bad"]])
+    x = w.upload("admin", sheet, name="r.xlsx")
+    assert x.status_code == 201, x.text
+    assert [r["row_number"] for r in w.rows(x.json()["id"])] == [3, 6]
+
+
+def test_wide_rows_unmapped_columns_and_column_limits_are_refused(sessions: Sessions) -> None:
+    """AC-07, AC-08, AC-09: nothing is silently dropped."""
+    w = G(sessions)
+    wide = w.upload("admin", _csv("Lata Shah,2014-01-01,W-1,,,stray value", "Manu Shah,2014-01-02,W-2,,"))
+    assert wide.status_code == 201, wide.text
+    rows = {r["row_number"]: r for r in w.rows(wide.json()["id"])}
+    assert rows[2]["outcome"] == "INVALID" and rows[2]["reason_codes"] == ["ROW_TOO_WIDE"]
+    assert rows[3]["outcome"] == "VALID"
+    notes = b"full_name,notes\nNeha Joshi,call mother\n"
+    assert w.upload("admin", notes).status_code == 422  # the column is neither mapped nor excluded
+    ok = w.upload("admin", notes, excluded=["notes"])
+    assert ok.status_code == 201 and ok.json()["excluded_columns"] == ["notes"]
+    assert w.upload("admin", notes, excluded=["nonexistent"]).status_code == 422
+    assert w.upload("admin", notes, mapping={"full_name": "full_name", "date_of_birth": "notes"},
+                    excluded=["notes"]).status_code == 422  # mapped and excluded at once
+    too_many = ["full_name"] + [f"c{i}" for i in range(40)]
+    assert w.upload("admin", _xlsx([too_many, ["Om Puri"] + [""] * 40]), name="x.xlsx").status_code == 422
+    beyond = ["full_name", *[""] * 39, "far column value"]
+    assert w.upload("admin", _xlsx([["full_name"], beyond]), name="x.xlsx").status_code == 422
+    assert _n(w, "student") == 0
+
+
+def test_dates_are_never_guessed_and_unsafe_text_is_refused(sessions: Sessions) -> None:
+    """AC-10, AC-11, AC-12."""
+    from app.students.importer import _unsafe
+
+    w = G(sessions)
+    content = _csv("Ojas Pai,05/06/2013,,,", "Pia Pai,2013-06-05,,,", "Qasim Pai,10000,,,", "Rani Pai,31/02/2013,,,")
+    iso = w.upload("admin", content)  # DD/MM/YYYY was not selected
+    codes = {r["row_number"]: r["reason_codes"] for r in w.rows(iso.json()["id"])}
+    assert codes[2] == ["DATE_FORMAT_NOT_SELECTED_DATE_OF_BIRTH"] and codes[3] == []
+    assert codes[4] == ["NUMERIC_DATE_NOT_ACCEPTED_DATE_OF_BIRTH"] and codes[5] == ["DATE_FORMAT_NOT_SELECTED_DATE_OF_BIRTH"]
+    dmy = w.upload("admin", content, date_format="DMY")
+    assert dmy.json()["date_format"] == "DMY" and dmy.json()["id"] != iso.json()["id"]
+    codes = {r["row_number"]: r["reason_codes"] for r in w.rows(dmy.json()["id"])}
+    assert codes[2] == [] and codes[3] == [] and codes[4] == ["NUMERIC_DATE_NOT_ACCEPTED_DATE_OF_BIRTH"]
+    assert codes[5] == ["INVALID_DATE_OF_BIRTH"]  # 31 February
+    assert w.upload("admin", content, date_format="MDY").status_code == 422
+    done = w.execute(dmy.json()["id"]).json()
+    assert done["imported_count"] == 2
+    assert [r[0] for r in _sql(w, "SELECT date_of_birth FROM student_identity_version ORDER BY date_of_birth")] == [
+        date(2013, 6, 5), date(2013, 6, 5)]
+    bad_serial = _xlsx([["full_name", "date_of_birth"], ["Sam Rao", ("date", 5)], ["Tia Rao", ("date", 99999999)]])
+    up = w.upload("admin", bad_serial, name="s.xlsx")
+    assert {r["row_number"]: r["reason_codes"] for r in w.rows(up.json()["id"])} == {
+        2: ["INVALID_DATE_OF_BIRTH", "INVALID_SPREADSHEET_DATE"], 3: ["INVALID_DATE_OF_BIRTH", "INVALID_SPREADSHEET_DATE"]}
+    for text in ("=1+1", "+1", "@SUM(A1)", "-2+3+cmd|' /C calc'!A0", "-A1", "--1", "\tx"):
+        assert _unsafe(text), text
+    for text in ("-12", "-12.5", "O'Neil", "Anne-Marie"):
+        assert not _unsafe(text), text
+
+
+def test_import_keeps_no_file_name_and_no_values(sessions: Sessions) -> None:
+    """AC-14 (provenance without sensitive metadata)."""
+    w = G(sessions)
+    job = w.upload("admin", _csv("Uma Varma,2014-01-01,P-1,,"), name="Uma_Varma_class_5.csv").json()
+    assert "Uma" not in json.dumps(job)
+    assert _sql(w, "SELECT file_name FROM student_import_job")[0][0] is None
+    w.execute(job["id"])
+    assert _sql(w, "SELECT COUNT(*) FROM student_import_row WHERE data_json IS NOT NULL")[0][0] == 0
+    _no_personal_data(w, "Uma", "Varma", "P-1")
+
+
+def test_history_shows_each_category_only_to_its_permission(sessions: Sessions) -> None:
+    """AC-19, AC-20, AC-21: student_history.view opens the interface, nothing more."""
+    w = G(sessions)
+    job = w.upload("admin", _csv("Vani Menon,2014-01-01,V-1,,")).json()
+    w.execute(job["id"])
+    sid = w.rows(job["id"])[0]["student_id"]
+    assert w.client("admin").post(w.url(suffix=f"/students/{sid}/withdrawal"),
+                                  json={"reason": "Family moved"}).status_code in (200, 201)
+    kinds = lambda who: {e["kind"] for e in w.get(who, f"/students/{sid}/history").json()["items"]}  # noqa: E731
+    assert kinds("histnoid") == {"IDENTITY_VERSION", "SCHOOL_RECORD"}
+    assert kinds("histid") == {"IDENTITY_VERSION", "SCHOOL_RECORD", "IDENTIFIER"}
+    assert kinds("histlife") == {"IDENTITY_VERSION", "SCHOOL_RECORD", "WITHDRAWAL"}
+    full = w.get("hist", f"/students/{sid}/history").json()
+    assert {"IDENTIFIER", "WITHDRAWAL"} <= {e["kind"] for e in full["items"]}
+    narrow = w.get("histnoid", f"/students/{sid}/history").json()
+    assert narrow["total"] == len(narrow["items"]) == 2  # omitted events are not counted either
+    assert "V-1" not in json.dumps(narrow) and "Family moved" not in json.dumps(narrow)
+    assert w.get("histlife", f"/students/{sid}/history?kind=IDENTIFIER").json() == {
+        "items": [], "total": 0, "limit": 100, "offset": 0}
+    record = next(e for e in narrow["items"] if e["kind"] == "SCHOOL_RECORD")["detail"]
+    assert record["import_job_id"] is None and record["import_row"] is None  # provenance needs student_import.view
+
+
+def _end_school_zero(w, sid: int) -> None:
+    """The student's school-0 record ended five days ago; school 1 took the student over."""
+    ended = str(TODAY - timedelta(days=5))
+    _sql(w, "UPDATE student_school_record SET status = 'ENDED', started_on = :b, ended_on = :e WHERE student_id = :s"
+            " AND school_id = :sc", b=str(TODAY - timedelta(days=60)), e=ended, s=sid, sc=w.s0)
+    _sql(w, "INSERT INTO student_school_record (organization_id, student_id, school_id, status, origin, started_on)"
+            " VALUES (:o, :s, :sc, 'ACTIVE', 'TRANSFER', :d)", o=w.org, s=sid, sc=w.s1, d=str(TODAY - timedelta(days=4)))
+
+
+def test_an_ended_school_keeps_its_own_documents_but_not_later_ones(sessions: Sessions, storage) -> None:
+    """AC-22, AC-23, AC-24."""
+    w = G(sessions)
+    sid = w.create("mgr", "Wasim Qazi", "2013-03-03").json()["id"]
+    first = _upload(w.client("mgr"), w.url(suffix=f"/students/{sid}/documents"), title="Earlier certificate").json()["document"]
+    _sql(w, "UPDATE student_document SET created_at = :d WHERE id = :i", d=str(TODAY - timedelta(days=20)), i=first["id"])
+    _sql(w, "UPDATE student_document_version SET created_at = :d WHERE document_id = :i",
+         d=str(TODAY - timedelta(days=20)), i=first["id"])
+    _end_school_zero(w, sid)
+    later = _upload(w.client("s1mgr"), w.url(w.s1, f"/students/{sid}/documents"), title="Later certificate")
+    assert later.status_code == 201, later.text
+    later_id = later.json()["document"]["id"]
+    listed = lambda school, who: [d["title"] for d in w.client(who).get(  # noqa: E731
+        w.url(school, f"/students/{sid}/documents")).json()["items"]]
+    assert listed(None, "admin") == ["Earlier certificate"]  # the ended school: its own period only
+    assert sorted(listed(w.s1, "s1mgr")) == ["Earlier certificate", "Later certificate"]  # the school responsible now
+    old = w.client("admin")
+    assert old.get(w.url(suffix=f"/students/{sid}/documents/{first['id']}/download")).content == PDF
+    for tail in ("", "/download"):
+        assert old.get(w.url(suffix=f"/students/{sid}/documents/{later_id}{tail}")).status_code == 404
+    # A later version of an earlier document, added by the new school, is also out of reach.
+    doc_version = _sql(w, "SELECT row_version FROM student_document WHERE id = :i", i=first["id"])[0][0]
+    version = w.client("s1mgr").post(
+        w.url(w.s1, f"/students/{sid}/documents/{first['id']}/versions"),
+        data={"change_reason": "Re-scan", "expected_row_version": doc_version},
+        files={"file": ("n.pdf", PDF, "application/pdf")})
+    assert version.status_code in (200, 201), version.text
+    detail = old.get(w.url(suffix=f"/students/{sid}/documents/{first['id']}")).json()
+    assert [v["version_number"] for v in detail["versions"]] == [1]
+    assert old.get(w.url(suffix=f"/students/{sid}/documents/{first['id']}/download")).content == PDF
+    assert w.client("outsider").get(w.url(suffix=f"/students/{sid}/documents/{first['id']}")).status_code in (403, 404)
+    assert _sql(w, "SELECT COUNT(*) FROM audit_event WHERE action_code = 'student_document.downloaded'")[0][0] >= 2
+
+
+def test_an_ended_school_keeps_guardian_history_but_not_later_contact_details(sessions: Sessions) -> None:
+    """AC-25: relationships and verification stay; contact data supplied after the school's period is withheld."""
+    w = G(sessions)
+    sid = w.create("mgr", "Xavier Lobo", "2013-03-03").json()["id"]
+    kept = w.post("mgr", f"/students/{sid}/guardians", new_person={"full_name": "Yvonne Lobo", "mobile_number": "+91 90000 00001"},
+                  relationship_type="MOTHER").json()
+    moved = w.post("mgr", f"/students/{sid}/guardians", new_person={"full_name": "Zubin Lobo", "mobile_number": "+91 90000 00002"},
+                   relationship_type="FATHER").json()
+    old = str(TODAY - timedelta(days=20))
+    _sql(w, "UPDATE student_guardian_relationship SET created_at = :d", d=old)
+    _sql(w, "UPDATE related_person SET created_at = :d, updated_at = :d", d=old)
+    _end_school_zero(w, sid)
+    # The new school supplies a new guardian and a new number for an existing person, after the old period.
+    later = w.post("s1mgr", f"/students/{sid}/guardians", school=w.s1, new_person={"full_name": "Later Lobo"},
+                   relationship_type="RELATIVE")
+    assert later.status_code == 201, later.text
+    _sql(w, "UPDATE related_person SET mobile_number = '+91 90000 77777', updated_at = UTC_TIMESTAMP(6) WHERE id = :p",
+         p=moved["person"]["id"])
+    seen = w.get("admin", f"/students/{sid}/guardians?include_history=true").json()["items"]
+    names = {g["person"]["full_name"]: g["person"] for g in seen}
+    assert set(names) == {"Yvonne Lobo", "Zubin Lobo"}  # no guardian added after the school's period
+    assert names["Yvonne Lobo"]["mobile_number"] == "+91 90000 00001"  # unchanged since: still shown
+    assert names["Zubin Lobo"]["mobile_number"] is None and names["Zubin Lobo"]["email"] is None  # supplied later
+    assert "77777" not in json.dumps(seen)
+    person = w.get("admin", f"/related-persons/{moved['person']['id']}").json()
+    assert person["mobile_number"] is None and person["full_name"] == "Zubin Lobo"
+    current = w.get("s1mgr", f"/students/{sid}/guardians", school=w.s1).json()["items"]
+    assert {g["person"]["full_name"] for g in current} == {"Yvonne Lobo", "Zubin Lobo", "Later Lobo"}
+    assert _sql(w, "SELECT mobile_number FROM related_person WHERE id = :p", p=moved["person"]["id"])[0][0] == "+91 90000 77777"
+    assert kept["person"]["id"] != moved["person"]["id"]  # the stored rows are untouched by the protection
+
+
+def test_consequential_privacy_decisions_need_a_second_person(sessions: Sessions) -> None:
+    """AC-26, AC-27, AC-28."""
+    w = G(sessions)
+    sid = w.create("mgr", "Yash Dave", "2014-08-08").json()["id"]
+    req = w.post("privsub", "/student-privacy-requests", student_id=sid, category="ACCESS", requester_kind="STUDENT",
+                 details="Copy of my records").json()
+    verified = w.post("pboth", f"/student-privacy-requests/{req['id']}/verify", verification_reference="ID seen",
+                      expected_row_version=req["row_version"]).json()
+    routine = w.post("pboth", f"/student-privacy-requests/{req['id']}/decide", disposition="FULFILLED",
+                     reason="Copy supplied", expected_row_version=verified["row_version"])
+    assert routine.status_code == 200 and routine.json()["status"] == "DECIDED"  # routine: one person
+    assert routine.json()["requires_approval"] is False and routine.json()["approved_by_user_id"] is None
+    second = w.post("privsub", "/student-privacy-requests", student_id=sid, category="ACCESS", requester_kind="STUDENT",
+                    details="Refuse this one").json()
+    v2 = w.post("pboth", f"/student-privacy-requests/{second['id']}/verify", verification_reference="ID",
+                expected_row_version=second["row_version"]).json()
+    proposed = w.post("pboth", f"/student-privacy-requests/{second['id']}/decide", disposition="REJECTED",
+                      reason="Requester not entitled", expected_row_version=v2["row_version"]).json()
+    assert proposed["status"] == "DECISION_PROPOSED"
+    own = w.post("pboth", f"/student-privacy-requests/{second['id']}/approve-decision", note="ok",
+                 expected_row_version=proposed["row_version"])
+    assert own.status_code == 409 and "prepared it" in own.text  # self-approval is refused
+    assert w.post("priv", f"/student-privacy-requests/{second['id']}/approve-decision", note="ok",
+                  expected_row_version=proposed["row_version"]).status_code == 403  # review is not approval
+    state = _sql(w, "SELECT status, approved_by_user_id FROM student_privacy_request WHERE id = :i", i=second["id"])[0]
+    assert tuple(state) == ("DECISION_PROPOSED", None)
+    returned = w.post("papprove", f"/student-privacy-requests/{second['id']}/return-decision", note="Needs more evidence",
+                      expected_row_version=proposed["row_version"])
+    assert returned.status_code == 200 and returned.json()["status"] == "VERIFIED" and returned.json()["disposition"] is None
+    again = w.post("pboth", f"/student-privacy-requests/{second['id']}/decide", disposition="RETAINED_UNDER_POLICY",
+                   reason="Hold in place", expected_row_version=returned.json()["row_version"]).json()
+    approved = w.post("papprove", f"/student-privacy-requests/{second['id']}/approve-decision", note="Agreed",
+                      expected_row_version=again["row_version"])
+    assert approved.status_code == 200 and approved.json()["status"] == "DECIDED"
+    row = _sql(w, "SELECT prepared_by_user_id, approved_by_user_id, decided_by_user_id, approved_at FROM"
+                  " student_privacy_request WHERE id = :i", i=second["id"])[0]
+    assert row[0] and row[1] and row[0] != row[1] and row[2] == row[1] and row[3] is not None
+    with pytest.raises(DBAPIError):  # the database refuses a self-approved row
+        _sql(w, "UPDATE student_privacy_request SET approved_by_user_id = prepared_by_user_id WHERE id = :i", i=second["id"])
+
+
+def test_retention_policy_approval_is_independent_and_a_rejection_cannot_activate(sessions: Sessions) -> None:
+    """AC-29, AC-30, AC-31."""
+    w = G(sessions)
+    body = dict(data_category="DOCUMENTS", retention_basis="School policy 11", retention_days=730,
+                clock_start="SCHOOL_RECORD_END", effective_from=str(TODAY - timedelta(days=10)))
+    draft = w.post("retboth", "/student-retention-policies", **body).json()
+    own = w.post("retboth", f"/student-retention-policies/{draft['id']}/activate", approval_reference="Own minute",
+                 expected_row_version=draft["row_version"])
+    assert own.status_code == 409 and "prepared" in own.text
+    assert w.post("retboth", f"/student-retention-policies/{draft['id']}/reject", reason="no",
+                  expected_row_version=draft["row_version"]).status_code == 409
+    assert w.post("ret", f"/student-retention-policies/{draft['id']}/reject", reason="no",
+                  expected_row_version=draft["row_version"]).status_code == 403
+    rejected = w.post("retapp", f"/student-retention-policies/{draft['id']}/reject", reason="Period too short",
+                      expected_row_version=draft["row_version"])
+    assert rejected.status_code == 200 and rejected.json()["status"] == "REJECTED"
+    assert w.post("retapp", f"/student-retention-policies/{draft['id']}/activate", approval_reference="Late",
+                  expected_row_version=rejected.json()["row_version"]).status_code == 409
+    revised = w.post("retboth", "/student-retention-policies", **{**body, "retention_days": 1825}).json()
+    assert revised["policy_version"] == 2 and revised["status"] == "DRAFT"
+    ok = w.post("retapp", f"/student-retention-policies/{revised['id']}/activate", approval_reference="Trustee minute 9",
+                expected_row_version=revised["row_version"])
+    assert ok.status_code == 200 and ok.json()["status"] == "ACTIVE"
+    assert ok.json()["approved_by_user_id"] != ok.json()["created_by_user_id"]
+    stored = _sql(w, "SELECT policy_version, status, created_by_user_id, approved_by_user_id, approved_at FROM"
+                     " student_retention_policy ORDER BY policy_version")
+    assert [(r[0], r[1]) for r in stored] == [(1, "REJECTED"), (2, "ACTIVE")] and stored[1][4] is not None
+    with pytest.raises(DBAPIError):  # self-approval is also refused by the database
+        _sql(w, "UPDATE student_retention_policy SET approved_by_user_id = created_by_user_id WHERE policy_version = 2")
+    with pytest.raises(DBAPIError):  # a rejection must carry its reason
+        _sql(w, "UPDATE student_retention_policy SET status = 'REJECTED' WHERE policy_version = 2")
+    # Evaluation stays non-destructive.
+    sid = w.create("mgr", "Zoya Merchant", "2012-01-01").json()["id"]
+    assert w.get("retview", f"/students/{sid}/retention-evaluation").json()["action_available"] is False
+    assert _sql(w, "SELECT COUNT(*) FROM student WHERE id = :s", s=sid)[0][0] == 1
+
+
+# --- GUJARAT-MVP-001: the historical cutoff is the IST calendar day --------------------------------------------
+
+from zoneinfo import ZoneInfo  # noqa: E402
+
+_UTC = ZoneInfo("UTC")
+
+
+def _utc(local: str, tz: str) -> str:
+    """A school-local wall-clock time as the naive UTC instant the database stores (timezone-aware conversion)."""
+    moment = date.fromisoformat(local[:10])  # validates the shape
+    hh, mm = (int(x) for x in local[11:16].split(":"))
+    from datetime import datetime as _dt
+
+    aware = _dt(moment.year, moment.month, moment.day, hh, mm, tzinfo=ZoneInfo(tz))
+    return aware.astimezone(_UTC).replace(tzinfo=None).isoformat(sep=" ")
+
+
+# Gujarat MVP: School-calendar dates are Asia/Kolkata whatever the school or trust zone setting says.
+_IST_CASES = [("2026-12-10 23:59", True), ("2026-12-11 00:01", False), ("2026-12-11 05:29", False),
+              ("2026-12-11 05:31", False)]
+BOUNDARIES = {
+    "kolkata": ("Asia/Kolkata", "UTC", "2026-12-10", _IST_CASES),
+    "zone_settings_ignored": ("America/New_York", "Europe/London", "2026-12-10", _IST_CASES),
+    "zone_unset": (None, None, "2026-12-10", _IST_CASES),
+}
+
+
+@pytest.mark.parametrize("scenario", list(BOUNDARIES))
+def test_historical_access_ends_at_the_ist_midnight(sessions: Sessions, storage, scenario: str) -> None:
+    """GUJARAT-MVP-001: documents, versions, guardians and contact updates end at the IST midnight, database-backed."""
+    tz, org_zone, last_day, cases = BOUNDARIES[scenario]
+    clock_zone = "Asia/Kolkata"
+    w = G(sessions)
+    sid = w.create("mgr", "Boundary Child", "2012-02-02").json()["id"]
+    early = f"{date.fromisoformat(last_day) - timedelta(days=30)} 06:00:00"  # well inside the school's period
+    expected_docs, expected_guardians, expected_contact = {}, {}, {}
+    for i, (local, visible) in enumerate(cases):
+        instant = _utc(local, clock_zone)
+        title = f"Doc {i}"
+        doc = _upload(w.client("mgr"), w.url(suffix=f"/students/{sid}/documents"), title=title).json()["document"]
+        _sql(w, "UPDATE student_document SET created_at = :d WHERE id = :i", d=instant, i=doc["id"])
+        _sql(w, "UPDATE student_document_version SET created_at = :d WHERE document_id = :i", d=instant, i=doc["id"])
+        expected_docs[title] = (doc["id"], visible)
+        later = w.post("mgr", f"/students/{sid}/guardians", new_person={"full_name": f"RelG{i}",
+                       "mobile_number": f"+91 90000 1{i:04d}"}, relationship_type="OTHER")
+        assert later.status_code == 201, later.text
+        _sql(w, "UPDATE student_guardian_relationship SET created_at = :d WHERE id = :i", d=instant, i=later.json()["id"])
+        _sql(w, "UPDATE related_person SET created_at = :d, updated_at = :d WHERE id = :p", d=early, p=later.json()["person"]["id"])
+        expected_guardians[f"RelG{i}"] = visible
+        cont = w.post("mgr", f"/students/{sid}/guardians", new_person={"full_name": f"ContG{i}",
+                      "mobile_number": f"+91 90000 2{i:04d}"}, relationship_type="OTHER")
+        assert cont.status_code == 201, cont.text
+        _sql(w, "UPDATE student_guardian_relationship SET created_at = :d WHERE id = :i", d=early, i=cont.json()["id"])
+        # the contact number was supplied (updated) at the case instant
+        _sql(w, "UPDATE related_person SET created_at = :e, updated_at = :d WHERE id = :p", e=early, d=instant,
+             p=cont.json()["person"]["id"])
+        expected_contact[f"ContG{i}"] = (f"+91 90000 2{i:04d}", visible)
+    _sql(w, "UPDATE school SET timezone = :tz WHERE id = :s", tz=tz, s=w.s0)
+    if org_zone:
+        _sql(w, "UPDATE organization SET timezone = :tz WHERE id = :o", tz=org_zone, o=w.org)
+    ended = date.fromisoformat(last_day)
+    _sql(w, "UPDATE student_school_record SET status = 'ENDED', started_on = :b, ended_on = :e WHERE student_id = :s"
+            " AND school_id = :sc", b=str(ended - timedelta(days=40)), e=last_day, s=sid, sc=w.s0)
+    _sql(w, "INSERT INTO student_school_record (organization_id, student_id, school_id, status, origin, started_on)"
+            " VALUES (:o, :s, :sc, 'ACTIVE', 'TRANSFER', :d)", o=w.org, s=sid, sc=w.s1, d=str(ended + timedelta(days=1)))
+
+    # --- documents (ended school) ---
+    listed = {d["title"] for d in w.client("admin").get(w.url(suffix=f"/students/{sid}/documents")).json()["items"]}
+    assert listed == {t for t, (_, vis) in expected_docs.items() if vis}
+    for title, (doc_id, vis) in expected_docs.items():
+        base = w.url(suffix=f"/students/{sid}/documents/{doc_id}")
+        got, down = w.client("admin").get(base), w.client("admin").get(base + "/download")
+        assert (got.status_code, down.status_code) == ((200, 200) if vis else (404, 404)), (scenario, title)
+        if not vis:
+            assert "Doc " not in down.text and title not in got.text  # nothing about it is disclosed
+    # --- guardians and contact details (ended school) ---
+    seen = {g["person"]["full_name"]: g["person"] for g in
+            w.get("admin", f"/students/{sid}/guardians?include_history=true").json()["items"]}
+    assert {n for n, vis in expected_guardians.items() if vis} <= set(seen)
+    assert not any(n for n, vis in expected_guardians.items() if not vis and n in seen), scenario
+    for name, (number, vis) in expected_contact.items():
+        assert name in seen  # the relationship itself predates the departure
+        assert seen[name]["mobile_number"] == (number if vis else None), (scenario, name)
+    # --- a later version of a visible document stays out of reach; a currently responsible school sees everything ---
+    if any(v for _, v in expected_docs.values()):
+        first = next(i for i, v in expected_docs.values() if v)
+        rv = _sql(w, "SELECT row_version FROM student_document WHERE id = :i", i=first)[0][0]
+        added = w.client("s1mgr").post(
+            w.url(w.s1, f"/students/{sid}/documents/{first}/versions"),
+            data={"change_reason": "Re-scan", "expected_row_version": rv}, files={"file": ("n.pdf", PDF, "application/pdf")})
+        assert added.status_code in (200, 201), added.text
+        detail = w.client("admin").get(w.url(suffix=f"/students/{sid}/documents/{first}")).json()
+        assert [v["version_number"] for v in detail["versions"]] == [1]
+    current = {d["title"] for d in w.client("s1mgr").get(w.url(w.s1, f"/students/{sid}/documents")).json()["items"]}
+    assert current == set(expected_docs)
+    assert len(w.get("s1mgr", f"/students/{sid}/guardians?include_history=true", school=w.s1).json()["items"]) == 2 * len(cases)
+    # --- isolation ---
+    assert w.client("outsider").get(w.url(suffix=f"/students/{sid}/documents")).status_code in (403, 404)
+    other = w.create("s1mgr", "Other Child", "2012-03-03", school=w.s1).json()["id"]
+    assert w.client("admin").get(w.url(suffix=f"/students/{other}/documents")).status_code == 404

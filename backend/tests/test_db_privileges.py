@@ -305,14 +305,25 @@ APP_WRITES = {
     "student_privacy_request": (
         "*", {"status", "verification_reference", "verified_by_user_id", "verified_at", "disposition",
               "decision_reason", "retention_assessment", "decided_by_user_id", "decided_at", "completion_evidence",
-              "completed_by_user_id", "completed_at"} | COMMON
+              "completed_by_user_id", "completed_at", "requires_approval", "prepared_by_user_id", "prepared_at",
+              "approved_by_user_id", "approved_at", "approval_note"} | COMMON
     ),
     "student_privacy_request_event": ("*", set()),
     "student_retention_policy": (
-        "*", {"status", "approval_reference", "approved_by_user_id", "approved_at"} | COMMON
+        "*", {"status", "approval_reference", "approved_by_user_id", "approved_at", "rejected_by_user_id",
+              "rejected_at", "rejection_reason"} | COMMON
     ),
     "student_retention_hold": (
         "*", {"status", "released_by_user_id", "released_at", "release_reason"} | COMMON
+    ),
+    "student_government_id_type": ("*", {"status"} | COMMON),
+    "student_government_identifier": (
+        "*", {"status", "superseded_on", "verification_status", "verification_reference", "verified_by_user_id",
+              "verified_at"} | COMMON
+    ),
+    "student_regulatory_mapping": (
+        "*", {"status", "name", "authority_name", "reporting_context", "fields_json", "effective_from",
+              "effective_to", "basis_reference", "activated_by_user_id", "activated_at"} | COMMON
     ),
     "student_duplicate_case": (
         "*", {"status", "decided_by_user_id", "decided_at", "decision_reason"} | COMMON

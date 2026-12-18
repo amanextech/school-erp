@@ -9,7 +9,10 @@ organization or is not visible at the school gives the same ``NotFound``.
 
 from __future__ import annotations
 
-from sqlalchemy import exists, select
+from datetime import UTC, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from app.authz.access import Access, lock_organization, resolve
@@ -92,3 +95,38 @@ def live_identity(session: Session, organization_id: int, student_id: int) -> St
     if identity is None:  # a student always has one; this is corruption, never user error
         raise RuntimeError("Student has no current identity version.")
     return identity
+
+# The single School-calendar timezone of the Gujarat MVP (Product Owner decision, GUJARAT-MVP-001).
+MVP_TIMEZONE = ZoneInfo("Asia/Kolkata")
+
+
+def history_cutoff(session: Session, organization_id: int, school_id: int, student_id: int) -> datetime | None:
+    """The instant after which an *ended* school may no longer see what other schools added about the student.
+
+    ``None`` means no limit: the school holds a live record, so it is the one responsible now. Otherwise the school
+    answered for the student until the end of its last record's final day (an IST calendar date), and data created after that belongs to
+    whichever school is responsible later. (A student's documents and guardians are the Trust's, not a school's;
+    this is the period rule that keeps a school's historical view from turning into permanent access.)"""
+    live = session.scalar(
+        select(StudentSchoolRecord.id).where(
+            StudentSchoolRecord.organization_id == organization_id,
+            StudentSchoolRecord.student_id == student_id,
+            StudentSchoolRecord.school_id == school_id,
+            StudentSchoolRecord.status == "ACTIVE",
+        ).limit(1)
+    )
+    if live is not None:
+        return None
+    last_end = session.scalar(
+        select(func.max(StudentSchoolRecord.ended_on)).where(
+            StudentSchoolRecord.organization_id == organization_id,
+            StudentSchoolRecord.student_id == student_id,
+            StudentSchoolRecord.school_id == school_id,
+        )
+    )
+    if last_end is None:
+        return None
+    # ``ended_on`` is a calendar date in India Standard Time (the MVP serves Gujarat schools only), and its final day is
+    # inclusive: the cutoff is the IST midnight that follows it, as the UTC instant creation timestamps are stored in.
+    midnight = datetime.combine(last_end + timedelta(days=1), time.min, tzinfo=MVP_TIMEZONE)
+    return midnight.astimezone(UTC).replace(tzinfo=None)

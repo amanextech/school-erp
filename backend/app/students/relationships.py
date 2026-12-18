@@ -23,7 +23,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import and_, exists, or_, select
@@ -32,7 +33,7 @@ from sqlalchemy.orm import Session
 from app.audit.events import tenant_event
 from app.authz.context import AuthContext
 from app.errors import AccessDenied, ConcurrentUpdate, Conflict, InvalidInput, NotFound
-from app.students._scope import begin, visible_student
+from app.students._scope import begin, history_cutoff, visible_student
 from app.students.models import Student, StudentDocument, StudentSchoolRecord
 from app.students.relationship_models import (
     RELATIONSHIP_TYPES,
@@ -127,6 +128,43 @@ def _visible_person(
     return person
 
 
+_CONTACT_FIELDS = ("mobile_number", "email", "alternate_number", "address_json")
+
+
+def _protect_person(person: RelatedPerson, cutoff: datetime | None) -> Any:
+    """What an *ended* school may still see of a person. Contact details changed after its period ended were supplied
+    by whoever answers for the student now; they are withheld (a transient copy, never the stored row). Name,
+    status and the relationship itself stay: they are the history the school is entitled to."""
+    if cutoff is None or person.updated_at < cutoff:
+        return person
+    data = {c.name: getattr(person, c.name) for c in RelatedPerson.__table__.columns}
+    data.update({field: None for field in _CONTACT_FIELDS})
+    return SimpleNamespace(**data)
+
+
+def _person_cutoff(session: Session, organization_id: int, school_id: int, person_id: int) -> datetime | None:
+    """The period limit for a person, from the students they are linked to at this school (``None``: no limit)."""
+    ends: list[datetime] = []
+    for model in (StudentGuardianRelationship, StudentEmergencyContact):
+        for student_id in session.scalars(
+            select(model.student_id).where(model.organization_id == organization_id, model.person_id == person_id)
+        ):
+            has_record = session.scalar(
+                select(StudentSchoolRecord.id).where(
+                    StudentSchoolRecord.organization_id == organization_id,
+                    StudentSchoolRecord.student_id == student_id,
+                    StudentSchoolRecord.school_id == school_id,
+                ).limit(1)
+            )
+            if has_record is None:
+                continue
+            cutoff = history_cutoff(session, organization_id, school_id, student_id)
+            if cutoff is None:
+                return None  # a live student of this school: the school is responsible now
+            ends.append(cutoff)
+    return max(ends) if ends else None
+
+
 def _affects_other_schools(session: Session, person: RelatedPerson, school_id: int) -> bool:
     """Is the person related to a student that any other school has a record of?"""
 
@@ -185,7 +223,8 @@ def get_person(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, person_id: int
 ) -> RelatedPerson:
     begin(session, ctx, organization_id, school_id, VIEW)
-    return _visible_person(session, organization_id, school_id, person_id)
+    person = _visible_person(session, organization_id, school_id, person_id)
+    return _protect_person(person, _person_cutoff(session, organization_id, school_id, person.id))
 
 
 def list_people(
@@ -206,9 +245,10 @@ def list_people(
     if q:
         needle = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         query = query.where(RelatedPerson.full_name.like(f"%{needle}%", escape="\\"))
-    return list(
+    people = list(
         session.scalars(query.order_by(RelatedPerson.full_name, RelatedPerson.id).limit(limit).offset(offset))
     )
+    return [_protect_person(p, _person_cutoff(session, organization_id, school_id, p.id)) for p in people]
 
 
 def update_person(
@@ -434,7 +474,12 @@ def list_guardians(
         )
         .order_by(StudentGuardianRelationship.started_on, StudentGuardianRelationship.id)
     ).all()
-    out = [(r, p, _current_now_or_on(r, day, as_of)) for r, p in rows]
+    cutoff = history_cutoff(session, organization_id, school_id, student.id)
+    out = [
+        (r, _protect_person(p, cutoff), _current_now_or_on(r, day, as_of))
+        for r, p in rows
+        if cutoff is None or r.created_at < cutoff
+    ]
     return out if include_history else [t for t in out if t[2]]
 
 
@@ -729,7 +774,12 @@ def list_emergency_contacts(
         )
         .order_by(StudentEmergencyContact.priority, StudentEmergencyContact.started_on, StudentEmergencyContact.id)
     ).all()
-    out = [(r, p, _current_now_or_on(r, day, as_of)) for r, p in rows]
+    cutoff = history_cutoff(session, organization_id, school_id, student.id)
+    out = [
+        (r, _protect_person(p, cutoff), _current_now_or_on(r, day, as_of))
+        for r, p in rows
+        if cutoff is None or r.created_at < cutoff
+    ]
     return out if include_history else [t for t in out if t[2]]
 
 

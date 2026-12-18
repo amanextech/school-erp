@@ -40,13 +40,16 @@ from app.api.student_governance_schemas import (
     MatchDecisionOut,
     MatchReviewIn,
     PolicyActivateIn,
+    PolicyRejectIn,
     PolicyRetireIn,
+    PrivacyApproveIn,
     PrivacyCompleteIn,
     PrivacyDecideIn,
     PrivacyEventListOut,
     PrivacyEventOut,
     PrivacyRequestDetailOut,
     PrivacyRequestIn,
+    PrivacyReturnIn,
     PrivacyRequestListOut,
     PrivacyRequestOut,
     PrivacyVerifyIn,
@@ -84,8 +87,13 @@ router = APIRouter(
 
 
 def _job_out(view: import_svc.JobView) -> ImportJobOut:
-    data = {k: getattr(view.job, k) for k in ImportJobOut.model_fields if k not in ("outcomes", "replayed")}
-    return ImportJobOut(**data, outcomes=view.outcomes, replayed=view.replayed)
+    skip = ("outcomes", "replayed", "legacy_number_rows", "scheme_overlap_rows", "excluded_columns", "date_format")
+    data = {k: getattr(view.job, k) for k in ImportJobOut.model_fields if k not in skip}
+    return ImportJobOut(
+        **data, outcomes=view.outcomes, replayed=view.replayed, legacy_number_rows=view.legacy_number_rows,
+        scheme_overlap_rows=view.scheme_overlap_rows, excluded_columns=list(view.excluded_columns),
+        date_format=view.date_format,
+    )
 
 
 def _row_out(row) -> ImportRowOut:
@@ -116,6 +124,8 @@ def upload_student_import(
     school_id: int,
     mapping: str | None = Form(default=None, max_length=2000),
     idempotency_key: str | None = Form(default=None, max_length=64),
+    excluded_columns: str | None = Form(default=None, max_length=2000),
+    date_format: str = Form(default="ISO", max_length=8),
     file: UploadFile = File(...),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
@@ -129,10 +139,16 @@ def upload_student_import(
         raise InvalidInput("mapping must be a JSON object.") from exc
     if columns is not None and not isinstance(columns, dict):
         raise InvalidInput("mapping must be a JSON object.")
+    try:
+        excluded = json.loads(excluded_columns) if excluded_columns else None
+    except ValueError as exc:
+        raise InvalidInput("excluded_columns must be a JSON list of column names.") from exc
+    if excluded is not None and not (isinstance(excluded, list) and all(isinstance(x, str) for x in excluded)):
+        raise InvalidInput("excluded_columns must be a JSON list of column names.")
     with service_transaction(session):
         view = import_svc.preview_import(
-            session, ctx, organization_id, school_id, raw=raw, file_name=file.filename, mapping=columns,
-            idempotency_key=idempotency_key,
+            session, ctx, organization_id, school_id, raw=raw, file_name=None, mapping=columns,
+            idempotency_key=idempotency_key, excluded_columns=excluded, date_format=date_format,
         )
         return _job_out(view)
 
@@ -523,6 +539,44 @@ def decide_privacy_request(
         )
 
 
+@router.post("/student-privacy-requests/{request_id}/approve-decision", response_model=PrivacyRequestOut)
+def approve_privacy_decision(
+    organization_id: int,
+    school_id: int,
+    request_id: int,
+    payload: PrivacyApproveIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> PrivacyRequestOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_privacy.approve")
+    with service_transaction(session):
+        return PrivacyRequestOut.model_validate(
+            privacy_svc.approve_decision(
+                session, ctx, organization_id, school_id, request_id, note=payload.note,
+                expected_row_version=payload.expected_row_version,
+            )
+        )
+
+
+@router.post("/student-privacy-requests/{request_id}/return-decision", response_model=PrivacyRequestOut)
+def return_privacy_decision(
+    organization_id: int,
+    school_id: int,
+    request_id: int,
+    payload: PrivacyReturnIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> PrivacyRequestOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_privacy.return")
+    with service_transaction(session):
+        return PrivacyRequestOut.model_validate(
+            privacy_svc.return_decision(
+                session, ctx, organization_id, school_id, request_id, note=payload.note,
+                expected_row_version=payload.expected_row_version,
+            )
+        )
+
+
 @router.post("/student-privacy-requests/{request_id}/complete", response_model=PrivacyRequestOut)
 def complete_privacy_request(
     organization_id: int,
@@ -605,6 +659,25 @@ def activate_retention_policy(
         return RetentionPolicyOut.model_validate(
             retention_svc.activate_policy(
                 session, ctx, organization_id, school_id, policy_id, approval_reference=payload.approval_reference,
+                expected_row_version=payload.expected_row_version,
+            )
+        )
+
+
+@router.post("/student-retention-policies/{policy_id}/reject", response_model=RetentionPolicyOut)
+def reject_retention_policy(
+    organization_id: int,
+    school_id: int,
+    policy_id: int,
+    payload: PolicyRejectIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> RetentionPolicyOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_retention_policy.reject")
+    with service_transaction(session):
+        return RetentionPolicyOut.model_validate(
+            retention_svc.reject_policy(
+                session, ctx, organization_id, school_id, policy_id, reason=payload.reason,
                 expected_row_version=payload.expected_row_version,
             )
         )

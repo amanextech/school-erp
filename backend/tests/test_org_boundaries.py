@@ -124,7 +124,7 @@ def test_application_routes_and_administrative_authentication() -> None:
     from fastapi.routing import APIRoute
     from fastapi.testclient import TestClient
 
-    from app.api import academic_planning, academics, extended_academics, facilities, foundation_ops, governance, legal, operations, organizations, platform, policies, student_academic_ops, student_governance, student_lifecycle, students
+    from app.api import academic_planning, academics, extended_academics, facilities, foundation_ops, governance, legal, operations, organizations, platform, policies, student_academic_ops, student_governance, student_lifecycle, student_reporting, students
     from app.api.auth import auth_router
     from app.api.dependencies import require_authenticated_session
     from app.main import create_app
@@ -231,14 +231,36 @@ def test_application_routes_and_administrative_authentication() -> None:
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests/{request_id}/events": {"GET"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests/{request_id}/verify": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests/{request_id}/decide": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests/{request_id}/approve-decision": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests/{request_id}/return-decision": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests/{request_id}/complete": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-privacy-requests/{request_id}/withdraw": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-retention-policies": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-retention-policies/{policy_id}/activate": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-retention-policies/{policy_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-retention-policies/{policy_id}/reject": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/retention-holds": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-retention-holds/{hold_id}/release": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/retention-evaluation": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-reports": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-reports/dashboard": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-reports/{kind}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-reports/{kind}/export": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-government-id-types": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-government-id-types/{type_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/government-identifiers": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/government-identifiers/{identifier_id}/correct": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/government-identifiers/{identifier_id}/verify": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-regulatory-mappings": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-regulatory-mappings/{mapping_id}": {"GET", "PATCH"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-regulatory-mappings/{mapping_id}/activate": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-regulatory-mappings/{mapping_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-regulatory-mappings/{mapping_id}/new-version": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-regulatory-mappings/{mapping_id}/evaluate": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-exchange/schemas": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-exchange/schemas/{code}/versions/{version}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-exchange/export": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/student-exchange/validate": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-transfers": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-transfers/{transfer_id}": {"GET"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/student-transfers/{transfer_id}/decision": {"POST"},
@@ -569,7 +591,7 @@ def test_application_routes_and_administrative_authentication() -> None:
         for method in methods
     }
     authenticated = set()
-    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, operations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router, students.router, student_academic_ops.router, student_lifecycle.router, student_governance.router):
+    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, operations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router, students.router, student_academic_ops.router, student_lifecycle.router, student_governance.router, student_reporting.router):
         for route in router.routes:
             if not isinstance(route, APIRoute):
                 continue

@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Computed,
     Date,
@@ -39,7 +40,7 @@ LAWFUL_BASES = ("CONSENT", "LEGAL_OBLIGATION", "PUBLIC_FUNCTION", "LEGITIMATE_US
 CONSENT_DECISIONS = ("GRANTED", "DECLINED", "WITHDRAWN")
 CONSENT_GIVERS = ("STUDENT", "GUARDIAN", "REPRESENTATIVE")
 REQUEST_CATEGORIES = ("ACCESS", "CORRECTION", "CONSENT_WITHDRAWAL", "ERASURE_ASSESSMENT", "GRIEVANCE", "OTHER")
-REQUEST_STATUSES = ("SUBMITTED", "VERIFIED", "DECIDED", "COMPLETED", "WITHDRAWN")
+REQUEST_STATUSES = ("SUBMITTED", "VERIFIED", "DECISION_PROPOSED", "DECIDED", "COMPLETED", "WITHDRAWN")
 DISPOSITIONS = ("FULFILLED", "PARTIALLY_FULFILLED", "REJECTED", "RETAINED_UNDER_POLICY", "REFERRED")
 DATA_CATEGORIES = (
     "IDENTITY", "GUARDIAN", "DOCUMENTS", "ACADEMIC", "REGISTER", "CERTIFICATES", "CONSENT",
@@ -319,6 +320,20 @@ class StudentPrivacyRequest(Tracked, Base):
             name="decided",
         ),
         CheckConstraint(
+            "status <> 'DECISION_PROPOSED' OR (disposition IS NOT NULL AND decision_reason IS NOT NULL"
+            " AND prepared_by_user_id IS NOT NULL AND requires_approval = 1)",
+            name="proposed",
+        ),
+        CheckConstraint(
+            "status NOT IN ('DECIDED', 'COMPLETED') OR requires_approval = 0"
+            " OR (approved_by_user_id IS NOT NULL AND approved_at IS NOT NULL AND prepared_by_user_id IS NOT NULL)",
+            name="approved",
+        ),
+        CheckConstraint(
+            "approved_by_user_id IS NULL OR prepared_by_user_id IS NULL OR approved_by_user_id <> prepared_by_user_id",
+            name="distinct_approver",
+        ),
+        CheckConstraint(
             "status <> 'COMPLETED' OR (completion_evidence IS NOT NULL AND completed_by_user_id IS NOT NULL)",
             name="completed",
         ),
@@ -352,6 +367,12 @@ class StudentPrivacyRequest(Tracked, Base):
     completed_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
     completed_at: Mapped[datetime | None] = mapped_column(INSTANT)
     submitted_by_user_id: Mapped[int] = mapped_column(ID, ForeignKey("user_account.id"))
+    requires_approval: Mapped[bool] = mapped_column(Boolean, default=False)
+    prepared_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    prepared_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    approved_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    approved_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    approval_note: Mapped[str | None] = mapped_column(String(300))
 
 
 class StudentPrivacyRequestEvent(Created, Base):
@@ -389,14 +410,24 @@ class StudentRetentionPolicy(Tracked, Base):
             "organization_id", "scope_key", "data_category", "live_marker", name="uq_retention_live"
         ),
         CheckConstraint(_in("data_category", DATA_CATEGORIES), name="category"),
-        CheckConstraint("status IN ('DRAFT', 'ACTIVE', 'RETIRED')", name="status"),
+        CheckConstraint("status IN ('DRAFT', 'REJECTED', 'ACTIVE', 'RETIRED')", name="status"),
         CheckConstraint(_in("clock_start", CLOCK_STARTS), name="clock"),
         CheckConstraint("retention_days IS NULL OR retention_days >= 1", name="days_positive"),
         CheckConstraint("effective_to IS NULL OR effective_to >= effective_from", name="dates"),
         CheckConstraint("CHAR_LENGTH(TRIM(retention_basis)) > 0", name="basis_not_blank"),
         CheckConstraint(
-            "status = 'DRAFT' OR (approval_reference IS NOT NULL AND approved_by_user_id IS NOT NULL)",
+            "status IN ('DRAFT', 'REJECTED')"
+            " OR (approval_reference IS NOT NULL AND approved_by_user_id IS NOT NULL AND approved_at IS NOT NULL)",
             name="approved",
+        ),
+        CheckConstraint(
+            "approved_by_user_id IS NULL OR created_by_user_id IS NULL OR approved_by_user_id <> created_by_user_id",
+            name="distinct_approver",
+        ),
+        CheckConstraint(
+            "status <> 'REJECTED' OR (rejected_by_user_id IS NOT NULL AND rejected_at IS NOT NULL"
+            " AND rejection_reason IS NOT NULL)",
+            name="rejected",
         ),
         TABLE_OPTIONS,
     )
@@ -417,6 +448,9 @@ class StudentRetentionPolicy(Tracked, Base):
     approval_reference: Mapped[str | None] = mapped_column(String(160))
     approved_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
     approved_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    rejected_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    rejected_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    rejection_reason: Mapped[str | None] = mapped_column(String(240))
     created_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
     live_marker: Mapped[int | None] = mapped_column(
         TINYINT, Computed("IF(status = 'ACTIVE', 1, NULL)", persisted=True)

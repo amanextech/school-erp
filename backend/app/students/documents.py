@@ -26,7 +26,7 @@ from app.documents.storage import (
     validate_upload_content,
 )
 from app.errors import ConcurrentUpdate, Conflict, InvalidInput, NotFound
-from app.students._scope import begin, visible_student
+from app.students._scope import begin, history_cutoff, visible_student
 from app.students.models import (
     DOCUMENT_CATEGORIES,
     Student,
@@ -38,14 +38,24 @@ VERIFICATION_STATUSES = frozenset({"INSTITUTION_PROVIDED", "INTERNALLY_REVIEWED"
 
 
 def _document(
-    session: Session, organization_id: int, student: Student, document_id: int, *, for_update: bool = False
+    session: Session,
+    organization_id: int,
+    student: Student,
+    document_id: int,
+    *,
+    for_update: bool = False,
+    cutoff: datetime | None = None,
 ) -> StudentDocument:
-    """The document, only if it belongs to this student: no cross-student enumeration."""
+    """The document, only if it belongs to this student: no cross-student enumeration.
+
+    ``cutoff`` is set for a school whose record has ended: it then sees only documents created in its own period."""
     query = select(StudentDocument).where(
         StudentDocument.organization_id == organization_id,
         StudentDocument.student_id == student.id,
         StudentDocument.id == document_id,
     )
+    if cutoff is not None:
+        query = query.where(StudentDocument.created_at < cutoff)
     if for_update:
         query = query.with_for_update()
     doc = session.scalar(query)
@@ -202,16 +212,14 @@ def list_documents(
 ) -> list[StudentDocument]:
     begin(session, ctx, organization_id, school_id, "student_document.view")
     student = visible_student(session, organization_id, school_id, student_id)
-    return list(
-        session.scalars(
-            select(StudentDocument)
-            .where(
-                StudentDocument.organization_id == organization_id,
-                StudentDocument.student_id == student.id,
-            )
-            .order_by(StudentDocument.id)
-        )
+    cutoff = history_cutoff(session, organization_id, school_id, student.id)
+    query = select(StudentDocument).where(
+        StudentDocument.organization_id == organization_id,
+        StudentDocument.student_id == student.id,
     )
+    if cutoff is not None:
+        query = query.where(StudentDocument.created_at < cutoff)
+    return list(session.scalars(query.order_by(StudentDocument.id)))
 
 
 def get_document(
@@ -219,17 +227,15 @@ def get_document(
 ) -> tuple[StudentDocument, list[StudentDocumentVersion]]:
     begin(session, ctx, organization_id, school_id, "student_document.view")
     student = visible_student(session, organization_id, school_id, student_id)
-    doc = _document(session, organization_id, student, document_id)
-    versions = list(
-        session.scalars(
-            select(StudentDocumentVersion)
-            .where(
-                StudentDocumentVersion.organization_id == organization_id,
-                StudentDocumentVersion.document_id == doc.id,
-            )
-            .order_by(StudentDocumentVersion.version_number)
-        )
+    cutoff = history_cutoff(session, organization_id, school_id, student.id)
+    doc = _document(session, organization_id, student, document_id, cutoff=cutoff)
+    query = select(StudentDocumentVersion).where(
+        StudentDocumentVersion.organization_id == organization_id,
+        StudentDocumentVersion.document_id == doc.id,
     )
+    if cutoff is not None:
+        query = query.where(StudentDocumentVersion.created_at < cutoff)
+    versions = list(session.scalars(query.order_by(StudentDocumentVersion.version_number)))
     return doc, versions
 
 
@@ -246,15 +252,24 @@ def download_document(
     """Separate permission from viewing metadata; every download is audited."""
     begin(session, ctx, organization_id, school_id, "student_document.download")
     student = visible_student(session, organization_id, school_id, student_id)
-    doc = _document(session, organization_id, student, document_id)
+    cutoff = history_cutoff(session, organization_id, school_id, student.id)
+    doc = _document(session, organization_id, student, document_id, cutoff=cutoff)
     target = version_id or doc.current_version_id
-    version = session.scalar(
-        select(StudentDocumentVersion).where(
-            StudentDocumentVersion.organization_id == organization_id,
-            StudentDocumentVersion.document_id == doc.id,
-            StudentDocumentVersion.id == target,
-        )
+    version_query = select(StudentDocumentVersion).where(
+        StudentDocumentVersion.organization_id == organization_id,
+        StudentDocumentVersion.document_id == doc.id,
+        StudentDocumentVersion.id == target,
     )
+    if cutoff is not None:  # an ended school's default is the latest version it was responsible for
+        if version_id is None:
+            version_query = select(StudentDocumentVersion).where(
+                StudentDocumentVersion.organization_id == organization_id,
+                StudentDocumentVersion.document_id == doc.id,
+                StudentDocumentVersion.created_at < cutoff,
+            ).order_by(StudentDocumentVersion.version_number.desc()).limit(1)
+        else:
+            version_query = version_query.where(StudentDocumentVersion.created_at < cutoff)
+    version = session.scalar(version_query)
     if version is None:
         raise NotFound("Document version not found.")
     require_consumable_version(version.scan_status, purpose="download")
@@ -263,7 +278,7 @@ def download_document(
         raise Conflict("Stored document failed integrity checksum verification.")
     tenant_event(
         session, ctx, "student_document.downloaded", doc,
-        changes={"version": version.version_number}, school_id=school_id,
+        changes={"version": version.version_number, "historical_access": cutoff is not None}, school_id=school_id,
     )
     return version, raw
 

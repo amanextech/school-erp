@@ -33,7 +33,8 @@ from app.academics.models import AcademicYear
 from app.audit.events import tenant_event
 from app.authz.context import AuthContext
 from app.errors import CodedConflict, Conflict, InvalidInput, NotFound
-from app.numbering.models import NumberingAllocation
+from app.numbering.models import NumberingAllocation, NumberingCounter, NumberingScheme
+from app.numbering.service import _TOKEN_RE
 from app.students import duplicates
 from app.students._scope import begin
 from app.students.governance_models import StudentImportJob, StudentImportRow
@@ -46,6 +47,7 @@ VIEW = "student_import.view"
 UPLOAD = "student_import.upload"
 EXECUTE = "student_import.execute"
 REVIEW_DUPLICATES = "student_duplicate.review"
+LEGACY_NUMBER = "student_identifier.correct"  # registering a number outside the scheme is the identifier exception
 
 TARGETS = (
     "full_name", "given_name", "family_name", "date_of_birth", "admission_number", "gr_number", "joined_on",
@@ -55,10 +57,11 @@ _TEXT_LIMITS = {
     "full_name": 160, "given_name": 100, "family_name": 100, "admission_number": 120, "gr_number": 120,
     "academic_year": 60, "class_name": 60,
 }
-_DATE_FORMS = (
-    re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$"),
-    re.compile(r"^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$"),
-)
+_ISO_DATE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
+_DMY_DATE = re.compile(r"^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$")
+_PLAIN_NUMBER = re.compile(r"^\d+(\.\d+)?$")
+_NEGATIVE_NUMBER = re.compile(r"^-\d+(\.\d+)?$")
+DATE_FORMATS = ("ISO", "DMY")
 
 
 @dataclass(frozen=True)
@@ -66,12 +69,25 @@ class JobView:
     job: StudentImportJob
     outcomes: dict[str, int]
     replayed: bool = False
+    legacy_number_rows: int = 0
+    scheme_overlap_rows: int = 0
+    excluded_columns: tuple[str, ...] = ()
+    date_format: str = "ISO"
+
+
+class _DateProblem(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 # --- parsing --------------------------------------------------------------------------------------------------------
 
 
-def _clean_mapping(mapping: dict[str, str] | None, header: list[str]) -> dict[str, str]:
+def _clean_mapping(
+    mapping: dict[str, str] | None, header: list[str], excluded: list[str] | None
+) -> tuple[dict[str, str], list[str]]:
+    """(target -> source column, excluded source columns). Every named column must be mapped or explicitly excluded."""
     by_lower = {h.lower(): h for h in header if h}
     if not mapping:
         mapping = {t: by_lower[t] for t in TARGETS if t in by_lower}
@@ -86,29 +102,57 @@ def _clean_mapping(mapping: dict[str, str] | None, header: list[str]) -> dict[st
         raise InvalidInput("A column cannot be mapped to two fields.")
     if "full_name" not in result and not ("given_name" in result and "family_name" in result):
         raise InvalidInput("Map full_name, or both given_name and family_name.")
-    return result
+    skipped: list[str] = []
+    for name in excluded or []:
+        if not isinstance(name, str) or name.lower() not in by_lower:
+            raise InvalidInput("An excluded column is not in the file.")
+        column = by_lower[name.lower()]
+        if column in result.values():
+            raise InvalidInput(f"Column {column} cannot be both mapped and excluded.")
+        if column not in skipped:
+            skipped.append(column)
+    loose = [h for h in header if h and h not in result.values() and h not in skipped]
+    if loose:
+        raise InvalidInput(
+            "These columns are neither mapped nor excluded: " + ", ".join(loose)
+            + ". Map each one or list it in excluded_columns; nothing is ignored silently."
+        )
+    return result, sorted(skipped)
 
 
-def _date(value: str, label: str) -> date:
+def _date(value: str, date_format: str) -> date:
+    """ISO ``YYYY-MM-DD`` always; ``DD/MM/YYYY`` only when the importer chose it. Never a bare number."""
     value = value.strip()
-    if re.fullmatch(r"\d{4,6}(\.0+)?", value) and 1 <= int(float(value)) <= 100000 and not re.fullmatch(r"\d{4}", value):
-        return date(1899, 12, 30) + timedelta(days=int(float(value)))  # a spreadsheet serial date
-    for index, form in enumerate(_DATE_FORMS):
-        m = form.match(value)
-        if m:
-            a, b, c = (int(x) for x in m.groups())
-            try:
-                return date(a, b, c) if index == 0 else date(c, b, a)
-            except ValueError:
-                break
-    raise InvalidInput(f"{label} must be a date such as 2014-06-30 or 30/06/2014.")
+    iso = _ISO_DATE.match(value)
+    try:
+        if iso:
+            return date(*(int(x) for x in iso.groups()))
+        dmy = _DMY_DATE.match(value)
+        if dmy:
+            if date_format != "DMY":
+                raise _DateProblem("DATE_FORMAT_NOT_SELECTED")
+            d, m, y = (int(x) for x in dmy.groups())
+            return date(y, m, d)
+    except ValueError as exc:
+        raise _DateProblem("INVALID") from exc
+    if _PLAIN_NUMBER.match(value):  # a number is a date only when the spreadsheet cell itself says so
+        raise _DateProblem("NUMERIC_DATE_NOT_ACCEPTED")
+    raise _DateProblem("INVALID")
+
+
+def _date_code(problem: _DateProblem, field: str) -> str:
+    return f"INVALID_{field}" if problem.code == "INVALID" else f"{problem.code}_{field}"
 
 
 def _unsafe(value: str) -> bool:
-    return value[:1] in ("=", "+", "@", "\t") or (value[:1] == "-" and not value[1:2].isdigit())
+    """Formula-like text: a leading ``= + @ TAB``, or a ``-`` that does not start a plain negative number."""
+    head = value[:1]
+    if head in ("=", "+", "@", "\t", "\r"):
+        return True
+    return head == "-" and not _NEGATIVE_NUMBER.match(value)
 
 
-def _parse_row(raw: dict[str, str], today: date) -> tuple[dict[str, Any], list[str]]:
+def _parse_row(raw: dict[str, str], today: date, date_format: str = "ISO") -> tuple[dict[str, Any], list[str]]:
     data: dict[str, Any] = {}
     errors: list[str] = []
     for field, limit in _TEXT_LIMITS.items():
@@ -132,17 +176,19 @@ def _parse_row(raw: dict[str, str], today: date) -> tuple[dict[str, Any], list[s
     dob = joined = None
     try:
         if raw.get("date_of_birth", "").strip():
-            dob = _check_dob(_date(raw["date_of_birth"], "date_of_birth"), today)
+            dob = _check_dob(_date(raw["date_of_birth"], date_format), today)
+    except _DateProblem as problem:
+        errors.append(_date_code(problem, "DATE_OF_BIRTH"))
     except InvalidInput:
         errors.append("INVALID_DATE_OF_BIRTH")
     try:
         if raw.get("joined_on", "").strip():
-            joined = _date(raw["joined_on"], "joined_on")
+            joined = _date(raw["joined_on"], date_format)
             if joined > today or (dob is not None and joined < dob):
                 errors.append("INVALID_JOINED_ON")
                 joined = None
-    except InvalidInput:
-        errors.append("INVALID_JOINED_ON")
+    except _DateProblem as problem:
+        errors.append(_date_code(problem, "JOINED_ON"))
     if dob is not None:
         data["date_of_birth"] = dob.isoformat()
     if joined is not None:
@@ -177,7 +223,84 @@ def _number_taken(session: Session, organization_id: int, school_id: int, regist
     )
 
 
+def _scheme_pattern(scheme: NumberingScheme) -> re.Pattern[str]:
+    """A regex that matches any value the scheme's format could produce, capturing the sequence."""
+    parts: list[str] = []
+    position = 0
+    for token in _TOKEN_RE.finditer(scheme.format_pattern):
+        parts.append(re.escape(scheme.format_pattern[position:token.start()]))
+        name = token.group(0)
+        if name == "{SEQ}":
+            parts.append(r"(\d+)")
+        elif name == "{PREFIX}":
+            parts.append(re.escape(scheme.prefix))
+        elif name == "{SUFFIX}":
+            parts.append(re.escape(scheme.suffix))
+        else:
+            parts.append(r"[^\s]*?")
+        position = token.end()
+    parts.append(re.escape(scheme.format_pattern[position:]))
+    return re.compile("^" + "".join(parts) + "$")
+
+
+class _SchemeGuard:
+    """Would an imported admission number be handed out later by the school's numbering scheme?
+
+    The importer never changes the scheme, its counter or its start value and never skips a number: an imported value
+    that lies inside the range the scheme still has to issue is refused, so a later allocation cannot collide."""
+
+    def __init__(self, session: Session, organization_id: int, school_id: int, on: date) -> None:
+        from app.students.register import effective_scheme
+
+        self.scheme = effective_scheme(session, organization_id, school_id, "ADMISSION_NO", on)
+        self.next_number = 0
+        self.pattern: re.Pattern[str] | None = None
+        if self.scheme is None or "{SEQ}" not in self.scheme.format_pattern:
+            return
+        self.pattern = _scheme_pattern(self.scheme)
+        self.next_number = self.scheme.start_number
+        if self.scheme.reset_policy == "NEVER":
+            counters = session.scalars(
+                select(NumberingCounter.next_number).where(
+                    NumberingCounter.organization_id == organization_id,
+                    NumberingCounter.scope_key == school_id,
+                    NumberingCounter.reference_type == "ADMISSION_NO",
+                    NumberingCounter.scheme_id == self.scheme.id,
+                )
+            ).all()
+            if counters:
+                self.next_number = min(counters)
+
+    def overlaps(self, value: str) -> bool:
+        if self.pattern is None:
+            return False
+        match = self.pattern.match(value)
+        return match is not None and int(match.group(1)) >= self.next_number
+
+
 # --- preview ---------------------------------------------------------------------------------------------------------
+
+
+def _options(job: StudentImportJob) -> tuple[dict[str, str], list[str], str]:
+    stored = json.loads(job.mapping_json)
+    if "columns" in stored:
+        return stored["columns"], stored.get("excluded", []), stored.get("date_format", "ISO")
+    return stored, [], "ISO"
+
+
+def _view(session: Session, job: StudentImportJob, *, replayed: bool = False) -> JobView:
+    _, excluded, date_format = _options(job)
+    codes = session.scalars(
+        select(StudentImportRow.reason_codes).where(
+            StudentImportRow.organization_id == job.organization_id, StudentImportRow.job_id == job.id
+        )
+    ).all()
+    overlap = sum(1 for c in codes if "ADMISSION_NO_SCHEME_OVERLAP" in (c or ""))
+    legacy = sum(1 for c in codes if "LEGACY_ADMISSION_NO" in (c or ""))
+    return JobView(
+        job, _counts(session, job), replayed=replayed, legacy_number_rows=legacy, scheme_overlap_rows=overlap,
+        excluded_columns=tuple(excluded), date_format=date_format,
+    )
 
 
 def _counts(session: Session, job: StudentImportJob) -> dict[str, int]:
@@ -199,12 +322,20 @@ def preview_import(
     file_name: str | None,
     mapping: dict[str, str] | None,
     idempotency_key: str | None = None,
+    excluded_columns: list[str] | None = None,
+    date_format: str = "ISO",
 ) -> JobView:
-    school, _ = begin(session, ctx, organization_id, school_id, UPLOAD, write=True, lock_school=True)
+    school, access = begin(session, ctx, organization_id, school_id, UPLOAD, write=True, lock_school=True)
+    if date_format not in DATE_FORMATS:
+        raise InvalidInput("date_format must be ISO (YYYY-MM-DD) or DMY (DD/MM/YYYY).")
     fmt, header, table = read_table(raw)
-    columns = _clean_mapping(mapping, header)
+    columns, excluded = _clean_mapping(mapping, header, excluded_columns)
+    if "admission_number" in columns:  # registering a number from outside the scheme is the identifier exception
+        access.require(LEGACY_NUMBER, school_id)
     sha = hashlib.sha256(raw).hexdigest()
-    mapping_json = json.dumps(columns, sort_keys=True)
+    mapping_json = json.dumps(
+        {"columns": columns, "excluded": excluded, "date_format": date_format}, sort_keys=True
+    )
     if idempotency_key is not None:
         key = _clean(idempotency_key, "idempotency_key", 64, required=True)
     else:
@@ -219,7 +350,7 @@ def preview_import(
     if existing is not None:
         if existing.file_sha256 != sha:
             raise CodedConflict("That idempotency key belongs to a different file.", reason="IDEMPOTENCY_KEY_REUSED")
-        return JobView(existing, _counts(session, existing), replayed=True)
+        return _view(session, existing, replayed=True)
 
     today = _school_today(school)
     has_year = session.scalar(
@@ -229,7 +360,7 @@ def preview_import(
     ) is not None
     job = StudentImportJob(
         organization_id=organization_id, school_id=school_id, idempotency_key=key, file_format=fmt,
-        file_name=_clean((file_name or "").replace("\\", "/").rsplit("/", 1)[-1], "file_name", 120),
+        file_name=None,  # an original file name can carry a person's name: it is never stored
         file_sha256=sha, mapping_json=mapping_json, status="PREVIEWED", total_rows=len(table),
         created_by_user_id=ctx.actor_user_id,
     )
@@ -237,11 +368,17 @@ def preview_import(
     session.flush()
 
     index = {name: header.index(source) for name, source in columns.items()}
+    guard = _SchemeGuard(session, organization_id, school_id, today)
+    width = len(header)
     seen_people: dict[tuple[str, str | None], int] = {}
     seen_numbers: dict[tuple[str, str], int] = {}
     outcomes: dict[str, int] = {}
-    for number, cells in enumerate(table, start=2):  # row 1 is the header; numbers match a spreadsheet
-        data, errors = _parse_row({name: cells[i] for name, i in index.items()}, today)
+    for number, cells in table:  # the row's own number in the file, whatever was blank above it
+        data, errors = _parse_row({name: cells[i] for name, i in index.items()}, today, date_format)
+        if any(c.strip() for c in cells[width:]):
+            errors = [*errors, "ROW_TOO_WIDE"]  # a value past the last named column would be lost
+        if any(c == "#INVALID_DATE" for c in cells):
+            errors = [*errors, "INVALID_SPREADSHEET_DATE"]
         codes = list(errors)
         outcome = "INVALID" if errors else "VALID"
         if not errors:
@@ -253,11 +390,16 @@ def preview_import(
                 if _number_taken(session, organization_id, school_id, registry, value):
                     codes.append(f"{registry}_TAKEN")
                     conflict = True
+                elif registry == "ADMISSION_NO" and guard.overlaps(value):
+                    codes.append("ADMISSION_NO_SCHEME_OVERLAP")
+                    conflict = True
                 elif (registry, value) in seen_numbers:
                     codes.append(f"{registry}_REPEATED_IN_FILE")
                     conflict = True
                 else:
                     seen_numbers[(registry, value)] = number
+            if "admission_number" in data and not conflict:
+                codes.append("LEGACY_ADMISSION_NO")  # registered from the file: needs student_identifier.correct
             if "gr_number" in data and not conflict:
                 codes.append("GR_NUMBER_NOT_ISSUED")  # informational: register entries have their own workflow
             if conflict:
@@ -290,7 +432,7 @@ def preview_import(
         session, ctx, "student_import_job.previewed", job,
         changes={"format": fmt, "rows": len(table), "outcomes": outcomes}, school_id=school_id,
     )
-    return JobView(job, outcomes)
+    return _view(session, job)
 
 
 # --- reading ---------------------------------------------------------------------------------------------------------
@@ -313,7 +455,7 @@ def _job(session: Session, organization_id: int, school_id: int, job_id: int, *,
 def get_job(session: Session, ctx: AuthContext, organization_id: int, school_id: int, job_id: int) -> JobView:
     begin(session, ctx, organization_id, school_id, VIEW)
     job = _job(session, organization_id, school_id, job_id)
-    return JobView(job, _counts(session, job))
+    return _view(session, job)
 
 
 def list_jobs(
@@ -405,14 +547,14 @@ def cancel_job(
     begin(session, ctx, organization_id, school_id, EXECUTE, write=True)
     job = _job(session, organization_id, school_id, job_id, for_update=True)
     if job.status == "CANCELLED":
-        return JobView(job, _counts(session, job))
+        return _view(session, job)
     if job.status != "PREVIEWED":
         raise CodedConflict("The import is already finished.", reason="IMPORT_FINISHED")
     job.status = "CANCELLED"
     _purge(session, job)
     session.flush()
     tenant_event(session, ctx, "student_import_job.cancelled", job, school_id=school_id)
-    return JobView(job, _counts(session, job))
+    return _view(session, job)
 
 
 def _purge(session: Session, job: StudentImportJob) -> None:
@@ -429,11 +571,14 @@ def _purge(session: Session, job: StudentImportJob) -> None:
 def execute_import(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, job_id: int
 ) -> JobView:
-    school, _ = begin(session, ctx, organization_id, school_id, EXECUTE, write=True, lock_school=True)
+    school, access = begin(session, ctx, organization_id, school_id, EXECUTE, write=True, lock_school=True)
     job = _job(session, organization_id, school_id, job_id, for_update=True)
     if job.status != "PREVIEWED":  # a retry or a parallel call finds the finished result and changes nothing
-        return JobView(job, _counts(session, job), replayed=True)
+        return _view(session, job, replayed=True)
+    if "admission_number" in _options(job)[0]:
+        access.require(LEGACY_NUMBER, school_id)  # whoever executes also answers for the legacy numbers
     today = _school_today(school)
+    guard = _SchemeGuard(session, organization_id, school_id, today)
     rows = list(
         session.scalars(
             select(StudentImportRow)
@@ -452,7 +597,7 @@ def execute_import(
             continue
         try:
             with session.begin_nested():
-                status_code = _import_row(session, ctx, job, row, today)
+                status_code = _import_row(session, ctx, job, row, today, guard)
         except (IntegrityError, Conflict, InvalidInput) as exc:
             row.execution_status = "FAILED"
             row.execution_code = (getattr(exc, "reason", None) or "ROW_REJECTED")[:40]
@@ -475,7 +620,7 @@ def execute_import(
         session, ctx, "student_import_job.executed", job,
         changes={"imported": imported, "failed": failed, "skipped": skipped}, school_id=school_id,
     )
-    return JobView(job, _counts(session, job))
+    return _view(session, job)
 
 
 def _skip_code(row: StudentImportRow) -> str | None:
@@ -489,7 +634,9 @@ def _skip_code(row: StudentImportRow) -> str | None:
     return None
 
 
-def _import_row(session: Session, ctx: AuthContext, job: StudentImportJob, row: StudentImportRow, today: date) -> str:
+def _import_row(
+    session: Session, ctx: AuthContext, job: StudentImportJob, row: StudentImportRow, today: date, guard: _SchemeGuard
+) -> str:
     data = json.loads(row.data_json or "{}")
     if not data.get("full_name"):
         raise InvalidInput("Row data is no longer available.")
@@ -499,6 +646,8 @@ def _import_row(session: Session, ctx: AuthContext, job: StudentImportJob, row: 
     admission = data.get("admission_number")
     if admission and _number_taken(session, org, school_id, "ADMISSION_NO", admission):
         raise CodedConflict("Admission number already issued.", reason="ADMISSION_NO_TAKEN")
+    if admission and guard.overlaps(admission):
+        raise CodedConflict("Admission number lies in the range the scheme still issues.", reason="ADMISSION_NO_SCHEME_OVERLAP")
     found = duplicates.find_candidates(session, org, school_id, data["full_name"], dob)
     if found and not (row.decision == "CREATE_NEW" and row.outcome == "POSSIBLE_DUPLICATE"):
         return "SKIPPED:DUPLICATE_SINCE_PREVIEW"
@@ -524,13 +673,17 @@ def _import_row(session: Session, ctx: AuthContext, job: StudentImportJob, row: 
     )
     session.flush()
     if admission:
-        session.add(
-            StudentIdentifier(
-                organization_id=org, school_id=school_id, student_id=student.id,
-                student_school_record_id=record.id, registry_type="ADMISSION_NO", identifier_value=admission,
-                status="CURRENT", source="MANUAL", effective_on=started,
-                reason=f"Imported from an existing record (import {job.id})", issued_by_user_id=ctx.actor_user_id,
-            )
+        legacy = StudentIdentifier(
+            organization_id=org, school_id=school_id, student_id=student.id,
+            student_school_record_id=record.id, registry_type="ADMISSION_NO", identifier_value=admission,
+            status="CURRENT", source="MANUAL", effective_on=started,
+            reason=f"Legacy number from import {job.id} row {row.row_number}", issued_by_user_id=ctx.actor_user_id,
+        )
+        session.add(legacy)
+        session.flush()
+        tenant_event(  # the value itself stays out of the audit trail; the identifier row holds it
+            session, ctx, "student_identifier.legacy_registered", legacy,
+            changes={"import_job_id": job.id, "row": row.row_number, "registry": "ADMISSION_NO"}, school_id=school_id,
         )
     if found:
         duplicates.record_not_duplicate(session, ctx, school_id, student, found, row.decision_reason or "Reviewed")

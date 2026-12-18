@@ -27,7 +27,6 @@ class ImportJobOut(_Out):
     id: int
     school_id: int
     file_format: str
-    file_name: str | None
     status: str
     total_rows: int
     imported_count: int
@@ -39,6 +38,10 @@ class ImportJobOut(_Out):
     row_version: int
     outcomes: dict[str, int] = Field(default_factory=dict)
     replayed: bool = False
+    legacy_number_rows: int = 0
+    scheme_overlap_rows: int = 0
+    excluded_columns: list[str] = Field(default_factory=list)
+    date_format: str = "ISO"
 
 
 class ImportJobListOut(BaseModel):
@@ -216,6 +219,12 @@ class PrivacyRequestOut(_Out):
     created_at: datetime
     decided_at: datetime | None
     completed_at: datetime | None
+    requires_approval: bool = False
+    prepared_by_user_id: int | None = None
+    prepared_at: datetime | None = None
+    approved_by_user_id: int | None = None
+    approved_at: datetime | None = None
+    approval_note: str | None = None
     row_version: int
 
 
@@ -236,6 +245,16 @@ class PrivacyVerifyIn(_In):
 class PrivacyDecideIn(_In):
     disposition: Literal["FULFILLED", "PARTIALLY_FULFILLED", "REJECTED", "RETAINED_UNDER_POLICY", "REFERRED"]
     reason: str = Field(min_length=1, max_length=500)
+    expected_row_version: int = Field(ge=1)
+
+
+class PrivacyApproveIn(_In):
+    note: str | None = Field(default=None, max_length=300)
+    expected_row_version: int = Field(ge=1)
+
+
+class PrivacyReturnIn(_In):
+    note: str = Field(min_length=1, max_length=300)
     expected_row_version: int = Field(ge=1)
 
 
@@ -292,6 +311,10 @@ class RetentionPolicyOut(_Out):
     effective_to: date | None
     status: str
     approval_reference: str | None
+    created_by_user_id: int | None = None
+    approved_by_user_id: int | None = None
+    approved_at: datetime | None = None
+    rejection_reason: str | None = None
     row_version: int
 
 
@@ -301,6 +324,11 @@ class RetentionPolicyListOut(BaseModel):
 
 class PolicyActivateIn(_In):
     approval_reference: str = Field(min_length=1, max_length=160)
+    expected_row_version: int = Field(ge=1)
+
+
+class PolicyRejectIn(_In):
+    reason: str = Field(min_length=1, max_length=240)
     expected_row_version: int = Field(ge=1)
 
 

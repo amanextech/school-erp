@@ -51,6 +51,9 @@ CONSENT_CONFIGURE = "student_consent.configure"
 PRIVACY_VIEW = "student_privacy.view"
 PRIVACY_SUBMIT = "student_privacy.submit"
 PRIVACY_REVIEW = "student_privacy.review"
+PRIVACY_APPROVE = "student_privacy.approve"
+# Outcomes that need a second person: they refuse, retain or only partly meet the request, and any erasure assessment.
+CONSEQUENTIAL_DISPOSITIONS = frozenset({"REJECTED", "RETAINED_UNDER_POLICY", "PARTIALLY_FULFILLED"})
 CONTACT_VIEW = "student_relationship.contact_view"
 
 
@@ -484,13 +487,64 @@ def decide_request(
     request.disposition = disposition
     request.decision_reason = _clean(reason, "reason", 500, required=True)
     request.retention_assessment = retention_assessment(session, organization_id, school_id, request.student_id)
-    request.decided_by_user_id, request.decided_at, request.status = ctx.actor_user_id, _utcnow(), "DECIDED"
-    _event(session, request, ctx, "DECIDED", "VERIFIED", note=disposition)
+    now = _utcnow()
+    request.prepared_by_user_id, request.prepared_at = ctx.actor_user_id, now
+    consequential = request.category == "ERASURE_ASSESSMENT" or disposition in CONSEQUENTIAL_DISPOSITIONS
+    request.requires_approval = consequential
+    if consequential:  # a different, authorized person makes the final decision
+        request.status = "DECISION_PROPOSED"
+        _event(session, request, ctx, "DECISION_PROPOSED", "VERIFIED", note=disposition)
+        action = "student_privacy_request.decision_proposed"
+    else:
+        request.decided_by_user_id, request.decided_at, request.status = ctx.actor_user_id, now, "DECIDED"
+        _event(session, request, ctx, "DECIDED", "VERIFIED", note=disposition)
+        action = "student_privacy_request.decided"
+    session.flush()
+    tenant_event(session, ctx, action, request, changes={"disposition": disposition}, school_id=school_id)
+    return request
+
+
+def approve_decision(
+    session: Session, ctx: AuthContext, organization_id: int, school_id: int, request_id: int,
+    *, note: str | None, expected_row_version: int,
+) -> StudentPrivacyRequest:
+    """The independent approval of a consequential decision. The person who prepared it cannot approve it."""
+    begin(session, ctx, organization_id, school_id, PRIVACY_APPROVE, write=True)
+    request = _request(session, organization_id, school_id, request_id, for_update=True)
+    _step(request, expected_row_version, ("DECISION_PROPOSED",))
+    if request.prepared_by_user_id == ctx.actor_user_id:
+        raise CodedConflict("A decision cannot be approved by the person who prepared it.", reason="SELF_APPROVAL")
+    now = _utcnow()
+    request.approved_by_user_id, request.approved_at = ctx.actor_user_id, now
+    request.approval_note = _clean(note, "note", 300)
+    request.decided_by_user_id, request.decided_at, request.status = ctx.actor_user_id, now, "DECIDED"
+    _event(session, request, ctx, "DECIDED", "DECISION_PROPOSED", note=request.disposition)
     session.flush()
     tenant_event(
-        session, ctx, "student_privacy_request.decided", request, changes={"disposition": disposition},
-        school_id=school_id,
+        session, ctx, "student_privacy_request.decision_approved", request,
+        changes={"disposition": request.disposition}, school_id=school_id,
     )
+    return request
+
+
+def return_decision(
+    session: Session, ctx: AuthContext, organization_id: int, school_id: int, request_id: int,
+    *, note: str, expected_row_version: int,
+) -> StudentPrivacyRequest:
+    """The approver sends a proposed decision back for rework; nothing is decided and the proposal stays in the log."""
+    begin(session, ctx, organization_id, school_id, PRIVACY_APPROVE, write=True)
+    request = _request(session, organization_id, school_id, request_id, for_update=True)
+    _step(request, expected_row_version, ("DECISION_PROPOSED",))
+    if request.prepared_by_user_id == ctx.actor_user_id:
+        raise CodedConflict("A decision cannot be returned by the person who prepared it.", reason="SELF_APPROVAL")
+    clean = _clean(note, "note", 300, required=True)
+    request.disposition = request.decision_reason = request.retention_assessment = None
+    request.prepared_by_user_id = request.prepared_at = None
+    request.requires_approval = False
+    request.status = "VERIFIED"
+    _event(session, request, ctx, "VERIFIED", "DECISION_PROPOSED", note=clean)
+    session.flush()
+    tenant_event(session, ctx, "student_privacy_request.decision_returned", request, school_id=school_id)
     return request
 
 
@@ -515,7 +569,7 @@ def withdraw_request(
 ) -> StudentPrivacyRequest:
     begin(session, ctx, organization_id, school_id, PRIVACY_SUBMIT, write=True)
     request = _request(session, organization_id, school_id, request_id, for_update=True)
-    _step(request, expected_row_version, ("SUBMITTED", "VERIFIED"))
+    _step(request, expected_row_version, ("SUBMITTED", "VERIFIED", "DECISION_PROPOSED"))
     previous, request.status = request.status, "WITHDRAWN"
     _event(session, request, ctx, "WITHDRAWN", previous, note=note)
     session.flush()

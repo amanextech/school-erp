@@ -10,6 +10,11 @@ Adds ten student-side tables and one value ('IMPORT') to ``student_school_record
 numbering, enrollment, document or register table is duplicated. Decision and event rows are immutable
 history; no account is granted DELETE on any of these tables. The downgrade refuses to run while any of
 the new tables holds a row or an imported school record exists.
+
+STU-IMPL-007-R2 amendments (still unactivated): two approval permissions (``student_privacy.approve``,
+``student_retention.approve``, seeded to the tenant super-admin only), privacy-request separation of duties
+(``DECISION_PROPOSED`` state, preparer/approver columns, distinct-actor check) and independent retention-policy
+approval (``REJECTED`` state, rejection columns, distinct-approver check).
 """
 
 from collections.abc import Sequence
@@ -58,11 +63,15 @@ PERMISSIONS = (
     ('student_privacy.submit', 'student_privacy', 'submit',
      'Register a student privacy request on behalf of a requester'),
     ('student_privacy.review', 'student_privacy', 'review',
-     'Verify, decide and complete student privacy requests'),
+     'Verify, prepare decisions on and complete student privacy requests'),
+    ('student_privacy.approve', 'student_privacy', 'approve',
+     'Approve or return a consequential student privacy decision prepared by someone else'),
     ('student_retention.view', 'student_retention', 'view',
      'View retention policies, holds and retention evaluations'),
     ('student_retention.manage', 'student_retention', 'manage',
-     'Configure retention policies and place or release holds'),
+     'Prepare retention policies and place or release holds'),
+    ('student_retention.approve', 'student_retention', 'approve',
+     'Approve or reject a retention policy prepared by someone else'),
 )
 
 
@@ -181,6 +190,9 @@ def upgrade() -> None:
     sa.Column('approval_reference', sa.String(length=160), nullable=True),
     sa.Column('approved_by_user_id', mysql.BIGINT(unsigned=True), nullable=True),
     sa.Column('approved_at', mysql.DATETIME(fsp=6), nullable=True),
+    sa.Column('rejected_by_user_id', mysql.BIGINT(unsigned=True), nullable=True),
+    sa.Column('rejected_at', mysql.DATETIME(fsp=6), nullable=True),
+    sa.Column('rejection_reason', sa.String(length=240), nullable=True),
     sa.Column('created_by_user_id', mysql.BIGINT(unsigned=True), nullable=True),
     sa.Column('live_marker', mysql.TINYINT(), sa.Computed("IF(status = 'ACTIVE', 1, NULL)", persisted=True), nullable=True),
     sa.Column('created_at', mysql.DATETIME(fsp=6), server_default=sa.text('CURRENT_TIMESTAMP(6)'), nullable=False),
@@ -188,13 +200,16 @@ def upgrade() -> None:
     sa.Column('row_version', mysql.INTEGER(unsigned=True), nullable=False),
     sa.CheckConstraint("clock_start IN ('SCHOOL_RECORD_END', 'STUDENT_CREATION')", name=op.f('ck_student_retention_policy_clock')),
     sa.CheckConstraint("data_category IN ('IDENTITY', 'GUARDIAN', 'DOCUMENTS', 'ACADEMIC', 'REGISTER', 'CERTIFICATES', 'CONSENT', 'PRIVACY_REQUESTS', 'IMPORT_DATA')", name=op.f('ck_student_retention_policy_category')),
-    sa.CheckConstraint("status = 'DRAFT' OR (approval_reference IS NOT NULL AND approved_by_user_id IS NOT NULL)", name=op.f('ck_student_retention_policy_approved')),
-    sa.CheckConstraint("status IN ('DRAFT', 'ACTIVE', 'RETIRED')", name=op.f('ck_student_retention_policy_status')),
+    sa.CheckConstraint("status IN ('DRAFT', 'REJECTED') OR (approval_reference IS NOT NULL AND approved_by_user_id IS NOT NULL AND approved_at IS NOT NULL)", name=op.f('ck_student_retention_policy_approved')),
+    sa.CheckConstraint('approved_by_user_id IS NULL OR created_by_user_id IS NULL OR approved_by_user_id <> created_by_user_id', name=op.f('ck_student_retention_policy_distinct_approver')),
+    sa.CheckConstraint("status <> 'REJECTED' OR (rejected_by_user_id IS NOT NULL AND rejected_at IS NOT NULL AND rejection_reason IS NOT NULL)", name=op.f('ck_student_retention_policy_rejected')),
+    sa.CheckConstraint("status IN ('DRAFT', 'REJECTED', 'ACTIVE', 'RETIRED')", name=op.f('ck_student_retention_policy_status')),
     sa.CheckConstraint('CHAR_LENGTH(TRIM(retention_basis)) > 0', name=op.f('ck_student_retention_policy_basis_not_blank')),
     sa.CheckConstraint('effective_to IS NULL OR effective_to >= effective_from', name=op.f('ck_student_retention_policy_dates')),
     sa.CheckConstraint('retention_days IS NULL OR retention_days >= 1', name=op.f('ck_student_retention_policy_days_positive')),
     sa.ForeignKeyConstraint(['approved_by_user_id'], ['user_account.id'], name=op.f('fk_student_retention_policy_approved_by_user_id_user_account')),
     sa.ForeignKeyConstraint(['created_by_user_id'], ['user_account.id'], name=op.f('fk_student_retention_policy_created_by_user_id_user_account')),
+    sa.ForeignKeyConstraint(['rejected_by_user_id'], ['user_account.id'], name=op.f('fk_student_retention_policy_rejected_by_user_id_user_account')),
     sa.ForeignKeyConstraint(['organization_id', 'school_id'], ['school.organization_id', 'school.id'], name='fk_retention_school'),
     sa.ForeignKeyConstraint(['organization_id'], ['organization.id'], name=op.f('fk_student_retention_policy_organization_id_organization')),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_student_retention_policy')),
@@ -298,6 +313,12 @@ def upgrade() -> None:
     sa.Column('completed_by_user_id', mysql.BIGINT(unsigned=True), nullable=True),
     sa.Column('completed_at', mysql.DATETIME(fsp=6), nullable=True),
     sa.Column('submitted_by_user_id', mysql.BIGINT(unsigned=True), nullable=False),
+    sa.Column('requires_approval', sa.Boolean(), nullable=False),
+    sa.Column('prepared_by_user_id', mysql.BIGINT(unsigned=True), nullable=True),
+    sa.Column('prepared_at', mysql.DATETIME(fsp=6), nullable=True),
+    sa.Column('approved_by_user_id', mysql.BIGINT(unsigned=True), nullable=True),
+    sa.Column('approved_at', mysql.DATETIME(fsp=6), nullable=True),
+    sa.Column('approval_note', sa.String(length=300), nullable=True),
     sa.Column('created_at', mysql.DATETIME(fsp=6), server_default=sa.text('CURRENT_TIMESTAMP(6)'), nullable=False),
     sa.Column('updated_at', mysql.DATETIME(fsp=6), server_default=sa.text('CURRENT_TIMESTAMP(6)'), nullable=False),
     sa.Column('row_version', mysql.INTEGER(unsigned=True), nullable=False),
@@ -306,9 +327,14 @@ def upgrade() -> None:
     sa.CheckConstraint("disposition IS NULL OR disposition IN ('FULFILLED', 'PARTIALLY_FULFILLED', 'REJECTED', 'RETAINED_UNDER_POLICY', 'REFERRED')", name=op.f('ck_student_privacy_request_disposition')),
     sa.CheckConstraint("requester_kind IN ('STUDENT', 'GUARDIAN', 'REPRESENTATIVE')", name=op.f('ck_student_privacy_request_requester')),
     sa.CheckConstraint("status <> 'COMPLETED' OR (completion_evidence IS NOT NULL AND completed_by_user_id IS NOT NULL)", name=op.f('ck_student_privacy_request_completed')),
-    sa.CheckConstraint("status IN ('SUBMITTED', 'VERIFIED', 'DECIDED', 'COMPLETED', 'WITHDRAWN')", name=op.f('ck_student_privacy_request_status')),
+    sa.CheckConstraint("status IN ('SUBMITTED', 'VERIFIED', 'DECISION_PROPOSED', 'DECIDED', 'COMPLETED', 'WITHDRAWN')", name=op.f('ck_student_privacy_request_status')),
+    sa.CheckConstraint("status <> 'DECISION_PROPOSED' OR (disposition IS NOT NULL AND decision_reason IS NOT NULL AND prepared_by_user_id IS NOT NULL AND requires_approval = 1)", name=op.f('ck_student_privacy_request_proposed')),
+    sa.CheckConstraint("status NOT IN ('DECIDED', 'COMPLETED') OR requires_approval = 0 OR (approved_by_user_id IS NOT NULL AND approved_at IS NOT NULL AND prepared_by_user_id IS NOT NULL)", name=op.f('ck_student_privacy_request_approved')),
+    sa.CheckConstraint('approved_by_user_id IS NULL OR prepared_by_user_id IS NULL OR approved_by_user_id <> prepared_by_user_id', name=op.f('ck_student_privacy_request_distinct_approver')),
     sa.CheckConstraint("status IN ('SUBMITTED', 'WITHDRAWN') OR (verification_reference IS NOT NULL AND verified_by_user_id IS NOT NULL)", name=op.f('ck_student_privacy_request_verified')),
     sa.CheckConstraint("status NOT IN ('DECIDED', 'COMPLETED') OR (disposition IS NOT NULL AND decision_reason IS NOT NULL AND decided_by_user_id IS NOT NULL)", name=op.f('ck_student_privacy_request_decided')),
+    sa.ForeignKeyConstraint(['approved_by_user_id'], ['user_account.id'], name=op.f('fk_student_privacy_request_approved_by_user_id_user_account')),
+    sa.ForeignKeyConstraint(['prepared_by_user_id'], ['user_account.id'], name=op.f('fk_student_privacy_request_prepared_by_user_id_user_account')),
     sa.ForeignKeyConstraint(['completed_by_user_id'], ['user_account.id'], name=op.f('fk_student_privacy_request_completed_by_user_id_user_account')),
     sa.ForeignKeyConstraint(['decided_by_user_id'], ['user_account.id'], name=op.f('fk_student_privacy_request_decided_by_user_id_user_account')),
     sa.ForeignKeyConstraint(['organization_id', 'requester_person_id'], ['related_person.organization_id', 'related_person.id'], name='fk_privreq_person'),

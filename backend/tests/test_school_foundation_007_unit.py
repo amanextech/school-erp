@@ -39,7 +39,7 @@ def test_permission_catalogue_and_principal_defaults_unchanged() -> None:
         "numbering.view",
         "numbering.manage",
     }
-    assert len(CATALOGUE) == 102  # +30 student, +14 student lifecycle permissions
+    assert len(CATALOGUE) == 111  # +39 student (incl. 2 approval, 7 reporting/regulatory), +14 student lifecycle permissions
     assert expected_new.issubset(CATALOGUE.keys())
 
     # New permissions must NOT be added to DEFAULT_PRINCIPAL_PERMISSIONS.

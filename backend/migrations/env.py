@@ -37,6 +37,7 @@ from app.students import academic_ops_models as _student_academic_ops_models  # 
 from app.students import relationship_models as _student_relationship_models  # noqa: F401
 from app.students import lifecycle_models as _student_lifecycle_models  # noqa: F401
 from app.students import governance_models as _student_governance_models  # noqa: F401
+from app.students import regulatory_models as _student_regulatory_models  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:
