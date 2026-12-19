@@ -239,6 +239,14 @@ These are **OPEN technical acceptance concerns** raised by the independent `FOUN
 - **Correction (`INT-09-R3`):** `select_workspace_context` locks the active `auth_session` row first and refuses a revoked one (`backend/app/authz/workspaces.py`). No retry, isolation, schema or grant change.
 - **Evidence:** `backend/tests/test_signout_concurrency_risk011.py` reproduced 1213 and the revoked-session context before the fix (2 of 3 failed), 3/3 after; 44 session and workspace tests passed; `dashboard-workspaces` passed twice.
 
+### `RISK-012` — Request fails with a server error when it is the one that records session activity (19 December 2026, CORRECTED — focused remediation accepted by the Product Owner)
+
+- **Found:** `INT-11` signed-in smoke checks: a Trust account's sign-out returned HTTP 500 and the session stayed signed in; an immediate retry succeeded. Separate from `RISK-011` (a database deadlock).
+- **Cause (confirmed):** after `_touch_session` committed, `found.last_activity_at = now` changed a loaded object, which autobegins a new transaction on the request's authority session. The route's `service_transaction` then raised `RuntimeError`. It happened only on a request at least `touch_interval` (1 minute) after the last recorded activity. The line dates from commit `1cd7a03` (11 December); database activation did not cause it.
+- **Why tests missed it:** test sessions are new, and the test client fetches a CSRF token first, which records the activity before the request under test.
+- **Correction:** `set_committed_value` updates the loaded object without opening a transaction (`backend/app/authn/service.py`). The recorded value, the idle and absolute expiry checks and authorization are unchanged.
+- **Evidence:** `backend/tests/test_session_activity_touch_risk012.py`: 4 of 5 failed before the fix (direct lookup, sign-out, workspace selection, session revocation), 5/5 after. The affected authentication, session and workspace tests, including `RISK-011`, passed: 332 in a disposable database. The new test is in CI shard `application-5`; the partition guard passes (119 files). Not yet run by hosted CI, and sign-out was not re-checked in the running application.
+
 ## Part II — Incident register (preserved source)
 
 ## Incident register

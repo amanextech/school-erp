@@ -83,3 +83,22 @@ consolidation must take each status from it, not from this file. The Acer tracke
 - **`INT-09-C-R1` (19 December 2026):** hosted run `50443848524` on `0e945cf` failed; five findings corrected locally, recovery drills moved to Recovery CI, Fast CI reduced to a smoke selection ([`CI-CD-FOUNDATION.md` §13](../CI-CD-FOUNDATION.md)). No new hosted run.
 - **Outdated test assertions corrected:** `test_audit_retention.py` (the `0040` template guards) and `trust.spec.ts` (a permission label that had become ambiguous; the workspace refusal wording). No application code changed.
 - **Outstanding:** Ruff is neither configured nor installed; hosted CI not run; the 20-minute backend job limit is far below the measured suite runtime.
+
+## INT-11 — Persistent activation on Acer (19 December 2026, Claude Code)
+
+Authorized by the Product Owner; source `49728ef` (hosted Full CI `50449029763` passed). Only Acer `school_erp_dev`;
+ASUS was not synchronized.
+
+| Item | Result |
+|---|---|
+| Before | `0041`, 97 tables, 4 triggers, 55 permissions |
+| Backup | 467,058 bytes, SHA-256 `776794290F76DFB63372B9F38130BF53CC3CF2B2C26015965BA48793E3EA3747`; restored into a disposable database with no differences |
+| Sequence | provision, `alembic upgrade head`, provision; `alembic check` clean |
+| After | `0042`, 138 tables, 4 triggers, 123 permissions, 1,058 declared write grants (none missing or extra); structure and privileges identical to the `INT-08` rehearsal |
+| Data | No existing row lost; `alembic_version` changed; 68 permissions and 136 Tenant Super Admin grants added |
+| Smoke | Platform Owner and Trust account: sign-in, workspaces, Student API and refusals passed; one sign-out failed (`RISK-012`) |
+| `RISK-012` | Corrected, 332 affected tests passed in a disposable database; focused remediation accepted |
+
+Not done: single-school account check; signed-in re-check of sign-out in the running application; hosted CI on the
+correction; Student screens (none exist yet). Recovery uses the backup with Product Owner authorization, never
+`alembic downgrade`. Backup and logs are outside Git in `D:\School-ERP-Verification-Evidence\INT-11`.

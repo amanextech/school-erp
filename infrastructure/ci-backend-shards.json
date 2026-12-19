@@ -126,6 +126,7 @@
       "tests/test_privacy_legal_001_unit.py",
       "tests/test_sch027_historical_calendar.py",
       "tests/test_school_foundation_007.py",
+      "tests/test_session_activity_touch_risk012.py",
       "tests/test_signout_concurrency_risk011.py",
       "tests/test_student_enrollment.py",
       "tests/test_trust015_legal_entity.py"

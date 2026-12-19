@@ -11,6 +11,7 @@ from datetime import datetime
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.audit.denials import guarded
 from app.audit.events import platform_event, security_change, tenant_event
@@ -478,7 +479,9 @@ def _touch_session(session: Session, found: AuthSession, now: datetime) -> None:
     except ConcurrentUpdate:
         logger.info("session activity touch skipped: concurrent update session_id=%s", found.id)
         return
-    found.last_activity_at = now
+    # RISK-012: the row is already saved. A plain assignment would autobegin a new transaction
+    # on the request's session, and the route's own service_transaction would then refuse it.
+    set_committed_value(found, "last_activity_at", now)
 
 
 @authority_operation
