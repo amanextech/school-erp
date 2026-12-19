@@ -137,7 +137,8 @@ describe("POST /api/dev/launch-session (DEV-SESSION-001)", () => {
     const [exe, args, opts] = spawnMock.mock.calls[0] as unknown as [string, string[], { shell: boolean }];
     expect(exe.toLowerCase()).toContain("msedge.exe");
     expect(args).toEqual([
-      expect.stringContaining("browser-profiles\\principal"),
+      // The separator is the host's: "\\" on Windows, "/" on the Linux runner.
+      expect.stringMatching(/^--user-data-dir=.*browser-profiles[\\/]principal$/),
       "--no-first-run",
       "http://127.0.0.1:3000/",
     ]);

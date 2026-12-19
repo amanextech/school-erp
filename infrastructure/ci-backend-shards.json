@@ -1,5 +1,4 @@
 {
-  "recovery_drill_shard": "migrations-privileges",
   "shards": {
     "migrations-privileges": [
       "tests/test_db_connection.py",
@@ -130,6 +129,26 @@
       "tests/test_signout_concurrency_risk011.py",
       "tests/test_student_enrollment.py",
       "tests/test_trust015_legal_entity.py"
+    ]
+  },
+  "selections": {
+    "smoke": [
+      "tests/test_db_connection.py",
+      "tests/test_db_safety.py",
+      "tests/test_migration_graph.py",
+      "tests/test_authn_db.py",
+      "tests/test_org_isolation.py",
+      "tests/test_org_organization.py",
+      "tests/test_org_school.py",
+      "tests/test_org_campus_api.py",
+      "tests/test_students_foundation.py"
+    ],
+    "recovery": [
+      "tests/test_authorization_clock_regression.py",
+      "tests/test_remediation_001_migration_rehearsal.py",
+      "tests/test_residual_003_migrations.py",
+      "tests/test_school_0022_candidate.py",
+      "tests/test_student_migrations.py"
     ]
   }
 }

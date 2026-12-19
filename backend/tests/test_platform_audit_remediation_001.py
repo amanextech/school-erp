@@ -655,7 +655,10 @@ def test_a02_11_restore_and_replace_recovery_execution(
         )
         s.add_all([org1, org2])
         s.flush()
-        now = s.scalar(select(UTC_NOW))
+        # Dated in the past: assignments are judged against the authorization clock, which
+        # may trail the database clock by up to its granularity, so "now" can read as not
+        # yet started.
+        now = s.scalar(select(UTC_NOW)) - timedelta(minutes=1)
         for o in (org1, org2):
             sys_role = Role(
                 organization_id=o.id,

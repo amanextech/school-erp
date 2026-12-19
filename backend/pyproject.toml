@@ -21,4 +21,7 @@ dev = [
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-p no:cacheprovider"
-markers = ["integration: needs the local MariaDB test database"]
+markers = [
+    "integration: needs the local MariaDB test database",
+    "external_provider: calls a third-party service; runs only when opted in",
+]

@@ -1,10 +1,16 @@
 # Backend verification shared by Fast CI and Full CI (RISK-009).
-# The tests are split by infrastructure/ci-backend-shards.json; each shard provisions,
-# migrates and grants its own disposable MariaDB, so no job shares a database.
+# infrastructure/ci-backend-shards.json lists the tests; each database job provisions,
+# migrates and grants its own disposable MariaDB, so no job shares a database. Backup,
+# restore and restart drills are in recovery-ci.yml.
 name: Backend verification
 
 on:
   workflow_call:
+    inputs:
+      scope:
+        description: "full: every shard. smoke: the focused database selection only."
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -22,10 +28,12 @@ jobs:
 
       - name: Verify every test file is in exactly one shard
         id: partition
+        env:
+          SCOPE: ${{ inputs.scope }}
         run: |
           set -euo pipefail
           python3 infrastructure/ci_shards.py
-          matrix=$(python3 infrastructure/ci_shards.py --matrix)
+          matrix=$(python3 infrastructure/ci_shards.py --matrix "$SCOPE")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
       - name: Setup uv and Python
@@ -46,6 +54,10 @@ jobs:
           uv run --frozen python -c "import sys; print(sys.version); assert sys.version.startswith('3.13.18'), f'Expected Python 3.13.18, got {sys.version}'"
           uv run --frozen python -c "import fastapi, uvicorn, pydantic; print('fastapi:', fastapi.__version__, 'uvicorn:', uvicorn.__version__, 'pydantic:', pydantic.__version__)"
           uv pip check
+
+      - name: Verify the API contract matches the application
+        working-directory: backend
+        run: uv run --frozen python ../infrastructure/ci_contract.py
 
       # Without a database: database tests are skipped here and run in the shards.
       - name: Run backend tests that need no database
@@ -76,17 +88,15 @@ jobs:
         working-directory: backend
         run: uv sync --frozen
 
-      # A throwaway MariaDB on this runner only: provision, migrate, grant and run this
-      # shard's tests (a skip fails the run). One shard also runs the backup, restore
-      # and restart drills.
+      # A throwaway MariaDB on this runner only: provision, migrate, grant, check the
+      # models against the migration head, and run these tests (a skip fails the run).
       - name: Verify MariaDB schema, privileges and this shard's tests
         shell: pwsh
         env:
           SHARD: ${{ matrix.shard }}
-          DRILLS: ${{ matrix.drills }}
           PYTHONUNBUFFERED: "1"
         run: |
           $files = @(python3 infrastructure/ci_shards.py --files $env:SHARD)
           if ($LASTEXITCODE -ne 0 -or $files.Count -eq 0) { throw "No test files for shard $env:SHARD." }
           $arguments = @('-v', '--durations=40') + $files
-          ./infrastructure/verify-environment.ps1 -PytestArgs $arguments -SkipRecoveryDrills:($env:DRILLS -ne 'true')
+          ./infrastructure/verify-environment.ps1 -PytestArgs $arguments -SkipRecoveryDrills

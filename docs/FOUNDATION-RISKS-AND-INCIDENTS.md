@@ -218,7 +218,7 @@ These are **OPEN technical acceptance concerns** raised by the independent `FOUN
 1. Run the integrated provisioning **before** migrating (without it `0040` fails with `TRIGGER command denied` and leaves the database half-migrated) and **again after**.
 2. **Never roll back by downgrade.** A refused downgrade stops partway after removing later objects. Restore the verified backup.
 
-**RISK-009 — Hosted CI has not qualified the integrated source (19 December 2026, remediated locally in `INT-09-B`, hosted verification pending).** The single 20-minute backend job is replaced by six database shards with their own MariaDB ([`CI-CD-FOUNDATION.md` §12](CI-CD-FOUNDATION.md)). Not yet run on GitHub: the Linux harness correction, the shard timings and the new file groupings are unproven.
+**RISK-009 — Hosted CI has not yet passed on the integrated source (19 December 2026, open).** Run `50443848524` on `0e945cf` failed on five findings, corrected locally in `INT-09-C-R1` ([`CI-CD-FOUNDATION.md` §13](CI-CD-FOUNDATION.md)). Pending: a passing hosted Full CI; Recovery CI on Linux, including the dump check (`CI-F05`, cause probable, not proven); the frontend production build on Linux.
 
 **RISK-008 — Database-wide read for runtime accounts (open).** The application and authority accounts hold `SELECT` on the whole database, including `student_government_identifier` and `student_sensitive_detail`. Privacy for these rests on application authorization; changing the account design needs separate approval.
 

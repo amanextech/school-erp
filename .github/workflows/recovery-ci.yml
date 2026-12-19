@@ -1,0 +1,46 @@
+# Recovery qualification, started by hand. Everything runs against a disposable MariaDB
+# with synthetic data: no real database, backup or credential is read or uploaded.
+name: Recovery CI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recovery-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  recovery:
+    name: Migration rehearsals, clock recovery, backup and restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup uv and Python
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.12"
+          python-version: "3.13.18"
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Install backend dependencies (frozen lockfile)
+        working-directory: backend
+        run: uv sync --frozen
+
+      # Migration rehearsals and authorization-clock recovery tests, then: back up,
+      # restore and compare, recover in place, restart, and reject a damaged backup.
+      - name: Run recovery qualification
+        shell: pwsh
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          $files = @(python3 infrastructure/ci_shards.py --files recovery)
+          if ($LASTEXITCODE -ne 0 -or $files.Count -eq 0) { throw 'No recovery test files.' }
+          $arguments = @('-v', '--durations=20') + $files
+          ./infrastructure/verify-environment.ps1 -PytestArgs $arguments

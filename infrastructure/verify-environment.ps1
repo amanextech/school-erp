@@ -126,6 +126,15 @@ function Get-Fingerprint([string]$Database) {
     (@("revision $revision") + $constraints + $rows) -join "`n"
 }
 
+# Read with .NET so that Windows PowerShell and pwsh judge the same last line.
+function Test-DumpComplete([string]$File) {
+    $last = ''
+    foreach ($line in [System.IO.File]::ReadLines($File)) {
+        if ($line.Trim()) { $last = $line }
+    }
+    $last.StartsWith('-- Dump completed')
+}
+
 function Restore-Dump([string]$File, [string]$Database) {
     docker cp $File "${container}:/tmp/restore.sql"
     Assert-Success 'Copying the dump'
@@ -223,7 +232,12 @@ volumes:
         $dump = Join-Path $work 'backup.sql'
         docker cp "${container}:/tmp/backup.sql" $dump
         Assert-Success 'Copying the backup'
-        if ((Get-Content $dump -Tail 1) -notmatch 'Dump completed') { throw 'The dump is incomplete.' }
+        # A complete dump ends with mariadb-dump's marker, and the copy is the whole file.
+        $inContainer = [long](docker exec $container stat -c %s /tmp/backup.sql)
+        Assert-Success 'Sizing the backup'
+        $copied = (Get-Item -LiteralPath $dump).Length
+        if ($copied -ne $inContainer) { throw "The dump was copied incompletely: $copied of $inContainer bytes." }
+        if (-not (Test-DumpComplete $dump)) { throw "The dump is incomplete ($copied bytes, no completion marker)." }
         Restore-Dump $dump 'school_erp_restore'
         if ((Get-Fingerprint 'school_erp_restore') -cne $before) { throw 'The restored copy differs.' }
         Write-Host $before
@@ -251,7 +265,7 @@ volumes:
         if ($table -lt 0) { throw 'The dump has no table definition to cut.' }
         $cut = $whole.IndexOf(',', $table) + 1
         [System.IO.File]::WriteAllText($damaged, $whole.Substring(0, $cut), $utf8NoBom)
-        if ((Get-Content $damaged -Tail 1) -match 'Dump completed') { throw 'The truncation was not detected.' }
+        if (Test-DumpComplete $damaged) { throw 'The truncation was not detected.' }
         docker cp $damaged "${container}:/tmp/damaged.sql"
         Assert-Success 'Copying the damaged dump'
         Invoke-RootSql 'CREATE DATABASE school_erp_damaged;' | Out-Null

@@ -154,6 +154,8 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.backend == 'true'
     uses: ./.github/workflows/backend-verification.yml
+    with:
+      scope: smoke
     permissions:
       contents: read
 

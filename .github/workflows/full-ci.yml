@@ -101,6 +101,8 @@ jobs:
   backend:
     name: Backend
     uses: ./.github/workflows/backend-verification.yml
+    with:
+      scope: full
     permissions:
       contents: read
 
@@ -126,6 +128,7 @@ jobs:
             echo "| --- | --- |"
             echo "| Frontend | ${FRONTEND} |"
             echo "| Backend (partition, unit and database shards) | ${BACKEND} |"
+            echo "| Backup and restore drills | Not part of Full CI; run Recovery CI |"
             echo "| Browser journeys | Not part of CI; run with infrastructure/e2e-environment.ps1 |"
           } >> "$GITHUB_STEP_SUMMARY"
           [ "$FRONTEND" = "success" ] && [ "$BACKEND" = "success" ]

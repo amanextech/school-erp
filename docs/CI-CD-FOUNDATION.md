@@ -9,18 +9,18 @@ No automated merging or deployment is configured.
 
 For current implementation, verification, and blocker status, see [docs/completed-work/PROJECT-STATUS.md](completed-work/PROJECT-STATUS.md). (Historical 10 December 2026 foundation checkpoint snapshots were superseded by the permanent engineering knowledge base under `docs/completed-work/`.)
 
-## 1. Fast CI vs. Full CI
+## 1. Fast CI, Full CI and Recovery CI
 
-| Aspect | Fast CI (`fast-ci.yml`) | Full CI (`full-ci.yml`) |
-| --- | --- | --- |
-| Purpose | Feedback on `feature/**` pushes | Verification before merging to `main` |
-| Triggers | `push` to `feature/**`, `workflow_dispatch` | `pull_request` targeting `main`, `workflow_dispatch` |
-| Scope | Path-filtered; both areas on CI or repository configuration changes and on manual dispatch | Always both areas |
-| Backend | Reusable `backend-verification.yml` | The same |
-| Concurrency | `cancel-in-progress: true` per ref | `cancel-in-progress: true` per pull request or ref |
-| Outcome | `Fast CI Outcome`: fails on a failed, cancelled or unexpectedly skipped required job; reports intentional skips | `Full CI Outcome`: fails unless frontend and backend both succeed |
+| Aspect | Fast CI (`fast-ci.yml`) | Full CI (`full-ci.yml`) | Recovery CI (`recovery-ci.yml`) |
+| --- | --- | --- | --- |
+| Purpose | Day-to-day health | Milestones, merges to `main`, releases | Recovery qualification |
+| Triggers | `push` to `feature/**`, manual | Pull request to `main`, manual | Manual only |
+| Frontend | typegen, TypeScript, ESLint, Vitest (contract, design system, components), build | The same | None |
+| Backend | Partition and unit job, API contract check, one `smoke` database job | Partition and unit job, API contract check, six database shards (all tests) | One job: rehearsals, clock recovery, backup and restore drills |
+| Migration head | `alembic check` and migration graph | The same, plus migration tests | `alembic check` before and after restore |
+| Outcome | `Fast CI Outcome` | `Full CI Outcome` | The single job |
 
-`integration/**` has no push trigger. An integration branch is qualified by dispatching Full CI on it (§12).
+`integration/**` has no push trigger. An integration branch is qualified by dispatching Full CI on it (§12). `workflow_dispatch` for a workflow that is not yet on `main` (Recovery CI) is offered by GitHub only once the file is on `main`.
 
 ## 2. Fast CI Change Detection
 
@@ -52,7 +52,11 @@ The following versions are recorded in the approved CI foundation documentation.
 
 ### Backend (`backend-verification.yml`, called by both workflows)
 1. **Partition and unit checks:** `python3 infrastructure/ci_shards.py` (every test file in exactly one shard), `uv sync --frozen`, Python 3.13.18, core imports, `uv pip check`, then `uv run --frozen pytest` without a database (database tests skip).
-2. **Database tests, one job per shard:** `infrastructure/verify-environment.ps1` starts its own disposable `mariadb:11.8.10`, provisions, migrates, grants, checks there is no network root account, runs `alembic check` and the shard's test files (any skip fails the run), and removes the container. The `migrations-privileges` shard also runs the backup, restore, restart and damaged-backup drills; the others pass `-SkipRecoveryDrills`.
+2. **Database tests:** each job runs `infrastructure/verify-environment.ps1 -SkipRecoveryDrills` with its own disposable `mariadb:11.8.10`: provision, migrate, grant, check there is no network root account, `alembic check`, then its test files (any skip fails the run). Full CI runs the six shards; Fast CI runs the `smoke` selection.
+3. **API contract:** `infrastructure/ci_contract.py` fails if `web/tests/contract/openapi.json` differs from what the application serves.
+4. **Recovery CI:** the same script without the switch, on the `recovery` selection, then backup, restore and compare, in-place recovery, restart and damaged-backup rejection. Synthetic data only; nothing is uploaded.
+
+**External provider tests** (`external_provider` marker, currently the three Cloudflare Siteverify checks) are deselected everywhere unless `SCHOOL_ERP_TURNSTILE_PROVIDER_TEST=1`. No workflow sets it. Run them by hand before releasing a change to bot protection: from `backend/`, set the variable and run `uv run pytest tests/test_turnstile_provider.py`.
 
 ## 5. Caching Strategy
 
@@ -71,7 +75,8 @@ The following versions are recorded in the approved CI foundation documentation.
 - `detect-changes`, outcome jobs: 5 minutes
 - `frontend`: 15 minutes
 - backend `checks`: 10 minutes
-- each database shard: 35 minutes (about 12 minutes of pytest estimated, plus setup; the margin allows for a slower hosted runner)
+- each database job: 35 minutes (hosted run `50443848524`: shards took about 4 to 15 minutes of pytest)
+- Recovery CI: 30 minutes (not yet measured)
 
 ## 8. Running Equivalent Checks Locally
 
@@ -178,3 +183,19 @@ Needs Product Owner authorization for each Git write.
 2. `gh workflow run full-ci.yml --ref integration/foundation-baseline`
 3. `gh run list --workflow full-ci.yml --branch integration/foundation-baseline`, then `gh run watch <run-id>`.
 4. Accept only if `Full CI Outcome` succeeds: frontend, `checks` and all six shards. Record the run ID, shard durations and test counts, then close `RISK-009`.
+
+---
+
+## 13. INT-09-C-R1: first hosted qualification and simplification (19 December 2026)
+
+Run `50443848524` (commit `0e945cf`, 17 min 14 s) failed. §12's recovery drill in a Full CI shard is superseded by §1.
+
+| Finding | Kind | Cause | Correction |
+| --- | --- | --- | --- |
+| `CI-F01` launcher test | Test defect | Expected a `\` path separator | Accepts either separator; checks the whole argument |
+| `CI-F02` administrator recovery | Test defect (timing) | Role dated with the database clock, which may be ahead of the authorization mark by up to 1 s, so it had not yet started. Reproduced locally | Fixture role dated one minute earlier; safeguard unchanged |
+| `CI-F03` Turnstile skips | CI infrastructure | Opt-in tests counted as skipped database tests | Deselected unless opted in |
+| `CI-F04` junction test | Test defect | Called `cmd` on Linux | Junction on Windows, symbolic link elsewhere |
+| `CI-F05` dump "incomplete" | CI infrastructure (probable) | `Get-Content -Tail 1` check failed under `pwsh`; the dump command had succeeded | Reads the last line with .NET and compares the copy's size. **Unconfirmed on Linux** until Recovery CI runs |
+
+In that run the frontend stopped at Vitest, so the production build has not yet run on Linux.

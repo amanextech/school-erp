@@ -1,14 +1,13 @@
 """SEC-BOT-001 provider integration: the real Cloudflare Siteverify endpoint.
 
 Opt-in only (``SCHOOL_ERP_TURNSTILE_PROVIDER_TEST=1``) because it needs outbound HTTPS.
+Without it these tests are deselected, so they are not counted as skipped database tests.
 It sends nothing but Cloudflare's *published test secrets* and their dummy token; no
 repository data, account data or real credential leaves the machine. Every other
 Turnstile test uses a controlled test double.
 """
 
 from __future__ import annotations
-
-import os
 
 import pytest
 
@@ -20,10 +19,8 @@ from app.authn.turnstile import (
     urllib_transport,
 )
 
-pytestmark = pytest.mark.skipif(
-    os.environ.get("SCHOOL_ERP_TURNSTILE_PROVIDER_TEST") != "1",
-    reason="real Cloudflare provider check is opt-in (SCHOOL_ERP_TURNSTILE_PROVIDER_TEST=1)",
-)
+# Left out of every run unless opted in (see conftest.py).
+pytestmark = pytest.mark.external_provider
 
 DUMMY_TOKEN = "XXXX.DUMMY.TOKEN.XXXX"
 

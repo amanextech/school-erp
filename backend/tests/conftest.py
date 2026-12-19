@@ -391,6 +391,19 @@ def sessions(
     )
 
 
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Third-party provider checks run only when asked for.
+
+    They are deselected rather than skipped, so a skipped database test still fails CI.
+    """
+    if os.environ.get("SCHOOL_ERP_TURNSTILE_PROVIDER_TEST") == "1":
+        return
+    external = [item for item in items if item.get_closest_marker("external_provider")]
+    if external:
+        config.hook.pytest_deselected(items=external)
+        items[:] = [item for item in items if item not in external]
+
+
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     """Where database tests are mandatory (CI), a skipped test is a failure."""
     if os.environ.get("SCHOOL_ERP_REQUIRE_DB_TESTS") != "1":

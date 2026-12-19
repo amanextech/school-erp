@@ -10,7 +10,9 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 import logging
 from pathlib import Path
+import os
 import subprocess
+import sys
 
 import pytest
 from sqlalchemy import func, select
@@ -584,10 +586,15 @@ def test_f36_link_inside_root_is_refused_even_when_contained(tmp_path: Path) -> 
     root = tmp_path / "root"
     backend = LocalTempStorageBackend(root)
     (root / "8").mkdir()
-    # A junction (Windows reparse point, followed by resolve()) inside the root pointing at
-    # another directory inside the root: containment alone would accept it.
-    r = subprocess.run(["cmd", "/c", "mklink", "/J", str(root / "7"), str(root / "8")], capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr
+    # A directory link inside the root pointing at another directory inside the root:
+    # containment alone would accept it. Windows uses a junction (a reparse point that needs
+    # no privilege and is followed by resolve()); elsewhere a symbolic link.
+    if sys.platform == "win32":
+        command = ["cmd", "/c", "mklink", "/J", str(root / "7"), str(root / "8")]
+        r = subprocess.run(command, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+    else:
+        os.symlink(root / "8", root / "7", target_is_directory=True)
     key = "7/" + "a" * 32
     with pytest.raises(InvalidInput, match="Symbolic links"):
         backend.put_object(key, b"data")
