@@ -253,4 +253,3 @@ export function MaskingNotice({ visible }: { visible: boolean }) {
     </Notice>
   );
 }
-
