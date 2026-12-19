@@ -44,7 +44,7 @@ export interface Page<T> {
   offset: number;
 }
 
-type Method = "GET" | "POST" | "PATCH";
+type Method = "GET" | "POST" | "PATCH" | "PUT";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
@@ -307,7 +307,7 @@ async function csrfToken(): Promise<ApiResult<CsrfToken>> {
 async function send<T>(
   method: Method,
   path: string,
-  options: { body?: unknown; headers?: Record<string, string>; as?: "blob" } = {},
+  options: { body?: unknown; headers?: Record<string, string>; as?: "blob"; nullable?: boolean } = {},
 ): Promise<ApiResult<T>> {
   const headers: Record<string, string> = { Accept: options.as === "blob" ? "*/*" : "application/json", ...options.headers };
   // A file upload is sent as multipart; the browser supplies the boundary header.
@@ -335,13 +335,17 @@ async function send<T>(
   }
 
   let body: unknown = null;
+  let parsed = false;
   try {
     body = await response.json();
+    parsed = true;
   } catch {
     // A non-JSON body is handled below by status.
   }
 
   if (response.ok) {
+    // An endpoint that documents "no record yet" as JSON null opts in; anything else is an unusable answer.
+    if (body === null && parsed && options.nullable) return { ok: true, data: null as T };
     if (body === null) {
       return { ok: false, kind: "error", status: response.status, message: DEFAULT_MESSAGES.error };
     }
@@ -386,6 +390,8 @@ export async function request<T>(
     noCsrf?: boolean;
     /** Read the answer as a file instead of JSON. */
     as?: "blob";
+    /** The endpoint answers JSON `null` when there is nothing to return yet (not an error). */
+    nullable?: boolean;
   } = {},
 ): Promise<ApiResult<T>> {
   // Institutional requests carry the context of the workspace they were made for.
