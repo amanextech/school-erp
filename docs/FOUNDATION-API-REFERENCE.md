@@ -441,7 +441,7 @@ Permissions: `school_regulatory.view` / `manage` / `verify`, `committee.view` / 
 
 **Frontend consumption (`SCH-FE-021-022-029`, 19 December 2026).** The `22` regulatory profile, identifier, affiliation, affiliation evidence and School document operations are used by the School Compliance screens. Contract limits: no operation removes an evidence link, corrects document metadata, configures document requirements or delivers reminders; School documents have no options read, so categories and upload rules (PDF, PNG, JPEG or plain text, `5 MiB`) are repeated in `web/src/lib/api/school-documents.ts` and must change with the Backend; identifier values are returned unmasked.
 
-**`SCH-FE-021-022-029-R1` (19 December 2026, candidate `0043`, not activated).** Supersedes the contract limits above except reminder delivery. All under `/api/v1/organizations/{organization_id}`; `S` is `/schools/{school_id}`. Writes need `X-CSRF-Token`.
+**`SCH-FE-021-022-029-R1` (19 December 2026; `0043` activated the same day by `MIG-SCH-0043-001`).** Supersedes the contract limits above except reminder delivery. All under `/api/v1/organizations/{organization_id}`; `S` is `/schools/{school_id}`. Writes need `X-CSRF-Token`.
 
 | Operation | Permission | Notes |
 |---|---|---|

@@ -448,3 +448,7 @@ Scope is one School. A year archived straight from draft never took effect and i
 - **Runbook:** [MIGRATION-0043-ACTIVATION-RUNBOOK.md](../MIGRATION-0043-ACTIVATION-RUNBOOK.md) resequenced and rehearsed; recovery needs its own authorization.
 - **Open:** classification of `TAX_80G`, `TAX_12A`, `FCRA_REG_NO`, `CSR1_REG_NO` (Product Owner).
 - **Evidence:** committee, scanning, eligibility and committee-service tests `58` passed; committee and boundary tests `265` passed; runbook rehearsal `1` passed; frontend `841` Vitest tests, TypeScript and ESLint clean; browser `compliance` `10/10` and Trust documents `10/10` with bot protection enforced. No full regression.
+
+### MIG-SCH-0043-001 — Migration `0043` activation (19 December 2026, Claude Code)
+
+`school_erp_dev` is at `0043` (`MIG-SCH-0043-001`, 19 December 2026): 139 tables, 4 triggers, 124 permissions, 824 application and 244 authority write grants, no `DELETE`. Activated from commit `e03f6a7`. Technical completion only: Product Owner acceptance and production readiness are not claimed. This supersedes the "not activated" statements in the `R1` to `R3` entries above. Evidence: [runbook §7](../MIGRATION-0043-ACTIVATION-RUNBOOK.md). Outstanding: Product Owner acceptance of `SCH-021`, `SCH-022` and `SCH-029`; reminder delivery (approved deferral); classification of `TAX_80G`, `TAX_12A`, `FCRA_REG_NO`, `CSR1_REG_NO`; production scanner and storage.

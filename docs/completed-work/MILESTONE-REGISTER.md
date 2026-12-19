@@ -390,6 +390,12 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 - **Evidence:** committee, scanning, eligibility and committee-service tests `58` passed; committee and boundary tests `265` passed; runbook rehearsal `1` passed; frontend `841` Vitest tests, TypeScript and ESLint clean; browser `compliance` `10/10` and Trust documents `10/10` with bot protection enforced.
 - **Acceptance State:** independent migration-readiness review pending; `0043` not activated.
 
+### `MIG-SCH-0043-001` — Migration `0043` Activation (Claude Code)
+- **Date:** 2026-12-19 | **Source:** `e03f6a7`
+- **Outcome:** `school_erp_dev` `0042` to `0043` with the two reviewed grants; pre- and post-migration backups restore-checked. Supersedes the "not activated" states above.
+- **Evidence:** [runbook §7](../MIGRATION-0043-ACTIVATION-RUNBOOK.md).
+- **Acceptance State:** technically complete; Product Owner acceptance pending; not production-ready.
+
 ### Historical Agent-Reported Milestones (Pre-`1cb8fcc` / External Evidence)
 - **`FOUNDATION-RCA-002` (2026-12-10, Antigravity, reconciled by `GIT-RECON-001`):** `1,203` backend tests passed in disposable `school-erp-verify-7a1fdff0`.
 - **`FOUNDATION-UI-REGRESSION-001` (2026-12-10, Claude):** `283/283` Vitest + TypeScript/ESLint/Next.js build passed (agent-reported).

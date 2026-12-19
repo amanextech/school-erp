@@ -247,7 +247,7 @@ These are **OPEN technical acceptance concerns** raised by the independent `FOUN
 - **Correction:** `set_committed_value` updates the loaded object without opening a transaction (`backend/app/authn/service.py`). The recorded value, the idle and absolute expiry checks and authorization are unchanged.
 - **Evidence:** `backend/tests/test_session_activity_touch_risk012.py`: 4 of 5 failed before the fix (direct lookup, sign-out, workspace selection, session revocation), 5/5 after. The affected authentication, session and workspace tests, including `RISK-011`, passed: 332 in a disposable database. The new test is in CI shard `application-5`; the partition guard passes (119 files). Not yet run by hosted CI, and sign-out was not re-checked in the running application.
 
-### `RISK-SF-010` — School compliance records: operations missing from the Backend (19 December 2026, OPEN)
+### `RISK-SF-010` — School compliance records: operations missing from the Backend (19 December 2026, OPEN: residual items only)
 
 - **Found:** `SCH-FE-021-022-029`, building the screens against the current API.
 - **Gaps:** no removal of affiliation evidence links; no School document metadata correction; no configurable document requirements; no reminder delivery; identifier values returned unmasked to `school_regulatory.view` holders.
@@ -260,6 +260,8 @@ These are **OPEN technical acceptance concerns** raised by the independent `FOUN
 - **Correction (`SCH-FE-021-022-029-R3`):** the `R2` note that production scanning is not enforced was **wrong**. Production and staging enforce it (fail-closed: uploads are refused without a scanner and only `CLEAN` content is used). Development and test accept `UNSCANNED`, labelled as such. **No scanner adapter and no production document storage provider exist**, so documents cannot be uploaded in a strict environment until both are provisioned; this is not production readiness. An unset `SCHOOL_ERP_ENV` means development, so every deployment must set it.
 - **Fixed (`R3`):** duplicate committee appointment evidence (the `R2` item above), and requirement evidence linking accepted an unscanned file where scanning is enforced (it could not satisfy the requirement).
 - **Open for the Product Owner (`R3`):** whether `TAX_80G`, `TAX_12A`, `FCRA_REG_NO` and `CSR1_REG_NO` are public or sensitive. In particular, confirm from a real certificate whether an 80G or 12A registration number contains the holder's PAN: if it does, showing it unmasked discloses the PAN. Not verified from public sources.
+
+- **Update (`MIG-SCH-0043-001`, 19 December 2026):** `0043` and its grants are activated on `school_erp_dev` and verified ([runbook §7](MIGRATION-0043-ACTIVATION-RUNBOOK.md)), so the activation coupling and the "not activated" notes above are closed. **Remaining:** Product Owner acceptance; reminder delivery (approved deferral); the identifier classification question; no production scanner or storage provider; no Trust document verification operation. Affiliation and committee evidence have not been exercised against persistent data.
 
 ## Part II — Incident register (preserved source)
 

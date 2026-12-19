@@ -1,6 +1,6 @@
-# Migration `0043` — activation and recovery runbook (PROPOSED)
+# Migration `0043` — activation and recovery runbook (EXECUTED 19 December 2026)
 
-**Status:** prepared by `SCH-FE-021-022-029-R2` and corrected by `R3` (19 December 2026) for independent technical review. **Not approved and not executed.** Nothing below may be run against `school_erp_dev` until the review is complete and the Product Owner approves the activation ([ENGINEERING-STANDARDS.md §6A.4](ENGINEERING-STANDARDS.md)).
+**Status:** prepared by `SCH-FE-021-022-029-R2` and corrected by `R3` (19 December 2026) for independent technical review. **Approved and executed** by `MIG-SCH-0043-001` (19 December 2026); the record is in §7. Do not run it again. Recovery (§5) was not needed and remains unauthorized.
 
 ## 1. What changes
 
@@ -103,3 +103,20 @@ MariaDB DDL is not transactional; a failure can leave `0043` partly applied.
 - **Table counts.** The persistent baseline is `138` tables. A disposable *test* database shows `139` because `provision-database.ps1` adds the test-only scratch table `_t_scratch` there and nowhere else; without it the count is `138` at `0042` and `139` at `0043`.
 - Synthetic counts such as `role_permission` differ from the persistent database by design (they depend on how many organizations and roles exist).
 - Limits: synthetic data only; the persistent database, its grants, witness file and data volume were not read or tested; the restores ran on a server that already had the accounts.
+
+## 7. Activation record (`MIG-SCH-0043-001`, 19 December 2026)
+
+| Step | Evidence |
+|---|---|
+| 1. Source and baseline | Commit `e03f6a7a7fa35c193ae41f06f41d072671a48e16`; migration SHA-256 `D316A3C8…F34EB`. `0042`, 138 tables, 4 triggers, 123 permissions, 255 `role_permission`, 2 organizations, 1,058 write grants (814 application, 244 authority). No documents, document links or identifiers |
+| 2. Writers stopped | No application was running; no `school_erp_*` connection |
+| 3. Backup | `D:\School-ERP\Backups\Database\MIG-SCH-0043-001\school_erp_dev-pre-0043.sql`, 630,957 bytes, SHA-256 `c795efa62c86950bd8983d679c6c70de0a837c261d71a5adec3073539e2b356e`, completion marker present. Table checksums and grants (password hashes redacted) kept beside it |
+| 4. Restore and rehearsal | Restored copy matched all 138 live table checksums; `0043` applied, `alembic check` clean; live grants plus the two statements equalled a fresh provisioning, with no difference |
+| 5. Migration | `alembic upgrade 0043` through the persistent-migration guard, exit 0 |
+| 6. Grants | Exactly the two statements of §4: ten column-level privileges added, none removed |
+| 7. Verification | `0043`; 139 tables; 4 triggers; 124 permissions; 257 `role_permission`; `alembic check` clean; preflight current. Only `alembic_version`, `permission` and `role_permission` changed; new table empty. Authorization-clock row and witness file unchanged |
+| 8. Application | Committed code run on this computer for the check, then stopped |
+| 9. Smoke | Signed in by the Product Owner. School administrator: sign-in, workspace and School profile work; compliance and Trust screens refused, as their role requires. Trust administrator: School profile, regulatory profile, affiliations, documents, requirements, Trust requirements, Trust documents, legal entity and governance register all loaded with `200`. No server errors |
+| Post-migration backup | `school_erp_dev-post-0043.sql`, 636,014 bytes, SHA-256 `84552b959450d6cfc021fc95e0d60449f02aa9379010210151071017b66a1cdf`; restored at `0043` with matching permission checksums, `alembic check` clean |
+
+**Not exercised:** affiliation evidence and committee appointment documents (the database has none), and no write was made through the application, so the new privileges rest on the grant comparison and the disposable rehearsals.
