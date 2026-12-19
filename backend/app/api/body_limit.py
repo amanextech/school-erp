@@ -35,6 +35,12 @@ _SCHOOL = r"^/api/v1/organizations/\d+/schools/\d+"
 UPLOAD_ROUTES: tuple[tuple[re.Pattern[str], int], ...] = (
     (re.compile(_SCHOOL + r"/documents/?$"), DEFAULT_MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD),
     (re.compile(_SCHOOL + r"/documents/\d+/versions/?$"), DEFAULT_MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD),
+    # STUDENT FOUNDATION
+    (re.compile(_SCHOOL + r"/students/\d+/documents/?$"), DEFAULT_MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD),
+    (
+        re.compile(_SCHOOL + r"/students/\d+/documents/\d+/versions/?$"),
+        DEFAULT_MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD,
+    ),
     (
         re.compile(_SCHOOL + r"/bulk-master-data/import/(preview|execute)/?$"),
         MAX_IMPORT_BYTES + MULTIPART_OVERHEAD,

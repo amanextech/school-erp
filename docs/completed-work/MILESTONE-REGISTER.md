@@ -6,6 +6,8 @@ Chronological register of executed milestones, audits, migrations, and verificat
 
 | Activity ID | Date | Workstream | Agent | Result | Baseline | Related Doc |
 |---|---|---|---|---|---|---|
+| `INT-09-A` | 2026-12-19 | Local integrated application qualification | Claude Code | Local checks passed with stated gaps (no single full-suite run, RISK-010 corrected in INT-09-R2, RISK-011 corrected in INT-09-R3, CI sharded in INT-09-B pending a hosted run, no backend linter, hosted CI pending); uncommitted; acceptance pending | `0042` candidate | [INTEGRATION-FOUNDATION-BASELINE.md](INTEGRATION-FOUNDATION-BASELINE.md) |
+| `INT-07` | 2026-12-18 | Source and migration integration (School, Trust, Student) | Claude Code | Prepared, uncommitted; static and database-free verification only; acceptance pending | `decd18c` + `b6798e0` | [INTEGRATION-FOUNDATION-BASELINE.md](INTEGRATION-FOUNDATION-BASELINE.md) |
 | `Checkpoint 001` | 2026-12-07 | Infrastructure & Git | — | Established | `d661d95` | [INFRASTRUCTURE-AND-DATABASE.md](INFRASTRUCTURE-AND-DATABASE.md) |
 | `Checkpoint 002` | 2026-12-07 | CI/CD Foundation | — | Established | `0d21041` | [CI-CD-FOUNDATION.md](../CI-CD-FOUNDATION.md) |
 | `Checkpoint 003` | 2026-12-07 | Product Architecture | Product Owner | Approved | — | [PRODUCT-SCOPE.md](../PRODUCT-SCOPE.md) |

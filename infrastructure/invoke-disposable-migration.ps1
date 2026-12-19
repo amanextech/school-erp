@@ -37,6 +37,6 @@ try {
         throw "Disposable migration ($Database -> $Revision) failed (exit $LASTEXITCODE)."
     }
 } finally {
-    $env:SCHOOL_ERP_DB_NAME = $null
+    Remove-Item -LiteralPath Env:SCHOOL_ERP_DB_NAME -ErrorAction SilentlyContinue
     Pop-Location
 }

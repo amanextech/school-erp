@@ -234,6 +234,115 @@ APP_WRITES = {
     "numbering_scheme": ("*", {"status", "effective_from", "effective_to"} | COMMON),
     "numbering_counter": ("*", {"scheme_id", "next_number"} | COMMON),
     "numbering_allocation": ("*", {"status"} | COMMON),
+    # STUDENT FOUNDATION (grants fragment infrastructure/grants/student.ps1)
+    "student": ("*", {"status"} | COMMON),
+    "student_school_record": ("*", {"status", "ended_on"} | COMMON),
+    "student_identity_version": ("*", {"superseded_at"}),
+    "student_personal_detail": (
+        "*", {"gender", "contact_phone", "contact_email", "address_json", "updated_by_user_id"} | COMMON
+    ),
+    "student_sensitive_detail": ("*", {"blood_group", "special_needs_note", "updated_by_user_id"} | COMMON),
+    "student_document": (
+        "*",
+        {
+            "status", "current_version_id", "current_version_number", "verification_status",
+            "verified_by_user_id", "verified_at",
+        } | COMMON,
+    ),
+    "student_document_version": ("*", set()),
+    "related_person": (
+        "*",
+        {"full_name", "mobile_number", "email", "alternate_number", "address_json", "status",
+         "updated_by_user_id"} | COMMON,
+    ),
+    "student_guardian_relationship": (
+        "*",
+        {"relationship_type", "status", "is_primary", "started_on", "ended_on", "verification_status",
+         "verified_by_user_id", "verified_at", "evidence_document_id"} | COMMON,
+    ),
+    "student_emergency_contact": (
+        "*", {"relationship_label", "priority", "is_authorized_pickup", "status", "ended_on"} | COMMON
+    ),
+    "student_identifier": ("*", {"status", "superseded_on"} | COMMON),
+    "school_register_policy": ("*", {"status", "retired_on"} | COMMON),
+    "general_register_entry": (
+        "*",
+        {"admission_identifier_id", "gr_identifier_id", "status", "exit_on", "exit_reference", "finalized_at",
+         "finalized_by_user_id"} | COMMON,
+    ),
+    "register_readmission_decision": ("*", {"status", "consumed_by_entry_id"} | COMMON),
+    "student_enrollment": (
+        "*",
+        {"status", "started_on", "ended_on", "end_reason", "ended_by_user_id", "activated_by_user_id",
+         "activated_at", "eligibility_snapshot_json", "enrollment_reference", "remarks"} | COMMON,
+    ),
+    "student_enrollment_placement": ("*", {"status", "effective_from", "effective_to"} | COMMON),
+    "student_subject_enrollment": (
+        "*", {"status", "effective_from", "effective_to", "reason", "ended_by_user_id"} | COMMON
+    ),
+    "student_eligibility_rule": ("*", {"name", "status", "effective_to"} | COMMON),
+    "student_eligibility_exception": (
+        "*", {"status", "revoked_by_user_id", "revoked_at", "revoke_reason"} | COMMON
+    ),
+    "student_transfer": (
+        "*", {"status", "destination_record_id", "destination_enrollment_id", "decision_reason", "decided_by_user_id",
+              "decided_at", "completed_by_user_id", "completed_at", "cancel_reason"} | COMMON
+    ),
+    "student_promotion_batch": (
+        "*", {"status", "total_items", "promoted_count", "failed_count", "executed_by_user_id", "executed_at"} | COMMON
+    ),
+    "student_promotion_item": (
+        "*", {"outcome", "reason_codes", "decision", "decision_rule", "decision_reason", "decided_by_user_id",
+              "decided_at", "execution_status", "execution_code", "result_enrollment_id", "executed_at"} | COMMON
+    ),
+    "student_withdrawal": ("*", set()),
+    "student_certificate_config": (
+        "*", {"status", "approval_reference", "approved_by_user_id", "approved_at", "title", "field_keys_json",
+              "notice_text"} | COMMON
+    ),
+    "student_certificate": ("*", {"status", "current_version_number", "void_reason"} | COMMON),
+    "student_certificate_version": ("*", set()),
+    "student_readmission": ("*", set()),
+    "student_import_job": (
+        "*", {"status", "total_rows", "imported_count", "failed_count", "skipped_count", "executed_by_user_id",
+              "executed_at", "purged_at"} | COMMON
+    ),
+    "student_import_row": (
+        "*", {"decision", "decision_reason", "decided_by_user_id", "decided_at", "execution_status",
+              "execution_code", "student_id", "record_id", "executed_at", "data_json"} | COMMON
+    ),
+    "student_identity_match_case": (
+        "*", {"status", "decided_by_user_id", "decided_at", "decision_reason", "evidence_reference"} | COMMON
+    ),
+    "student_identity_match_decision": ("*", set()),
+    "student_processing_purpose": ("*", {"status"} | COMMON),
+    "student_consent_decision": ("*", {"superseded_at"}),
+    "student_privacy_request": (
+        "*", {"status", "verification_reference", "verified_by_user_id", "verified_at", "disposition",
+              "decision_reason", "retention_assessment", "decided_by_user_id", "decided_at", "completion_evidence",
+              "completed_by_user_id", "completed_at", "requires_approval", "prepared_by_user_id", "prepared_at",
+              "approved_by_user_id", "approved_at", "approval_note"} | COMMON
+    ),
+    "student_privacy_request_event": ("*", set()),
+    "student_retention_policy": (
+        "*", {"status", "approval_reference", "approved_by_user_id", "approved_at", "rejected_by_user_id",
+              "rejected_at", "rejection_reason"} | COMMON
+    ),
+    "student_retention_hold": (
+        "*", {"status", "released_by_user_id", "released_at", "release_reason"} | COMMON
+    ),
+    "student_government_id_type": ("*", {"status"} | COMMON),
+    "student_government_identifier": (
+        "*", {"status", "superseded_on", "verification_status", "verification_reference", "verified_by_user_id",
+              "verified_at"} | COMMON
+    ),
+    "student_regulatory_mapping": (
+        "*", {"status", "name", "authority_name", "reporting_context", "fields_json", "effective_from",
+              "effective_to", "basis_reference", "activated_by_user_id", "activated_at"} | COMMON
+    ),
+    "student_duplicate_case": (
+        "*", {"status", "decided_by_user_id", "decided_at", "decision_reason"} | COMMON
+    ),
     "academic_department": ("*", {"department_code", "name", "description", "display_order", "status"} | COMMON),
     "academic_stream": ("*", {"department_id", "department_name_snapshot", "stream_code", "name", "display_order", "status"} | COMMON),
     "academic_level": ("*", {"parent_level_id", "level_code", "name", "display_order", "effective_from", "effective_to", "status"} | COMMON),

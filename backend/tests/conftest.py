@@ -158,6 +158,57 @@ def scratch_table(migrator_engine: Engine) -> Iterator[str]:
 # Every table holding test rows, children first. The permission catalogue is seeded
 # by migration and stays.
 ORGANIZATION_TABLES = (
+    # STUDENT FOUNDATION (children first)
+    "student_government_identifier",
+    "student_government_id_type",
+    "student_regulatory_mapping",
+    "student_privacy_request_event",
+    "student_import_row",
+    "student_identity_match_decision",
+    "student_retention_hold",
+    "student_privacy_request",
+    "student_identity_match_case",
+    "student_consent_decision",
+    "student_retention_policy",
+    "student_processing_purpose",
+    "student_import_job",
+    "student_readmission",
+    "student_certificate_version",
+    "student_certificate",
+    "student_certificate_config",
+    "student_withdrawal",
+    "student_promotion_item",
+    "student_promotion_batch",
+    "student_transfer",
+    "student_eligibility_exception",
+    "student_subject_enrollment",
+    "student_eligibility_rule",
+    "student_enrollment_placement",
+    "student_enrollment",
+    "register_readmission_decision",
+    "general_register_entry",
+    "student_identifier",
+    "school_register_policy",
+    "student_emergency_contact",
+    "student_guardian_relationship",
+    "related_person",
+    "student_duplicate_case",
+    "student_document_version",
+    "student_document",
+    "student_sensitive_detail",
+    "student_personal_detail",
+    "student_identity_version",
+    "student_school_record",
+    "student",
+    # STUDENT FOUNDATION (children first)
+    "student_duplicate_case",
+    "student_document_version",
+    "student_document",
+    "student_sensitive_detail",
+    "student_personal_detail",
+    "student_identity_version",
+    "student_school_record",
+    "student",
     # PRIVACY-LEGAL-001-BE evidence and synthetic document versions (the document and
     # purpose catalogues are seeded by migration and stay).
     "privacy_request_event",
@@ -291,7 +342,9 @@ def _empty_organization_tables(engine: Engine) -> None:
             connection.execute(text("DELETE FROM academic_template WHERE organization_id IS NOT NULL"))
         for table in ORGANIZATION_TABLES:
             if table in present:
-                connection.execute(text(f"DELETE FROM {table}"))
+                # Self-referencing history tables: newest first, so no row outlives its referrer.
+                order = " ORDER BY id DESC" if table in ("general_register_entry", "student_identifier", "student_subject_enrollment", "student_government_identifier") else ""
+                connection.execute(text(f"DELETE FROM {table}{order}"))
 
 
 @pytest.fixture

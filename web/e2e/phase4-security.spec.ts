@@ -238,7 +238,7 @@ test.describe("Phase 4: Cross-Workspace Security, Authorization & Negative Scena
     await pT.goto(`/trusts/${trustId}/support`);
     await pT.getByLabel("Support person’s number").fill(ownerUserId);
     await pT.getByLabel("Why is access needed?").fill("Phase 4 support grant security check");
-    await pT.getByRole("checkbox", { name: "View the organization" }).check();
+    await pT.getByRole("checkbox", { name: "View the organization", exact: true }).check();
     await pT.getByRole("button", { name: "Authorize support access" }).click();
     await expect(pT.getByRole("table", { name: "Support access" })).toBeVisible();
 

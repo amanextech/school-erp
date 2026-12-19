@@ -66,6 +66,18 @@ describe("Sign in", () => {
     );
   });
 
+  it("confirms a sign-out whose marker reaches a form already on screen", async () => {
+    navigation.pathname = "/";
+    navigation.search = new URLSearchParams({ next: "/dashboard" });
+    const api = mockApi();
+    api.data.persona = "signed_out";
+    const view = render(<SessionProvider><Login /></SessionProvider>);
+    await screen.findByLabelText("Password");
+    navigation.search = new URLSearchParams({ signed_out: "1" });
+    view.rerender(<SessionProvider><Login /></SessionProvider>);
+    expect(await screen.findByText("You have signed out.")).toBeTruthy();
+  });
+
   it("shows no sign-out confirmation on an ordinary visit", async () => {
     navigation.pathname = "/platform";
     show(<Login context="platform" />, (a) => (a.data.persona = "signed_out"));

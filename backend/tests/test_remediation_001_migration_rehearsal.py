@@ -9,7 +9,7 @@ from alembic import command
 from sqlalchemy import Engine, inspect, text
 
 from app.db.config import DatabaseSettings
-from tests.test_db_migrations import _head_config, _reset_disposable_schema, _revisions, _tables
+from tests.test_db_migrations import HEAD, _head_config, _reset_disposable_schema, _revisions, _tables
 
 
 def test_populated_0028_to_0034_rehearsal_and_physical_schema(
@@ -217,7 +217,7 @@ def test_populated_0028_to_0034_rehearsal_and_physical_schema(
     command.downgrade(cfg, "0034")
     command.upgrade(cfg, "0035")
 
-    # Reset cleanly back to head 0040 so verify-environment.ps1 post-checks pass
+    # Reset cleanly back to the current head so verify-environment.ps1 post-checks pass.
     _reset_disposable_schema(migrator_engine)
     command.upgrade(cfg, "head")
-    assert _revisions(migrator_engine) == ["0041"]
+    assert _revisions(migrator_engine) == [HEAD]

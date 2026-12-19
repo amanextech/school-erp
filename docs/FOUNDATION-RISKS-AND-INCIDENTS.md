@@ -211,6 +211,34 @@ These are **OPEN technical acceptance concerns** raised by the independent `FOUN
 
 ---
 
+**RISK-007 — Integration not yet qualified (18 December 2026, open).** The `0041` + `0989` merge (`0042`) was unqualified when recorded; see the INT-08 note below. It is not activated on any persistent database. Downgrading through the merge unwinds both chains. See [INTEGRATION-FOUNDATION-BASELINE.md](completed-work/INTEGRATION-FOUNDATION-BASELINE.md).
+
+**INT-08 / INT-08-R1 (18 December 2026).** The `0042` chain was rehearsed on disposable copies of the `0035`, `0041` and `0989` databases; none held Student, guardian, consent or document rows. Before any persistent activation:
+
+1. Run the integrated provisioning **before** migrating (without it `0040` fails with `TRIGGER command denied` and leaves the database half-migrated) and **again after**.
+2. **Never roll back by downgrade.** A refused downgrade stops partway after removing later objects. Restore the verified backup.
+
+**RISK-009 — Hosted CI has not qualified the integrated source (19 December 2026, remediated locally in `INT-09-B`, hosted verification pending).** The single 20-minute backend job is replaced by six database shards with their own MariaDB ([`CI-CD-FOUNDATION.md` §12](CI-CD-FOUNDATION.md)). Not yet run on GitHub: the Linux harness correction, the shard timings and the new file groupings are unproven.
+
+**RISK-008 — Database-wide read for runtime accounts (open).** The application and authority accounts hold `SELECT` on the whole database, including `student_government_identifier` and `student_sensitive_detail`. Privacy for these rests on application authorization; changing the account design needs separate approval.
+
+**Open Product Owner decisions:** retiring academic entities that have active enrollments; historical non-IST institutional configurations; which progression rule applies when several match; raising the Frontend uncovered-operation baseline from 122 to 284.
+
+### `RISK-010` — Account screens lose typed input and success messages while the workspace shell settles (19 December 2026, CORRECTED — accepted by the Product Owner)
+
+- **Finding:** `web/src/components/dashboard/workspace-host.tsx` draws page content in a loading shell, then redraws it in a different shell (and re-keys it when the workspace context arrives). The page is rebuilt, so anything typed or shown before that is lost.
+- **Proof:** a temporary probe held `/auth/me`, typed a current password, released it, and found the field empty.
+- **Effect:** `auth.spec.ts` password change fails with the `seed-workspaces` stack and passes without it (timing); `phase4-security` data-rights submission saves the request but shows no confirmation. `trust-acceptance` AC-10 failed once and passed on rerun; that it has the same cause is not established.
+- **Impact:** usability and test reliability. No data or authorization failure was observed.
+- **Correction (`INT-09-R2`, authorized 19 December 2026):** page content is mounted only once the person is known, and is kept when the first workspace arrives. A change or withdrawal of workspace, a change of person and sign-out still discard it. Separately, the sign-in form now notices the signed-out marker even when it arrives after the form is on screen.
+- **Evidence:** `web/e2e/lifecycle.spec.ts` failed 5/5 before and passed 5/5 after; `web/tests/components/workspace-host.test.tsx` 6/6; `auth` passes on the `seed-workspaces` stack. The single `trust-acceptance` AC-10 failure matches the sign-out race reproduced here, but was not itself captured.
+
+### `RISK-011` — Sign-out refused as "The data was busy" (19 December 2026, CORRECTED — accepted by the Product Owner)
+
+- **Cause (confirmed):** MariaDB deadlock, error 1213. Workspace selection locked the session's `workspace_context` rows and then needed the `auth_session` row for its insert; sign-out locked `auth_session` and then updated those context rows. The same selection path could also issue a context for a session already revoked (unusable, because every use re-checks the session).
+- **Correction (`INT-09-R3`):** `select_workspace_context` locks the active `auth_session` row first and refuses a revoked one (`backend/app/authz/workspaces.py`). No retry, isolation, schema or grant change.
+- **Evidence:** `backend/tests/test_signout_concurrency_risk011.py` reproduced 1213 and the revoked-session context before the fix (2 of 3 failed), 3/3 after; 44 session and workspace tests passed; `dashboard-workspaces` passed twice.
+
 ## Part II — Incident register (preserved source)
 
 ## Incident register

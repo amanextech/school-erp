@@ -14,6 +14,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.authz.permissions import ALL, CATALOGUE
 from app.db.config import DatabaseSettings
+from app.db.migration_graph import BASELINE, HeadState, analyze_heads, single_head
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
@@ -113,6 +114,50 @@ SCHOOL_FOUNDATION_026_TO_034 = {
     "academic_rollover_run",
     "bulk_import_batch",
 }
+# STUDENT FOUNDATION (ASUS 0999 -> 0997)
+STUDENT_FOUNDATION = {
+    "student",
+    "student_school_record",
+    "student_identity_version",
+    "student_personal_detail",
+    "student_sensitive_detail",
+    "student_document",
+    "student_document_version",
+    "student_duplicate_case",
+    "related_person",
+    "student_guardian_relationship",
+    "student_emergency_contact",
+    "register_readmission_decision",
+    "general_register_entry",
+    "student_identifier",
+    "school_register_policy",
+    "student_enrollment",
+    "student_enrollment_placement",
+    "student_subject_enrollment",
+    "student_eligibility_rule",
+    "student_eligibility_exception",
+    "student_transfer",
+    "student_promotion_batch",
+    "student_promotion_item",
+    "student_withdrawal",
+    "student_certificate_config",
+    "student_certificate",
+    "student_certificate_version",
+    "student_readmission",
+    "student_import_job",
+    "student_import_row",
+    "student_identity_match_case",
+    "student_identity_match_decision",
+    "student_processing_purpose",
+    "student_consent_decision",
+    "student_privacy_request",
+    "student_privacy_request_event",
+    "student_retention_policy",
+    "student_retention_hold",
+    "student_government_id_type",
+    "student_government_identifier",
+    "student_regulatory_mapping",
+}
 EVERYTHING = (
     HIERARCHY
     | ACCESS
@@ -125,10 +170,13 @@ EVERYTHING = (
     | {"platform_operator_invitation", "platform_operator_invitation_role", "alembic_version"}
     | {"authorization_clock"}
     | {"organization_legal_profile", "institutional_document_validity"}
+    | STUDENT_FOUNDATION
 )
-HEAD = "0041"
-
 BACKEND = Path(__file__).resolve().parents[1]
+# The current head of this checkout's single history (PAR-003.1). It follows the graph, so
+# new migrations do not need this module edited; tests that mean the historical revision
+# 0035 name BASELINE explicitly instead.
+HEAD = single_head(ScriptDirectory(str(BACKEND / "migrations")))
 DISPOSABLE_0022_X = ["school_0022_unapplied=confirmed", "school_admin_targets=none"]
 
 
@@ -423,7 +471,14 @@ def test_upgrade_to_0005_keeps_suspensions_and_their_history(
 
 def test_history_has_a_single_head() -> None:
     script = ScriptDirectory(str(BACKEND / "migrations"))
+    analysis = analyze_heads(script)
+    assert analysis.state is HeadState.SINGLE, analysis.describe()
     assert script.get_heads() == [HEAD]
+    # The activated baseline is part of every history and is never rewritten.
+    assert script.get_revision(BASELINE).down_revision == "0034"
+    assert {r.revision for r in script.walk_revisions(base="base", head=HEAD)} >= {
+        f"{n:04d}" for n in range(1, 36)
+    }
     assert script.get_bases() == ["0001"]
     assert script.get_revision("0024").down_revision == "0023"
     assert script.get_revision("0023").down_revision == "0022"

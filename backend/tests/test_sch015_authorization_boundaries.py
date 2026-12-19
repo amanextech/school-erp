@@ -17,8 +17,9 @@ from functools import cache
 
 import pytest
 
+from app.authz import service as authz
 from app.authz.context import ScopeType, SupportContext
-from app.authz.permissions import SUPPORT_GRANTABLE
+from app.authz.permissions import CATALOGUE, SUPPORT_GRANTABLE
 from app.errors import ServiceError
 from app.main import create_app
 from app.platform import admin as platform_admin
@@ -42,7 +43,11 @@ PREFIX = "/api/v1/organizations/{organization_id}"
 MARK = "ZZSECRET"
 TODAY = date.today()
 REFUSED = {401, 403, 404}
-ALL_PERMS = tuple(sorted(set(SCHOOL_PERMS) | set(GOV_PERMS)))
+INSTITUTIONAL_PERMS = tuple(sorted(set(SCHOOL_PERMS) | set(GOV_PERMS)))
+STUDENT_PERMS = tuple(sorted(code for code in CATALOGUE if code.startswith("student")))
+# The wrong actors hold every one of these where they do belong, so that a refusal is
+# about their school, organization or time, not about a permission they never had.
+ALL_PERMS = tuple(sorted(set(INSTITUTIONAL_PERMS) | set(STUDENT_PERMS)))
 
 # Path parameter -> the table its id names. Where one name serves two resources, the
 # path segment before it decides.
@@ -65,6 +70,14 @@ TABLES = {
     "document_id": "institutional_document", "version_id": "institutional_document_version",
     "profile_id": "institutional_branding_profile", "scheme_id": "numbering_scheme",
     "person_id": "institutional_person",
+    "student_id": "student",  # STUDENT FOUNDATION
+    "relationship_id": "student_guardian_relationship",
+    "contact_id": "student_emergency_contact",
+    "student_identifier_id": "student_identifier",
+    "register_entry_id": "general_register_entry",
+    "student_enrollment_id": "student_enrollment",
+    "subject_enrollment_id": "student_subject_enrollment",
+    "exception_id": "student_eligibility_exception",
 }
 BY_SEGMENT = {
     ("academic-templates", "template_id"): "academic_template",
@@ -76,7 +89,26 @@ BY_SEGMENT = {
     ("campus-associations", "association_id"): "academic_campus_association",
     ("facility-associations", "association_id"): "academic_facility_association",
     ("policies", "version_id"): "policy_version",
+    ("student-duplicate-cases", "case_id"): "student_duplicate_case",  # STUDENT FOUNDATION
+    ("student-eligibility-rules", "rule_id"): "student_eligibility_rule",
+    ("student-transfers", "transfer_id"): "student_transfer",
+    ("certificates", "certificate_id"): "student_certificate",
+    ("student-imports", "job_id"): "student_import_job",
+    ("student-identity-matches", "case_id"): "student_identity_match_case",
+    ("student-processing-purposes", "purpose_id"): "student_processing_purpose",
+    ("student-privacy-requests", "request_id"): "student_privacy_request",
+    ("student-retention-policies", "policy_id"): "student_retention_policy",
+    ("student-retention-holds", "hold_id"): "student_retention_hold",
+    ("student-government-id-types", "type_id"): "student_government_id_type",
+    ("student-regulatory-mappings", "mapping_id"): "student_regulatory_mapping",
 }
+# Path parameters that are not row ids: a real report kind, a published exchange schema and
+# the first row of the seeded import job.
+PATH_LITERALS = {"entity_type": "ACADEMIC_DEPARTMENT", "kind": "REGISTER", "code": "student.core",
+                 "version": "1", "row_number": "1"}
+# Student documents share the ``document_id`` name with institutional documents.
+STUDENT_DOCUMENT = "student_document"
+STUDENT_EXTRA = {STUDENT_DOCUMENT, "related_person"}
 ENTITY_TYPE = "ACADEMIC_DEPARTMENT"
 # The organization's own lifecycle and first administrator are platform authority.
 PLATFORM_OWNER_OPERATIONS = {"/activate", "/deactivate", "/super-admins/first"}
@@ -149,7 +181,7 @@ class World:
         level = post(f"{d}/levels", {"level_code": "L1", "name": f"{MARK} level"})
         post(f"{d}/streams", {"stream_code": "ST1", "name": f"{MARK} stream"})
         klass = post(f"{d}/classes", {"class_code": "C1", "name": f"{MARK} class", "level_id": level.get("id")})
-        post(f"{d}/sections", {"class_id": klass.get("id"), "section_code": "A", "name": f"{MARK} sec"})
+        section = post(f"{d}/sections", {"class_id": klass.get("id"), "section_code": "A", "name": f"{MARK} sec"})
         subject = post("/subjects", {"subject_code": "ZZS", "name": f"{MARK} subject", "category": "CORE"})
         offering = post(f"{d}/curriculum-offerings", {"subject_id": subject.get("id")})
         group = post(f"{d}/subject-groups", {"group_code": "G1", "name": f"{MARK} group"})
@@ -208,6 +240,55 @@ class World:
         post("/documents", None, data={"category": "AFFILIATION_EVIDENCE", "title": f"{MARK} doc"},
              files={"file": ("c.pdf", PDF_BYTES, "application/pdf")})
         post("/branding-profiles", {"profile_name": f"{MARK} brand", "effective_from": today, "change_reason": MARK})
+        # STUDENT FOUNDATION: two look-alike students, a document for one, and an open case.
+        first = post("/students", {"full_name": f"{MARK} Student", "date_of_birth": "2014-04-04"})
+        twin = post("/students", {"full_name": f"{MARK} Studant", "date_of_birth": "2014-04-04",
+                                  "duplicate_acknowledgement_reason": MARK})
+        if first.get("id"):
+            post(f"/students/{first['id']}/documents", None,
+                 data={"category": "OTHER", "title": f"{MARK} sdoc"},
+                 files={"file": ("s.pdf", PDF_BYTES, "application/pdf")})
+        if twin.get("id"):
+            post(f"/students/{twin['id']}/duplicate-scan", None)
+        if first.get("id"):
+            guardian = post(f"/students/{first['id']}/guardians",
+                            {"new_person": {"full_name": f"{MARK} Guardian", "mobile_number": "+91 90000 00001"},
+                             "relationship_type": "MOTHER"})
+            post(f"/students/{first['id']}/emergency-contacts",
+                 {"new_person": {"full_name": f"{MARK} Contact"}, "relationship_label": "Uncle", "priority": 1})
+        if first.get("id"):
+            for registry, prefix in (("ADMISSION_NO", "ADM-"), ("GR_NO", "GR-")):
+                scheme = post("/numbering-schemes", {"scheme_code": registry[:3], "reference_type": registry,
+                                                     "prefix": prefix, "padding_width": 4, "start_number": 1,
+                                                     "format_pattern": "{PREFIX}{SEQ}", "reset_policy": "NEVER",
+                                                     "effective_from": iso(TODAY - timedelta(days=30))})
+                if scheme.get("id"):
+                    post(f"/numbering-schemes/{scheme['id']}/activate",
+                         {"expected_row_version": scheme.get("row_version", 1)})
+            post(f"/students/{first['id']}/identifiers/allocate", {"registry": "ADMISSION_NO"})
+            post(f"/students/{first['id']}/register", {})
+            post(f"/students/{first['id']}/identifiers/allocate", {"registry": "GR_NO"})
+            # STU-006: a year on the draft configuration, an enrollment and its placement.
+            enrol_year = post("/academic-years", {
+                "year_code": f"{MARK}Y2", "name": f"{MARK}Y2", "starts_on": iso(TODAY + timedelta(days=201)),
+                "ends_on": iso(TODAY + timedelta(days=400)), "academic_config_id": draft["id"]})
+            enrolled = post(f"/students/{first['id']}/enrollments",
+                            {"academic_year_id": enrol_year.get("id"), "started_on": iso(TODAY + timedelta(days=201))})
+            if enrolled.get("id") and klass.get("id"):
+                post(f"/students/{first['id']}/enrollments/{enrolled['id']}/placements",
+                     {"class_id": klass["id"], "section_id": section.get("id")})
+                # STU-IMPL-005: a subject enrollment, an eligibility rule and a waiver of it.
+                if offering.get("id"):
+                    post(f"/students/{first['id']}/enrollments/{enrolled['id']}/subjects",
+                         {"offering_id": offering["id"]})
+                rule = post("/student-eligibility-rules",
+                            {"rule_code": "ZZ-AGE", "name": f"{MARK} rule", "rule_type": "MIN_AGE",
+                             "threshold_years": 60, "allows_exception": True})
+                if rule.get("id"):
+                    post(f"/students/{first['id']}/enrollments/{enrolled['id']}/eligibility-exceptions",
+                         {"rule_id": rule["id"], "reason": MARK})
+        if first.get("id") and twin.get("id"):
+            self._populate_student_records(first["id"], twin["id"])
         post("/numbering-schemes", {"scheme_code": "NS", "reference_type": "CUSTOM", "padding_width": 3,
                                     "start_number": 1, "format_pattern": "{SEQ}", "reset_policy": "NEVER",
                                     "effective_from": today})
@@ -235,9 +316,61 @@ class World:
         post(f"{org}/super-admins/invitations",
              {"invited_email": "zz@invite.test", "expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat()})
 
+    def _populate_student_records(self, first: int, twin: int) -> None:
+        """One real School-1 record behind every other Student route, so a wrong actor is
+        refused on a resource that exists rather than on an invented id."""
+        env, post, today = self.env, self._post, iso(TODAY)
+        # School 1's ids are later offered to School 2's administrator, so School 2 must be
+        # party to none of them: the transfer and the look-alike use a third school.
+        third = post(f"{env.org_url}/schools", {"school_code": "S3", "legal_name": "Synthetic third school",
+                                                "display_name": "Third school"}).get("id")
+        self.first_student = first
+        post("/student-transfers", {"student_id": twin, "destination_school_id": third,
+                                    "effective_on": today, "reason": MARK})
+        # A certificate belongs to a student who has left.
+        leaver = post("/students", {"full_name": f"{MARK} Leaver", "date_of_birth": "2013-02-02"})
+        post(f"/students/{leaver.get('id')}/register", {})
+        post(f"/students/{leaver.get('id')}/identifiers/allocate", {"registry": "ADMISSION_NO"})
+        post(f"/students/{leaver.get('id')}/withdrawal", {"reason": MARK})
+        config = post("/student-certificate-configs",
+                      {"certificate_type": "LEAVING", "title": f"{MARK} certificate",
+                       "field_keys": ["student_name", "school_name", "left_on"]})
+        post(f"/student-certificate-configs/{config.get('id')}/activate",
+             {"approval_reference": MARK, "expected_row_version": config.get("row_version", 1)})
+        scheme = post("/numbering-schemes", {"scheme_code": "CER", "reference_type": "CERTIFICATE",
+                                             "prefix": "TC-", "padding_width": 4, "start_number": 1,
+                                             "format_pattern": "{PREFIX}{SEQ}", "reset_policy": "NEVER",
+                                             "effective_from": iso(TODAY - timedelta(days=30))})
+        post(f"/numbering-schemes/{scheme.get('id')}/activate",
+             {"expected_row_version": scheme.get("row_version", 1)})
+        post(f"/students/{leaver.get('id')}/certificates", {"certificate_type": "LEAVING"})
+        rows = f"full_name,date_of_birth\n{MARK} Imported,2014-05-05\n".encode()
+        post("/student-imports", None, files={"file": ("s.csv", rows, "text/csv")})
+        # A look-alike at the third school gives the identity search something to find.
+        post(f"{env.org_url}/schools/{third}/students",
+             {"full_name": f"{MARK} Student", "date_of_birth": "2014-04-04",
+              "duplicate_acknowledgement_reason": MARK})
+        post(f"/students/{first}/identity-matches/search", {})
+        post("/student-processing-purposes",
+             {"purpose_code": "ZZ_PHOTO", "description": MARK, "lawful_basis": "CONSENT",
+              "policy_reference": MARK, "notice_version": "1"})
+        post("/student-privacy-requests",
+             {"student_id": first, "category": "ACCESS", "requester_kind": "STUDENT", "details": MARK})
+        post("/student-retention-policies",
+             {"data_category": "IDENTITY", "retention_basis": MARK, "retention_days": 365,
+              "clock_start": "SCHOOL_RECORD_END", "effective_from": today})
+        post(f"/students/{first}/retention-holds", {"hold_kind": "INSTITUTIONAL", "reason": MARK})
+        post("/student-government-id-types",
+             {"type_code": "STATEID", "display_name": f"{MARK} id", "authority_name": MARK,
+              "min_length": 4, "max_length": 12, "character_class": "NUMERIC"})
+        post("/student-regulatory-mappings",
+             {"mapping_code": "ZZ-RETURN", "name": f"{MARK} return", "authority_name": MARK,
+              "reporting_context": MARK,
+              "fields": [{"source": "FULL_NAME", "target": "Name", "required": True}]})
+
     def _collect(self) -> dict[str, int]:
         ids = {}
-        for table in set(TABLES.values()) | set(BY_SEGMENT.values()):
+        for table in set(TABLES.values()) | set(BY_SEGMENT.values()) | STUDENT_EXTRA:
             clauses = []
             columns = {row[0] for row in sup.sql(self.sessions, f"SHOW COLUMNS FROM {table}")}
             values = {"o": self.org, "s": self.s1}
@@ -249,12 +382,19 @@ class World:
                 continue
             if "organization_id" in columns:
                 clauses.append("organization_id = :o")
+            if "student_id" in columns and table not in ("student_transfer", "student_certificate"):
+                clauses.append("student_id = :f")
+                values["f"] = self.first_student
             if "school_id" in columns:
                 clauses.append("(school_id = :s OR school_id IS NULL)")
             where = " AND ".join(clauses) or "1 = 1"
             found = sup.sql(self.sessions, f"SELECT MAX(id) FROM {table} WHERE {where}", **values)[0][0]
             if found is not None:
                 ids[table] = found
+        ids["student"] = self.first_student
+        ids["certificate_student"] = sup.sql(
+            self.sessions, "SELECT MAX(student_id) FROM student_certificate WHERE organization_id = :o", o=self.org
+        )[0][0]
         ids["organization_membership"] = self.env.mgr.membership.id
         ids["campus"] = self.env.tenant.campuses[0].id
         ids["school_academic_config"] = sup.sql(
@@ -270,16 +410,23 @@ class World:
         return found[0][0] if found else 1
 
     def fingerprint(self) -> dict[str, tuple]:
-        tables = [r[0] for r in sup.sql(self.sessions, "SHOW TABLES")]
-        return {
-            table: tuple(sup.sql(self.sessions, f"CHECKSUM TABLE {table}")[0])
-            for table in tables
-            if table not in IGNORED_TABLES and not table.startswith("_t_")
-        }
+        tables = [
+            r[0] for r in sup.sql(self.sessions, "SHOW TABLES")
+            if r[0] not in IGNORED_TABLES and not r[0].startswith("_t_")
+        ]
+        rows = sup.sql(self.sessions, "CHECKSUM TABLE " + ", ".join(f"`{t}`" for t in tables))
+        assert len(rows) == len(tables)
+        return {table: tuple(row) for table, row in zip(tables, rows, strict=True)}
 
 
 def table_for(path: str, name: str) -> str | None:
+    if name == "student_id" and "{certificate_id}" in path:
+        return "certificate_student"  # the student who left, not the one still enrolled
     before = path.split("{" + name + "}")[0].rstrip("/").split("/")[-1]
+    if name == "document_id" and "/students/{student_id}/" in path:
+        return STUDENT_DOCUMENT
+    if name == "person_id" and "/related-persons/" in path:
+        return "related_person"
     return BY_SEGMENT.get((before, name)) or TABLES.get(name)
 
 
@@ -297,8 +444,8 @@ class Target:
                 return str(self.organization)
             if name == "school_id":
                 return str(self.school)
-            if name == "entity_type":
-                return ENTITY_TYPE
+            if name in PATH_LITERALS:
+                return PATH_LITERALS[name]
             table = table_for(path, name)
             if table not in self.world.ids:
                 self.unpopulated.add(name)
@@ -313,7 +460,7 @@ class Target:
             table = table_for(path, name)
             if table and table in self.world.ids:
                 ident = self.school if table == "school" else self.world.ids[table]
-                return self.world.row_version(table, ident)
+                return self.world.row_version("student" if table == "certificate_student" else table, ident)
         return self.world.row_version("organization", self.organization)
 
     def value(self, name: str, schema: dict, path: str):
@@ -430,7 +577,12 @@ def sweep(world: World, target: Target, client, headers: dict, *, only=None) -> 
 
 
 def names_a_resource(path: str) -> bool:
-    return bool(set(re.findall(r"\{(\w+)\}", path)) - {"organization_id", "school_id", "entity_type", "template_id"})
+    not_records = {"organization_id", "school_id", "template_id", *PATH_LITERALS}
+    return bool(set(re.findall(r"\{(\w+)\}", path)) - not_records)
+
+
+def student_record_route(path: str) -> bool:
+    return "/student" in path or "/related-persons" in path
 
 
 @pytest.fixture
@@ -443,7 +595,7 @@ def report(findings: dict[str, list[str]]) -> str:
 
 
 def test_the_world_is_populated(world: World) -> None:
-    missing = sorted({t for t in set(TABLES.values()) | set(BY_SEGMENT.values()) if t not in world.ids})
+    missing = sorted({t for t in set(TABLES.values()) | set(BY_SEGMENT.values()) | STUDENT_EXTRA if t not in world.ids})
     assert not world.failed, "\n".join(world.failed)
     assert not missing, f"no real record for: {missing}"
     assert len(operations()) >= 227
@@ -459,8 +611,20 @@ def test_wrong_actors_are_refused_everywhere(sessions: Sessions, world: World) -
     nobody = _client(sessions, member.user_id, "a15-member")
     owner = _client(sessions, sup.platform_of(sessions).actor_user_id, "a15-owner")
 
+    _p, plain, plain_ws = _actor(sessions, env.tenant, "a15plain", INSTITUTIONAL_PERMS, env.s1)
+    # The sibling and the other organization do read Student records of their own.
+    other_school = f"/api/v1/organizations/{other.organization.id}/schools/{other.schools[0].id}"
+    assert sibling.get(f"/api/v1/organizations/{world.org}/schools/{world.s2}/students",
+                       headers=sibling_ws).status_code == 200
+    for route in ("students", "student-reports/REGISTER", "student-reports/REGISTER/export"):
+        own = other_admin.get(f"{other_school}/{route}", headers=other_ws)
+        assert own.status_code == 200 and MARK not in own.text, (route, own.text[:200])
+
     at_a = Target(world, world.org, world.s1)
     findings = {
+        "school 1 staff without any Student permission": sweep(
+            world, at_a, plain, plain_ws, only=lambda m, p, o: student_record_route(p)
+        ),
         "other organization, A's address": sweep(world, at_a, other_admin, other_ws),
         "other organization, A's address, no workspace": sweep(world, at_a, other_admin, {}),
         "other organization, own address, A's ids": sweep(
@@ -525,6 +689,7 @@ def test_expired_delegation_is_refused_everywhere(sessions: Sessions, world: Wor
     client = _client(sessions, delegate.user_id, "a15-delegate")
     headers = _ws(client, world.org, world.s1)
     assert client.get(f"{env.base}/subjects", headers=headers).status_code == 200
+    assert client.get(f"{env.base}/students", headers=headers).status_code == 200
 
     sup.sql(
         sessions,
@@ -535,6 +700,19 @@ def test_expired_delegation_is_refused_everywhere(sessions: Sessions, world: Wor
     wrong = sweep(
         world, Target(world, world.org, world.s1), client, headers,
         only=lambda m, p, o: (m, p.removeprefix(PREFIX)) not in MEMBER_CATALOGUES,
+    )
+    assert not wrong, "\n".join(wrong)
+
+    # A revoked delegation, on the Student routes.
+    revoked = sup.make_person(sessions, env.tenant, "a15revoked")
+    held = sup.give(sessions, env.tenant.context, revoked, worker, env.tenant.schools[0])
+    client = _client(sessions, revoked.user_id, "a15-revoked")
+    headers = _ws(client, world.org, world.s1)
+    assert client.get(f"{env.base}/students", headers=headers).status_code == 200
+    sup.run(sessions, authz.revoke_assignment, env.tenant.context, assignment_id=held.id)
+    wrong = sweep(
+        world, Target(world, world.org, world.s1), client, headers,
+        only=lambda m, p, o: student_record_route(p),
     )
     assert not wrong, "\n".join(wrong)
 

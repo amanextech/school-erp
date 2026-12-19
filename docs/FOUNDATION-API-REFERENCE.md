@@ -1,5 +1,7 @@
 # School ERP — Foundation API Reference (Authentication and Trust)
 
+> **INT-07 (18 December 2026).** The integrated Backend also serves the Student Foundation operations under `/api/v1/organizations/{organization_id}/schools/{school_id}/…`, described in [STUDENT-FOUNDATION-001.md](STUDENT-FOUNDATION-001.md) and `web/tests/contract/openapi.json`. They are Backend-only: no Frontend client exists. Nine component names that both sides used are now module-qualified in the contract; no existing request or response shape changed.
+
 > **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
 
 **Authority:** This is a consolidated implementation handover, not a product decision, approval-policy registry or production release authorization. Original AUTH and TRUST API sections are preserved in full below; any historical statement is subordinate to later approved product decisions and actual route contracts.

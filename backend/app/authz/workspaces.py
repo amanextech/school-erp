@@ -145,6 +145,17 @@ def select_workspace_context(
         raise InvalidInput("SCHOOL workspace requires school_id; TENANT workspace takes none.")
 
     with service_transaction(authority_session):
+        # Sign-out locks the session row and then its context rows. Taking the session row
+        # first here keeps the same order, so the two wait for each other instead of
+        # deadlocking (RISK-011), and no context is issued for a session already revoked.
+        live = authority_session.scalar(
+            select(AuthSession.id)
+            .where(AuthSession.id == auth_session.id, AuthSession.status == ACTIVE)
+            .with_for_update()
+        )
+        if live is None:
+            raise AccessDenied("Not permitted.")
+
         is_operator = (
             authority_session.scalar(
                 select(PlatformOperator.id).where(PlatformOperator.user_id == auth_session.user_id)

@@ -1,0 +1,92 @@
+# Backend verification shared by Fast CI and Full CI (RISK-009).
+# The tests are split by infrastructure/ci-backend-shards.json; each shard provisions,
+# migrates and grants its own disposable MariaDB, so no job shares a database.
+name: Backend verification
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Partition and unit checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.partition.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Verify every test file is in exactly one shard
+        id: partition
+        run: |
+          set -euo pipefail
+          python3 infrastructure/ci_shards.py
+          matrix=$(python3 infrastructure/ci_shards.py --matrix)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+      - name: Setup uv and Python
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.12"
+          python-version: "3.13.18"
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Install backend dependencies (frozen lockfile)
+        working-directory: backend
+        run: uv sync --frozen
+
+      - name: Verify Python version, imports and dependency consistency
+        working-directory: backend
+        run: |
+          uv run --frozen python -c "import sys; print(sys.version); assert sys.version.startswith('3.13.18'), f'Expected Python 3.13.18, got {sys.version}'"
+          uv run --frozen python -c "import fastapi, uvicorn, pydantic; print('fastapi:', fastapi.__version__, 'uvicorn:', uvicorn.__version__, 'pydantic:', pydantic.__version__)"
+          uv pip check
+
+      # Without a database: database tests are skipped here and run in the shards.
+      - name: Run backend tests that need no database
+        working-directory: backend
+        run: uv run --frozen pytest -q
+
+  database:
+    name: Database tests (${{ matrix.shard }})
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.checks.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup uv and Python
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.12"
+          python-version: "3.13.18"
+          enable-cache: true
+          cache-dependency-glob: "backend/uv.lock"
+
+      - name: Install backend dependencies (frozen lockfile)
+        working-directory: backend
+        run: uv sync --frozen
+
+      # A throwaway MariaDB on this runner only: provision, migrate, grant and run this
+      # shard's tests (a skip fails the run). One shard also runs the backup, restore
+      # and restart drills.
+      - name: Verify MariaDB schema, privileges and this shard's tests
+        shell: pwsh
+        env:
+          SHARD: ${{ matrix.shard }}
+          DRILLS: ${{ matrix.drills }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          $files = @(python3 infrastructure/ci_shards.py --files $env:SHARD)
+          if ($LASTEXITCODE -ne 0 -or $files.Count -eq 0) { throw "No test files for shard $env:SHARD." }
+          $arguments = @('-v', '--durations=40') + $files
+          ./infrastructure/verify-environment.ps1 -PytestArgs $arguments -SkipRecoveryDrills:($env:DRILLS -ne 'true')

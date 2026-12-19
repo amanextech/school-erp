@@ -31,6 +31,11 @@ from app.api.trust_governance import router as trust_governance_router
 from app.api.operations import router as operations_router
 from app.api.organizations import router as organizations_router
 from app.api.policies import router as policies_router
+from app.api.student_academic_ops import router as student_academic_ops_router  # STUDENT FOUNDATION
+from app.api.student_governance import router as student_governance_router  # STUDENT FOUNDATION
+from app.api.student_reporting import router as student_reporting_router  # STUDENT FOUNDATION
+from app.api.student_lifecycle import router as student_lifecycle_router  # STUDENT FOUNDATION
+from app.api.students import router as students_router  # STUDENT FOUNDATION
 from app.api.schemas import ErrorResponse
 from app.authn.abuse import (
     InMemorySharedRateLimiterBackend,
@@ -51,6 +56,7 @@ from app.legal import activation as legal_activation
 from app.security_headers import apply_security_headers
 from app.errors import (
     AccessDenied,
+    CodedConflict,
     Conflict,
     InvalidInput,
     LegalRequirement,
@@ -288,6 +294,10 @@ def create_app(
     def _handle_conflict(request: Request, exc: Conflict) -> JSONResponse:
         return _envelope(request, status.HTTP_409_CONFLICT, "CONFLICT", str(exc))
 
+    @app.exception_handler(CodedConflict)
+    def _handle_coded_conflict(request: Request, exc: CodedConflict) -> JSONResponse:
+        return _envelope(request, status.HTTP_409_CONFLICT, exc.reason or "CONFLICT", str(exc))
+
     @app.exception_handler(LegalRequirement)
     def _handle_legal_requirement(request: Request, exc: LegalRequirement) -> JSONResponse:
         # PRIVACY-LEGAL-001-BE: a stable code the frontend can act on (refetch, show notice).
@@ -375,6 +385,13 @@ def create_app(
     app.include_router(legal_api.tenant_router, prefix="/api/v1")
     app.include_router(legal_api.platform_router, prefix="/api/v1")
     app.include_router(platform_api.router, prefix="/api/v1")
+    # STUDENT FOUNDATION (ASUS workstream; keep this block together for integration)
+    # Declared first: "/students/search" must not be read as a student id.
+    app.include_router(student_academic_ops_router, prefix="/api/v1")
+    app.include_router(student_lifecycle_router, prefix="/api/v1")
+    app.include_router(student_governance_router, prefix="/api/v1")
+    app.include_router(student_reporting_router, prefix="/api/v1")
+    app.include_router(students_router, prefix="/api/v1")
     return app
 
 

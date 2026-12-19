@@ -176,7 +176,7 @@ test("Super Administrator registers, verifies email, accepts and builds the Trus
 
   await page.goto(`/trusts/${state.trustA}/roles/new`);
   await page.getByLabel("Role name").fill("School Viewer");
-  await page.getByRole("checkbox", { name: "View the organization" }).check();
+  await page.getByRole("checkbox", { name: "View the organization", exact: true }).check();
   await page.getByRole("checkbox", { name: "View schools" }).check();
   await page.getByRole("button", { name: "Create role" }).click();
   await expect(page.getByRole("heading", { name: "School Viewer" })).toBeVisible();
@@ -196,7 +196,8 @@ test("Super Administrator registers, verifies email, accepts and builds the Trus
     expect((await apiFromPage(page, "GET", `/api/v1/organizations/${state.trustB}`)).status).toBe(403);
   });
   await page.goto(`/trusts/${state.trustB}`);
-  await expect(page.getByText(/not available|don’t have access|do not have access|not found/i).first()).toBeVisible();
+  await expect(page.getByText(/not one of your workspaces|don’t have access|do not have access/i).first()).toBeVisible();
+  await expect(page.getByText("Riverside Trust")).toHaveCount(0);
 });
 
 test("school-scoped staff member sees only the assigned school", async ({ page }) => {
@@ -240,7 +241,7 @@ test("support access is enforced: none by default, granted actions only, while a
   await page.goto(`/trusts/${state.trustA}/support`);
   await page.getByLabel("Support person’s number").fill(String(state.ownerUserId));
   await page.getByLabel("Why is access needed?").fill("Synthetic acceptance check of support access");
-  await page.getByRole("checkbox", { name: "View the organization" }).check();
+  await page.getByRole("checkbox", { name: "View the organization", exact: true }).check();
   await page.getByRole("button", { name: "Authorize support access" }).click();
   await expect(page.getByRole("table", { name: "Support access" })).toBeVisible();
   await shot(page, "18-support-granted");

@@ -137,7 +137,7 @@ test.describe("Phase 3: Trust Foundation & School Foundation Regression", () => 
     // Create custom role "School Admin QA"
     await pA.goto(`/trusts/${trustAId}/roles/new`);
     await pA.getByLabel("Role name").fill("School Admin QA");
-    await pA.getByRole("checkbox", { name: "View the organization" }).check();
+    await pA.getByRole("checkbox", { name: "View the organization", exact: true }).check();
     await pA.getByRole("checkbox", { name: "View schools" }).check();
     await pA.getByRole("checkbox", { name: "Change a school's names and contact details" }).check();
     await pA.getByRole("checkbox", { name: "View campuses and school-campus history" }).check();
@@ -171,14 +171,15 @@ test.describe("Phase 3: Trust Foundation & School Foundation Regression", () => 
     await pA.goto(`/trusts/${trustAId}/support`);
     await pA.getByLabel("Support person’s number").fill(ownerUserId);
     await pA.getByLabel("Why is access needed?").fill("Phase 3 support grant verification");
-    await pA.getByRole("checkbox", { name: "View the organization" }).check();
+    await pA.getByRole("checkbox", { name: "View the organization", exact: true }).check();
     await pA.getByRole("button", { name: "Authorize support access" }).click();
     await expect(pA.getByRole("table", { name: "Support access" })).toBeVisible();
     await shot(pA, "p3-trust-support");
 
     // Cross-Trust isolation: Trustee A cannot read Trust B
     await pA.goto(`/trusts/${trustBId}`);
-    await expect(pA.getByText(/not available|don’t have access|do not have access|not found/i).first()).toBeVisible();
+    await expect(pA.getByText(/not one of your workspaces|don’t have access|do not have access/i).first()).toBeVisible();
+    await expect(pA.getByText(trustBName)).toHaveCount(0);
     expect((await apiFromPage(pA, "GET", `/api/v1/organizations/${trustBId}`)).status).toBe(403);
 
     // Exploratory: Controlled temporary 503 on /schools -> retry recovers + Back/Forward nav
@@ -272,7 +273,7 @@ test.describe("Phase 3: Trust Foundation & School Foundation Regression", () => 
     // Create school-scoped role & invite Principal for School 1 only
     await pT.goto(`/trusts/${trustId}/roles/new`);
     await pT.getByLabel("Role name").fill("Principal Scope Role");
-    await pT.getByRole("checkbox", { name: "View the organization" }).check();
+    await pT.getByRole("checkbox", { name: "View the organization", exact: true }).check();
     await pT.getByRole("checkbox", { name: "View schools" }).check();
     await pT.getByRole("checkbox", { name: "Change a school's names and contact details" }).check();
     await pT.getByRole("checkbox", { name: "View campuses and school-campus history" }).check();

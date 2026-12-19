@@ -15,10 +15,11 @@ from app.academics.extended_service import (
 from app.audit.events import TENANT_SUBJECTS
 from app.authz.permissions import CATALOGUE, DEFAULT_PRINCIPAL_PERMISSIONS
 from app.errors import InvalidInput
+from tests.approved_permissions import APPROVED_PERMISSIONS
 
 
 def test_permissions_unchanged_and_audit_subjects_registered() -> None:
-    assert len(CATALOGUE) == 55
+    assert set(CATALOGUE) == APPROVED_PERMISSIONS
     assert "academic.view" in DEFAULT_PRINCIPAL_PERMISSIONS
     assert "academic.manage" in DEFAULT_PRINCIPAL_PERMISSIONS
     assert "academic_calendar.manage" in DEFAULT_PRINCIPAL_PERMISSIONS

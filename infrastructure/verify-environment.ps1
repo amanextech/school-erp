@@ -6,6 +6,8 @@
 #   .\infrastructure\verify-environment.ps1
 #   .\infrastructure\verify-environment.ps1 -RestoreCheck <dump.sql>
 #
+# -SkipRecoveryDrills stops after the tests. CI uses it on all shards but one.
+#
 # -RestoreCheck also restores that dump here and migrates the copy to head, as a
 # rehearsal before migrating the real database.
 #
@@ -16,7 +18,8 @@
 param(
     [int]$Port = 3317,
     [string]$RestoreCheck,
-    [string[]]$PytestArgs = @('-q')
+    [string[]]$PytestArgs = @('-q'),
+    [switch]$SkipRecoveryDrills
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,10 +50,17 @@ $variables = 'SCHOOL_ERP_CONTAINER', 'SCHOOL_ERP_HOME', 'SCHOOL_ERP_DB_PORT',
     'SCHOOL_ERP_PERSISTENT_MIGRATION_APPROVED',
     'SCHOOL_ERP_PERSISTENT_MIGRATION_TARGET',
     'SCHOOL_ERP_PERSISTENT_BACKUP_VERIFIED'
+# Removes the variable when there is no value. In pwsh on .NET 9, setting an empty
+# value leaves it defined, and `uv --env-file` then does not fill it from the file.
+function Set-EnvironmentValue([string]$Name, [string]$Value) {
+    if ($Value) { Set-Item -LiteralPath "Env:$Name" -Value $Value }
+    else { Remove-Item -LiteralPath "Env:$Name" -ErrorAction SilentlyContinue }
+}
+
 $saved = @{}
 foreach ($variable in $variables) {
     $saved[$variable] = [Environment]::GetEnvironmentVariable($variable)
-    [Environment]::SetEnvironmentVariable($variable, $null)
+    Set-EnvironmentValue $variable ''
 }
 
 function Step([string]$Message) { Write-Host "`n=== $Message" }
@@ -199,69 +209,73 @@ volumes:
     try {
         Invoke-Backend pytest @PytestArgs
     } finally {
-        $env:SCHOOL_ERP_DB_NAME = $null
-        $env:SCHOOL_ERP_RUN_DB_TESTS = $null
-        $env:SCHOOL_ERP_REQUIRE_DB_TESTS = $null
+        Set-EnvironmentValue 'SCHOOL_ERP_DB_NAME' ''
+        Set-EnvironmentValue 'SCHOOL_ERP_RUN_DB_TESTS' ''
+        Set-EnvironmentValue 'SCHOOL_ERP_REQUIRE_DB_TESTS' ''
     }
 
-    Step 'Back up synthetic data, restore it elsewhere, compare'
-    Invoke-Backend python -m tests.seed_restore_drill
-    $before = Get-Fingerprint $devDb
-    docker exec $container sh -c "MYSQL_PWD=`$(cat `$MARIADB_ROOT_PASSWORD_FILE) exec mariadb-dump -uroot --single-transaction --routines --events --result-file=/tmp/backup.sql $devDb"
-    Assert-Success 'Backup'
-    $dump = Join-Path $work 'backup.sql'
-    docker cp "${container}:/tmp/backup.sql" $dump
-    Assert-Success 'Copying the backup'
-    if ((Get-Content $dump -Tail 1) -notmatch 'Dump completed') { throw 'The dump is incomplete.' }
-    Restore-Dump $dump 'school_erp_restore'
-    if ((Get-Fingerprint 'school_erp_restore') -cne $before) { throw 'The restored copy differs.' }
-    Write-Host $before
+    if (-not $SkipRecoveryDrills) {
+        Step 'Back up synthetic data, restore it elsewhere, compare'
+        Invoke-Backend python -m tests.seed_restore_drill
+        $before = Get-Fingerprint $devDb
+        docker exec $container sh -c "MYSQL_PWD=`$(cat `$MARIADB_ROOT_PASSWORD_FILE) exec mariadb-dump -uroot --single-transaction --routines --events --result-file=/tmp/backup.sql $devDb"
+        Assert-Success 'Backup'
+        $dump = Join-Path $work 'backup.sql'
+        docker cp "${container}:/tmp/backup.sql" $dump
+        Assert-Success 'Copying the backup'
+        if ((Get-Content $dump -Tail 1) -notmatch 'Dump completed') { throw 'The dump is incomplete.' }
+        Restore-Dump $dump 'school_erp_restore'
+        if ((Get-Fingerprint 'school_erp_restore') -cne $before) { throw 'The restored copy differs.' }
+        Write-Host $before
 
-    Step 'Recover in place: replace the (disposable) database from the dump and re-grant'
-    Restore-Dump $dump $devDb
-    & (Join-Path $infrastructure 'provision-database.ps1') -DevDatabase $devDb -TestDatabase $testDb
-    Invoke-Backend alembic check
-    if ((Get-Fingerprint $devDb) -cne $before) { throw 'The recovered database differs.' }
-
-    Step 'Data survives a restart'
-    docker restart $container | Out-Null
-    Assert-Success 'Restart'
-    Wait-Healthy
-    if ((Get-Fingerprint $devDb) -cne $before) { throw 'Data changed across a restart.' }
-    Write-Host 'Unchanged after restart.'
-
-    Step 'A damaged backup is detected and fails to restore'
-    $damaged = Join-Path $work 'damaged.sql'
-    $whole = [System.IO.File]::ReadAllText($dump)
-    # The client accepts a file cut between statements or inside a comment, so cut
-    # inside a table definition rather than wherever a fixed fraction happens to land.
-    $table = $whole.IndexOf('CREATE TABLE', [int]($whole.Length * 0.5))
-    if ($table -lt 0) { $table = $whole.LastIndexOf('CREATE TABLE') }
-    if ($table -lt 0) { throw 'The dump has no table definition to cut.' }
-    $cut = $whole.IndexOf(',', $table) + 1
-    [System.IO.File]::WriteAllText($damaged, $whole.Substring(0, $cut), $utf8NoBom)
-    if ((Get-Content $damaged -Tail 1) -match 'Dump completed') { throw 'The truncation was not detected.' }
-    docker cp $damaged "${container}:/tmp/damaged.sql"
-    Assert-Success 'Copying the damaged dump'
-    Invoke-RootSql 'CREATE DATABASE school_erp_damaged;' | Out-Null
-    Invoke-Native { docker exec $container sh -c "$rootClient school_erp_damaged < /tmp/damaged.sql 2>/dev/null" }
-    if ($LASTEXITCODE -eq 0) { throw 'A truncated dump restored without an error.' }
-    Invoke-RootSql 'DROP DATABASE school_erp_damaged;' | Out-Null
-    if ((Get-Fingerprint $devDb) -cne $before) { throw 'The source database changed.' }
-    Write-Host 'Rejected, and the source database is unchanged.'
-
-    if ($RestoreCheck) {
-        Step "Rehearsal: restore $(Split-Path $RestoreCheck -Leaf), then migrate the copy"
-        Restore-Dump $RestoreCheck $devDb
-        Write-Host "Restored as taken:`n$(Get-Fingerprint $devDb)"
-        Update-Schema $devDb
-        Invoke-Backend alembic check
+        Step 'Recover in place: replace the (disposable) database from the dump and re-grant'
+        Restore-Dump $dump $devDb
         & (Join-Path $infrastructure 'provision-database.ps1') -DevDatabase $devDb -TestDatabase $testDb
-        Write-Host "After upgrade:`n$(Get-Fingerprint $devDb)"
+        Invoke-Backend alembic check
+        if ((Get-Fingerprint $devDb) -cne $before) { throw 'The recovered database differs.' }
+
+        Step 'Data survives a restart'
+        docker restart $container | Out-Null
+        Assert-Success 'Restart'
+        Wait-Healthy
+        if ((Get-Fingerprint $devDb) -cne $before) { throw 'Data changed across a restart.' }
+        Write-Host 'Unchanged after restart.'
+
+        Step 'A damaged backup is detected and fails to restore'
+        $damaged = Join-Path $work 'damaged.sql'
+        $whole = [System.IO.File]::ReadAllText($dump)
+        # The client accepts a file cut between statements or inside a comment, so cut
+        # inside a table definition rather than wherever a fixed fraction happens to land.
+        $table = $whole.IndexOf('CREATE TABLE', [int]($whole.Length * 0.5))
+        if ($table -lt 0) { $table = $whole.LastIndexOf('CREATE TABLE') }
+        if ($table -lt 0) { throw 'The dump has no table definition to cut.' }
+        $cut = $whole.IndexOf(',', $table) + 1
+        [System.IO.File]::WriteAllText($damaged, $whole.Substring(0, $cut), $utf8NoBom)
+        if ((Get-Content $damaged -Tail 1) -match 'Dump completed') { throw 'The truncation was not detected.' }
+        docker cp $damaged "${container}:/tmp/damaged.sql"
+        Assert-Success 'Copying the damaged dump'
+        Invoke-RootSql 'CREATE DATABASE school_erp_damaged;' | Out-Null
+        Invoke-Native { docker exec $container sh -c "$rootClient school_erp_damaged < /tmp/damaged.sql 2>/dev/null" }
+        if ($LASTEXITCODE -eq 0) { throw 'A truncated dump restored without an error.' }
+        Invoke-RootSql 'DROP DATABASE school_erp_damaged;' | Out-Null
+        if ((Get-Fingerprint $devDb) -cne $before) { throw 'The source database changed.' }
+        Write-Host 'Rejected, and the source database is unchanged.'
+
+        if ($RestoreCheck) {
+            Step "Rehearsal: restore $(Split-Path $RestoreCheck -Leaf), then migrate the copy"
+            Restore-Dump $RestoreCheck $devDb
+            Write-Host "Restored as taken:`n$(Get-Fingerprint $devDb)"
+            Update-Schema $devDb
+            Invoke-Backend alembic check
+            & (Join-Path $infrastructure 'provision-database.ps1') -DevDatabase $devDb -TestDatabase $testDb
+            Write-Host "After upgrade:`n$(Get-Fingerprint $devDb)"
+        }
     }
 
     $failed = $false
-    Write-Host "`nVERIFIED: clean setup, tests, backup restore and restart."
+    $covered = if ($SkipRecoveryDrills) { 'clean setup and tests (recovery drills not run)' }
+        else { 'clean setup, tests, backup restore and restart' }
+    Write-Host "`nVERIFIED: $covered."
 } finally {
     # Cleanup always runs to the end.
     $ErrorActionPreference = 'Continue'
@@ -276,6 +290,6 @@ volumes:
         Write-Host "Removed the disposable environment $name."
     }
     foreach ($variable in $variables) {
-        [Environment]::SetEnvironmentVariable($variable, $saved[$variable])
+        Set-EnvironmentValue $variable $saved[$variable]
     }
 }

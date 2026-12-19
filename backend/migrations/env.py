@@ -5,9 +5,10 @@ from logging.config import fileConfig
 from alembic import context
 
 from app.db.base import Base
-from app.db.config import migrator_settings
+from app.db.config import EnvironmentClass, environment_class, migrator_settings
 from app.db.engine import create_database_engine
-from app.db.safety import validate_migration_target
+from app.db.migration_graph import HeadState, analyze_heads
+from app.db.safety import UnsafeTargetError, validate_migration_target
 # Importing the model modules registers their tables.
 from app.academics import models as _academic_models  # noqa: F401
 from app.academics import extended_models as _academic_extended_models  # noqa: F401
@@ -29,6 +30,16 @@ from app.documents import models as _document_models  # noqa: F401
 from app.branding import models as _branding_models  # noqa: F401
 from app.numbering import models as _numbering_models  # noqa: F401
 
+# STUDENT FOUNDATION (ASUS workstream; keep this block together for integration)
+from app.students import models as _student_models  # noqa: F401
+from app.students import register_models as _student_register_models  # noqa: F401
+from app.students import enrollment_models as _student_enrollment_models  # noqa: F401
+from app.students import academic_ops_models as _student_academic_ops_models  # noqa: F401
+from app.students import relationship_models as _student_relationship_models  # noqa: F401
+from app.students import lifecycle_models as _student_lifecycle_models  # noqa: F401
+from app.students import governance_models as _student_governance_models  # noqa: F401
+from app.students import regulatory_models as _student_regulatory_models  # noqa: F401
+
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
@@ -37,6 +48,23 @@ if config.config_file_name is not None:
 def include_name(name: str | None, type_: str, parent_names: dict) -> bool:
     # _t_ tables are disposable test objects, not part of the schema.
     return not (type_ == "table" and name is not None and name.startswith("_t_"))
+
+
+def _refuse_ambiguous_persistent_graph(env) -> None:
+    """A persistent database is only ever migrated from one unambiguous history (PAR-003).
+
+    Parallel workstream heads are legitimate on a development branch and are rehearsed on
+    disposable databases, but they are never applied to a persistent database until a
+    reviewed merge revision has integrated them.
+    """
+    if environment_class(env) is EnvironmentClass.DISPOSABLE_VERIFICATION:
+        return
+    analysis = analyze_heads(context.script)
+    if analysis.state is not HeadState.SINGLE:
+        raise UnsafeTargetError(
+            "Refusing to migrate a persistent database from an ambiguous or invalid "
+            f"migration graph. {analysis.describe()}"
+        )
 
 
 def run_offline() -> None:
@@ -52,6 +80,7 @@ def run_online() -> None:
     settings = config.attributes.get("settings") or migrator_settings()
     env = config.attributes.get("env")
     validate_migration_target(settings, env=env)
+    _refuse_ambiguous_persistent_graph(env)
 
     engine = create_database_engine(settings, pooled=False)
     try:

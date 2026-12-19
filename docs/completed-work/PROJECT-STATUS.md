@@ -1,5 +1,9 @@
 # VEENAKSHARA — Current Project Status
 
+> **INT-09-A (19 December 2026): local qualification done, not accepted.** Database rehearsals (`INT-08`) and local Backend, Frontend, and contract checks on the uncommitted integration pass; `INT-09-R2` corrected the lost-input defect (`RISK-010`, acceptance pending); `INT-09-R3` corrected the refused sign-out (`RISK-011`, accepted); `INT-09-B` sharded the CI (`RISK-009`, hosted run pending); no single full-suite run, no hosted CI, nothing activated. Next: Product Owner review, commit and `INT-09-B` hosted CI. Record: [INTEGRATION-FOUNDATION-BASELINE.md](INTEGRATION-FOUNDATION-BASELINE.md).
+
+> **INT-07 (18 December 2026): integration prepared, not accepted.** School, Trust and Student Foundation source is merged (uncommitted) on `integration/foundation-baseline` with candidate merge revision `0042`; 123 permissions. Neither persistent database changed (Acer `0041`, ASUS `0989`). Record: [INTEGRATION-FOUNDATION-BASELINE.md](INTEGRATION-FOUNDATION-BASELINE.md). The sections below describe the state before integration.
+
 **Last Updated:** 2026-12-17 — `0037`–`0041` **activated on `school_erp_dev`** (Trust Foundation Database and Backend milestone closed, `TRUST-015`–`TRUST-019` accepted); `0036` activated earlier the same day, `0029`–`0035` on 16 December. School Foundation is implemented for all 35 activities in Database and Backend and the **Database and Backend milestone is recorded closed by the Product Owner**; risks are retained and **production readiness and Frontend remain outstanding**. Earlier history: [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md).
 
 This is the single authoritative status entry point. "Implemented" describes code; "verified" describes executed tests; "accepted" describes Product Owner acceptance. They are not interchangeable.

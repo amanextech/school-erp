@@ -26,6 +26,7 @@ from app.documents.storage import (
 )
 from app.errors import InvalidInput
 from app.numbering.service import validate_format_pattern
+from tests.approved_permissions import APPROVED_PERMISSIONS
 
 
 def test_permission_catalogue_and_principal_defaults_unchanged() -> None:
@@ -39,7 +40,7 @@ def test_permission_catalogue_and_principal_defaults_unchanged() -> None:
         "numbering.view",
         "numbering.manage",
     }
-    assert len(CATALOGUE) == 55
+    assert set(CATALOGUE) == APPROVED_PERMISSIONS
     assert expected_new.issubset(CATALOGUE.keys())
 
     # New permissions must NOT be added to DEFAULT_PRINCIPAL_PERMISSIONS.

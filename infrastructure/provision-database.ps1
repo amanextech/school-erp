@@ -167,6 +167,30 @@ $authorityWrites = [ordered]@{
     platform_audit_event        = $events.platform_audit_event, ''
     platform_security_event     = $events.platform_security_event, ''
 }
+
+# Workstream grant fragments (PAR-003.3). A workstream that adds tables puts its grants in its
+# own file, infrastructure/grants/<name>.ps1, instead of editing the lists above, so two
+# workstreams never collide in this file. A fragment defines either or both of
+# $appWritesExtra and $authorityWritesExtra in the same `table = insert, update` form. A table
+# named here and above (or in two fragments) is refused rather than silently overridden.
+$fragmentDir = Join-Path $PSScriptRoot 'grants'
+if (Test-Path $fragmentDir) {
+    foreach ($fragment in (Get-ChildItem $fragmentDir -Filter '*.ps1' | Sort-Object Name)) {
+        $appWritesExtra = $null
+        $authorityWritesExtra = $null
+        . $fragment.FullName
+        foreach ($target in @(@($appWrites, $appWritesExtra), @($authorityWrites, $authorityWritesExtra))) {
+            $base, $extra = $target
+            if (-not $extra) { continue }
+            foreach ($table in $extra.Keys) {
+                if ($table -notmatch '^[a-z0-9_]+$') { throw "$($fragment.Name): invalid table name '$table'." }
+                if ($base.Contains($table)) { throw "$($fragment.Name): '$table' already has grants defined." }
+                $base[$table] = $extra[$table]
+            }
+        }
+        Write-Host "Loaded grant fragment $($fragment.Name)."
+    }
+}
 $writers = [ordered]@{ school_erp_app = $appWrites; school_erp_authority = $authorityWrites }
 
 function New-DbPassword {

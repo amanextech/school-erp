@@ -2,6 +2,7 @@
 
 Lock order, followed everywhere so that writers cannot deadlock each other:
 organization rows (ascending id), then user account, then school, then campus.
+Where a sign-in session is involved, its row is locked before anything that hangs from it.
 Locking reads come before the first ordinary read, so that what is read afterwards
 includes whatever the previous lock holder committed.
 

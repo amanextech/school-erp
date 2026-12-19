@@ -50,9 +50,10 @@ def test_the_database_runs_nothing_that_could(migrator_engine: Engine) -> None:
     """No scheduled event, trigger or cascading delete reaches the history."""
     queries = [
         "SELECT COUNT(*) FROM information_schema.events WHERE event_schema = DATABASE()",
-        # The only triggers allowed are the authorization clock's two guards (checked below).
+        # The only triggers allowed are the clock's and the academic templates' guards (checked below).
         "SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = DATABASE()"
-        " AND event_object_table <> 'authorization_clock'",
+        " AND event_object_table NOT IN"
+        " ('authorization_clock', 'academic_template', 'academic_template_version')",
         "SELECT COUNT(*) FROM information_schema.referential_constraints"
         " WHERE constraint_schema = DATABASE() AND delete_rule IN ('CASCADE', 'SET NULL')",
         "SELECT COUNT(*) FROM information_schema.partitions WHERE table_schema = DATABASE()"
@@ -65,7 +66,8 @@ def test_the_database_runs_nothing_that_could(migrator_engine: Engine) -> None:
             " WHERE trigger_schema = DATABASE() ORDER BY trigger_name"
         )).all()
     assert [name for name, _ in guards] == [
-        "authorization_clock_no_delete", "authorization_clock_no_rewind"
+        "academic_template_guard", "academic_template_version_guard",  # 0040
+        "authorization_clock_no_delete", "authorization_clock_no_rewind",
     ]
     for name, body in guards:  # they refuse; they change nothing
         for verb in ("INSERT ", "UPDATE ", "DELETE FROM", "TRUNCATE"):

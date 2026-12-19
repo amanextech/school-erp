@@ -35,6 +35,25 @@ export function useInsideWorkspaceShell(): WorkspaceShellContextValue {
 }
 
 /**
+ * The key of the page content: it changes, and the page is rebuilt from nothing, when the
+ * person or the workspace changes or is withdrawn. Entering the first workspace is not a
+ * change: a page already on screen belongs to the same person and keeps what they typed.
+ */
+function useContentKey(userId: number | null, epoch: number | null): string {
+  const [held, setHeld] = useState({ userId, epoch, entered: epoch !== null, generation: 0 });
+  if (held.userId !== userId || held.epoch !== epoch) {
+    const firstEntry = held.userId === userId && !held.entered && epoch !== null;
+    setHeld({
+      userId,
+      epoch,
+      entered: epoch !== null || (held.userId === userId && held.entered),
+      generation: firstEntry ? held.generation : held.generation + 1,
+    });
+  }
+  return `${userId}-${held.generation}`;
+}
+
+/**
  * Persistent, role-aware shell for all institutional routes (/dashboard, /trusts/*, /account/*).
  * Keeps the Trustee WorkspaceShell mounted across all 12 Trustee sections so the sidebar,
  * header, identity, footer, and session never unmount or flash during navigation.
@@ -49,6 +68,10 @@ export function WorkspaceHost({ children }: { children: ReactNode }) {
   const selectedOrgId = activeInfo?.organizationId ?? chosenOrgId;
 
   const isDashboard = pathname === "/dashboard";
+  const contentKey = useContentKey(
+    status.state === "ready" ? status.me.user.id : null,
+    activeInfo?.epoch ?? null,
+  );
 
   const sessionMe = status.state === "ready" ? status.me : null;
   const me = sessionMe && {
@@ -96,7 +119,8 @@ export function WorkspaceHost({ children }: { children: ReactNode }) {
   }
 
   // Loading state: keep WorkspaceShell rendered on /trusts/* and /account/* so the
-  // layout never flashes from the legacy AppShell to WorkspaceShell.
+  // layout never flashes from the legacy AppShell to WorkspaceShell. The page itself is not
+  // mounted until the person is known: it would be rebuilt then, losing anything typed.
   if (status.state === "loading") {
     if (isDashboard) {
       return <>{children}</>;
@@ -110,7 +134,7 @@ export function WorkspaceHost({ children }: { children: ReactNode }) {
           sidebarLabel="Workspace navigation"
           testId="workspace-loading-shell"
         >
-          <Suspense fallback={<Loading label="Loading" />}>{children}</Suspense>
+          <Loading label="Checking your sign-in" />
         </WorkspaceShell>
       </WorkspaceShellContext.Provider>
     );
@@ -160,7 +184,7 @@ export function WorkspaceHost({ children }: { children: ReactNode }) {
           sidebarLabel="Trust navigation"
           testId="trustee-shell"
         >
-          <div key={`${me.user.id}-${activeInfo?.epoch ?? 0}`}>
+          <div key={contentKey}>
             <LegalStatusBanner />
             <Suspense fallback={<Loading label="Loading" />}>{children}</Suspense>
           </div>
@@ -192,7 +216,7 @@ export function WorkspaceHost({ children }: { children: ReactNode }) {
           sidebarLabel="School navigation"
           testId="school-shell"
         >
-          <div key={`${me.user.id}-${activeInfo?.epoch ?? 0}`}>
+          <div key={contentKey}>
             <LegalStatusBanner />
             <Suspense fallback={<Loading label="Loading" />}>{children}</Suspense>
           </div>
@@ -208,7 +232,7 @@ export function WorkspaceHost({ children }: { children: ReactNode }) {
 
   return (
     <AppShellFrame>
-      <div key={me?.user.id ?? "anon"}>
+      <div key={contentKey}>
         <LegalStatusBanner />
         <Suspense fallback={<Loading label="Loading" />}>{children}</Suspense>
       </div>

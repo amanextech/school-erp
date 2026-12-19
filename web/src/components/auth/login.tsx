@@ -74,9 +74,13 @@ export function Login({ context = "institutional" }: { context?: SignInContext }
   const [denied, setDenied] = useState(false);
   // Arrived here from the sign-out action (AUTH-ROUTING-001-R2: sign-out returns to the
   // entry point); only a confirmation, it changes nothing. GROUP-B-LEGAL-AND-UX-001: it is
-  // read once, then the one-time marker is taken out of the address (keeping any `next`),
+  // remembered, then the one-time marker is taken out of the address (keeping any `next`),
   // so a refresh, a bookmark or a later visit never shows an old confirmation again.
-  const [signedOut] = useState(() => params.get(SIGNED_OUT_PARAM) === "1");
+  // The marker can also arrive after the form is on screen (another request noticed the
+  // ended session first and brought the person here), so it is noticed whenever it appears.
+  const marked = params.get(SIGNED_OUT_PARAM) === "1";
+  const [signedOut, setSignedOut] = useState(marked);
+  if (marked && !signedOut) setSignedOut(true);
   useEffect(() => {
     if (!params.has(SIGNED_OUT_PARAM)) return;
     const rest = new URLSearchParams(params.toString());

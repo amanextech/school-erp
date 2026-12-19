@@ -214,6 +214,10 @@ class CurriculumOffering(Tracked, Base):
             name="fk_curr_offering_section",
         ),
         UniqueConstraint("organization_id", "school_id", "config_id", "id", name="uq_curr_offering_scope"),
+        # Lets student subject enrollments prove the subject they record is the offering's subject.
+        UniqueConstraint(
+            "organization_id", "school_id", "config_id", "id", "subject_id", name="uq_curr_offering_scope_subject"
+        ),
         UniqueConstraint(
             "organization_id",
             "school_id",

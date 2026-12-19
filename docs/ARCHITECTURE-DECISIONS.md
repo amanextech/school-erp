@@ -741,3 +741,36 @@ Authorised by the Product Owner sending the `SCH-FE-013-R1` assignment.
 
 6. **`DEC-PROG-001` (APPROVED 18 December 2026, `SCH-FE-013-R2`):** for cycle detection, a rule naming no destination stream may be followed by a general rule or a rule for any stream of its destination class, when that class allows streams. This assigns no stream to any student.
 7. **`DEC-PROG-002` (APPROVED 18 December 2026, `SCH-FE-013-R2`):** a class cannot stop allowing streams while a draft rule, or a rule in effect or to come, names one of its streams. Ended, retired and cancelled rules are kept unchanged and do not block. Nothing is retired or rewritten automatically.
+
+## INT-D01 — Temporary Frontend coverage baseline for Student operations (19 December 2026, APPROVED, applied under `INT-09-A`)
+
+- The uncovered-operation baseline rises temporarily from 122 to 284 by exactly the 162 operations listed in [INT-07-UNCOVERED-STUDENT-OPERATIONS.md](completed-work/INT-07-UNCOVERED-STUDENT-OPERATIONS.md).
+- It records pending Student Frontend integration. It does not waive Backend verification, and the coverage guard is unchanged.
+- The list shrinks during Student Frontend development: each entry is removed in the change that implements its client call.
+
+## INT-D02 — Retirement of academic entities with active enrollments (19 December 2026, APPROVED, NOT IMPLEMENTED)
+
+- An academic entity (year, class, section, stream, campus assignment) must not be retired where that would invalidate an active student enrollment or a necessary current academic association.
+- Historical records and relationships are preserved.
+- Today retirement does not check enrollments. A separate implementation assignment is required before Student Foundation acceptance.
+
+## INT-D03 — Institutional time for Student records (19 December 2026, APPROVED, implementation pending)
+
+- The approved IST institutional policy (`DEC-IST-001`) applies consistently. Existing timestamps are preserved.
+- A historical non-IST configuration is corrected only through an explicit, controlled correction, never by silently altering historical data.
+- Today Student history and reports use IST while School code uses the stored zone. A separate implementation assignment is required before Student Foundation acceptance.
+
+## INT-D04 — Progression rule precedence (19 December 2026, APPROVED, NOT IMPLEMENTED)
+
+- An explicitly applicable stream-specific rule is preferred, then the approved default rule.
+- Unresolved ambiguity is rejected. The oldest rule is never silently selected.
+- Today the oldest rule is the last fallback. A separate implementation assignment is required before Student Foundation acceptance.
+
+## Development directories after integration acceptance (19 December 2026, APPROVED, not yet performed)
+
+| Directory | Repository role | Branch | Claude account |
+|---|---|---|---|
+| `D:\School-ERP\Main` | Primary repository | `main` | Personal |
+| `D:\School-ERP\Student` | Linked worktree | Dedicated feature branch | Second |
+
+Both start from the accepted integrated baseline. There are no `Workstream-A` or `Workstream-B` directories, and no further ASUS synchronization. No directory is moved during `INT-09`.

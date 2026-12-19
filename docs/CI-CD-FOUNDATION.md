@@ -11,13 +11,16 @@ For current implementation, verification, and blocker status, see [docs/complete
 
 ## 1. Fast CI vs. Full CI
 
-| Aspect | Fast CI (`.github/workflows/fast-ci.yml`) | Full CI (`.github/workflows/full-ci.yml`) |
+| Aspect | Fast CI (`fast-ci.yml`) | Full CI (`full-ci.yml`) |
 | --- | --- | --- |
-| Purpose | Rapid feedback on `feature/**` branch pushes | Complete independent verification before merging to `main` |
+| Purpose | Feedback on `feature/**` pushes | Verification before merging to `main` |
 | Triggers | `push` to `feature/**`, `workflow_dispatch` | `pull_request` targeting `main`, `workflow_dispatch` |
-| Scope | Path-filtered (`web/**`; `backend/**`, `infrastructure/**`, `database/**`); runs both on shared/CI config changes (`.github/**`, `.gitattributes`, `.gitignore`) or manual dispatch; skips application builds on docs-only changes | Always runs both `frontend` and `backend` jobs in parallel regardless of changed paths |
-| Concurrency | `fast-ci-${{ github.ref }}` (`cancel-in-progress: true`) | `full-ci-${{ github.event.pull_request.number \|\| github.ref }}` (`cancel-in-progress: true`) |
-| Reporting | `Fast CI Outcome` summary job distinguishing Passed, Failed, and Intentionally Skipped | Independent job pass/fail + dynamic `$GITHUB_STEP_SUMMARY` tables (`Passed`, `Failed`, `Skipped`, `Not implemented`) |
+| Scope | Path-filtered; both areas on CI or repository configuration changes and on manual dispatch | Always both areas |
+| Backend | Reusable `backend-verification.yml` | The same |
+| Concurrency | `cancel-in-progress: true` per ref | `cancel-in-progress: true` per pull request or ref |
+| Outcome | `Fast CI Outcome`: fails on a failed, cancelled or unexpectedly skipped required job; reports intentional skips | `Full CI Outcome`: fails unless frontend and backend both succeed |
+
+`integration/**` has no push trigger. An integration branch is qualified by dispatching Full CI on it (§12).
 
 ## 2. Fast CI Change Detection
 
@@ -44,14 +47,12 @@ The following versions are recorded in the approved CI foundation documentation.
 2. `pnpm exec next typegen` — generates `.next/types` and `.next/dev/types` (required on clean checkouts for Next.js route/layout types such as `LayoutProps` before running `tsc`).
 3. `pnpm exec tsc --noEmit` — TypeScript type checking.
 4. `pnpm lint` — ESLint validation (`eslint-config-next`).
+4a. `pnpm exec vitest run` — contract, design-system and component tests (Fast and Full CI).
 5. `pnpm build` — Next.js production build.
 
-### Backend (`backend/`)
-1. `uv sync --frozen` — verifies `uv.lock` consistency and installs Python dependencies reproducibly.
-2. Python version check — asserts `sys.version.startswith('3.13.18')`.
-3. Core import & dependency check — imports `fastapi`, `uvicorn`, `pydantic` and runs `uv pip check`.
-4. Conditional test suite — when `backend/tests/` contains `test_*.py` or `*_test.py` files, CI verifies `pytest` is explicitly declared and locked in `backend/pyproject.toml` and `backend/uv.lock` (failing clearly if missing) and runs `uv run --frozen pytest`; otherwise reports `Not implemented`. Database tests are skipped in this step.
-5. MariaDB verification — `infrastructure/verify-environment.ps1` (`pwsh`) starts a disposable `mariadb:11.8.10` container on the runner with run-specific credentials, provisions, migrates, applies grants, confirms there is no network root account, runs **every** test (any skip fails the run), checks model/schema drift, backs up and restores synthetic data, restarts, confirms a damaged backup is rejected, and removes the container. It never connects to a local, staging or production database.
+### Backend (`backend-verification.yml`, called by both workflows)
+1. **Partition and unit checks:** `python3 infrastructure/ci_shards.py` (every test file in exactly one shard), `uv sync --frozen`, Python 3.13.18, core imports, `uv pip check`, then `uv run --frozen pytest` without a database (database tests skip).
+2. **Database tests, one job per shard:** `infrastructure/verify-environment.ps1` starts its own disposable `mariadb:11.8.10`, provisions, migrates, grants, checks there is no network root account, runs `alembic check` and the shard's test files (any skip fails the run), and removes the container. The `migrations-privileges` shard also runs the backup, restore, restart and damaged-backup drills; the others pass `-SkipRecoveryDrills`.
 
 ## 5. Caching Strategy
 
@@ -67,9 +68,10 @@ The following versions are recorded in the approved CI foundation documentation.
 
 ## 7. Timeouts
 
-- `detect-changes` & `ci-summary` (Fast CI): `5` minutes
-- `frontend`: `15` minutes
-- `backend`: `20` minutes
+- `detect-changes`, outcome jobs: 5 minutes
+- `frontend`: 15 minutes
+- backend `checks`: 10 minutes
+- each database shard: 35 minutes (about 12 minutes of pytest estimated, plus setup; the margin allows for a slower hosted runner)
 
 ## 8. Running Equivalent Checks Locally
 
@@ -134,3 +136,45 @@ Before accepting M1A migrations, ensure `backend/` and relevant `database/` chan
 ## CI reconciliation — 10 December 2026
 
 The current workflow definitions have not been independently executed in this documentation pass. Claude GIT-AUDIT-001 reported missing frontend Vitest in Fast/Full CI and a potential compatibility concern for the new per-run disposable-identity harness on Linux. **GIT-RECON-001 (completed):** the tracked workflows do not run Vitest, and the per-run disposable-identity harness has not yet been exercised by `pwsh` on a hosted Linux runner; both remain open and any workflow change needs separate authorization. Antigravity's `school-erp-verify-7a1fdff0` report (1,203 passed) was confirmed as a local Windows run against the current source. Do not claim a hosted run passed without its run ID and logs.
+
+---
+
+## 12. INT-09-B: sharded backend verification (19 December 2026, `RISK-009`)
+
+**Status: written and validated locally; not yet run on GitHub.**
+
+### Previous configuration
+One backend job (20-minute limit) ran pytest without a database and then every test against one disposable MariaDB. Fast CI omitted Vitest. Full CI had no outcome job.
+
+Hosted history: the `feature/student-foundation` pushes all failed, before any time limit. Two causes read from the logs: a unit assertion on the permission count (`111 == 43`, not present on the integrated source) and, on Linux, `Missing database configuration` during the first disposable migration. The second is attributed to `pwsh` on .NET 9 leaving variables set but empty, which `uv --env-file` does not override; `verify-environment.ps1` and `invoke-disposable-migration.ps1` now remove them. This is not yet confirmed on a Linux runner.
+
+### Partition
+`infrastructure/ci-backend-shards.json` lists 117 test files, 2581 collected tests. A new or renamed test file fails the `checks` job until it is listed. Files within a shard run in alphabetical order. Migration, grant and schema tests stay together.
+
+| Shard | Files | Tests | Tests with measured time | Estimated pytest minutes |
+| --- | --- | --- | --- | --- |
+| `migrations-privileges` (also runs recovery drills) | 24 | 1173 | 75 | 11.6 |
+| `application-1` | 12 | 366 | 49 | 11.6 |
+| `application-2` | 22 | 237 | 189 | 11.6 |
+| `application-3` | 23 | 224 | 125 | 11.6 |
+| `application-4` | 17 | 193 | 161 | 11.6 |
+| `application-5` | 20 | 388 | 258 | 11.6 |
+
+Times come from the `INT-08`, `INT-08-R1` and `INT-09` JUnit reports. Tests without a report are estimated (2 s each; 0.2 s for `test_db_privileges`, 0.1 s for unit files). Rebalance from the `--durations=40` output of the first hosted run.
+
+- **`migrations-privileges`:** `test_db_connection` (5), `test_db_migrations` (35), `test_db_privileges` (946), `test_db_safety` (17), `test_db_transactions` (4), `test_foundation_fix_002` (17), `test_migration_graph` (18), `test_org_campus_api` (2), `test_org_schema` (13), `test_platform_batch4_004` (2), `test_query_budget_health001` (2), `test_remediation_001_migration_rehearsal` (1), `test_residual_003_migrations` (10), `test_sch_fe_013_r1` (12), `test_sch_fe_013_r2` (15), `test_sch_fe_018_r1` (7), `test_sch_policy_001` (4), `test_school_0022_candidate` (4), `test_school_foundation_008_r1` (3), `test_school_foundation_009` (3), `test_security_foundation_001` (22), `test_sole_admin_recovery` (26), `test_student_academic_ops_r1` (3), `test_student_migrations` (2)
+- **`application-1`:** `test_access_identity` (11), `test_auth_sec_002_unit` (8), `test_authorization_clock_concurrency` (10), `test_org_boundaries` (247), `test_org_organization` (13), `test_platform_audit_remediation_001` (10), `test_residual_003_remediation` (20), `test_residual_003_runtime_proof` (14), `test_route_security_structural` (7), `test_sch027_history_integrity` (9), `test_school_foundation_006` (3), `test_student_academic_ops` (14)
+- **`application-2`:** `test_access_platform` (21), `test_authn_unit` (16), `test_authority_alignment_001` (10), `test_org_isolation` (14), `test_org_school` (11), `test_platform_batch2_002` (5), `test_platform_cli_unit` (5), `test_sch015_authorization_boundaries` (7), `test_sch_fe_011_r1` (7), `test_school_foundation_002_unit` (8), `test_school_foundation_006_unit` (2), `test_school_foundation_007_r2` (1), `test_school_foundation_007_unit` (7), `test_school_foundation_009_unit` (2), `test_school_foundation_010` (3), `test_school_permissions` (14), `test_school_remediation_unit` (10), `test_sec_foundation_001_unit` (69), `test_student_lifecycle` (14), `test_trust019_branding` (5), `test_trust_api_unit` (6), `test_turnstile_provider` (0)
+- **`application-3`:** `test_audit_retention` (5), `test_auth_context` (9), `test_config` (7), `test_consolidated_remediation_001` (6), `test_delivery_capture_unit` (15), `test_foundation_closure_002` (18), `test_platform_batch3_003` (4), `test_platform_operations_001` (7), `test_residual_002_governance_documents` (10), `test_sch024_curriculum_hierarchy` (17), `test_sch_fe_024_r1` (5), `test_sch_policy_002` (7), `test_school_foundation_003_unit` (10), `test_school_foundation_005` (5), `test_school_foundation_005_unit` (5), `test_school_foundation_008` (2), `test_school_foundation_008_unit` (3), `test_school_foundation_010_r1` (4), `test_school_foundation_010_unit` (2), `test_student_governance` (29), `test_student_relationships` (13), `test_students_foundation` (16), `test_trust_api` (25)
+- **`application-4`:** `test_auth_maintenance` (3), `test_delegation_lifecycle` (22), `test_foundation_fix_001` (25), `test_org_campus` (8), `test_platform_completion_001_be` (2), `test_platform_owner_invariant` (24), `test_residual_002_takeover_verification` (6), `test_sch014_approval_precedence` (7), `test_school_foundation_007_r1` (4), `test_school_foundation_009_r1` (3), `test_session_concurrency_rel001` (4), `test_student_register` (15), `test_student_reporting` (16), `test_suspension_review` (20), `test_trust016_governance_register` (14), `test_trust017_documents` (13), `test_trust018_templates` (7)
+- **`application-5`:** `test_academic_foundation` (5), `test_academic_foundation_unit` (3), `test_access_escalation` (33), `test_access_roles` (34), `test_access_support` (34), `test_audit_records` (29), `test_authn_accounts` (20), `test_authn_db` (9), `test_authorization_clock_regression` (33), `test_delegated_authority` (25), `test_emergency_suspension` (29), `test_org_assignments` (21), `test_platform_account_001` (5), `test_privacy_legal_001` (24), `test_privacy_legal_001_unit` (28), `test_sch027_historical_calendar` (14), `test_school_foundation_007` (5), `test_signout_concurrency_risk011` (3), `test_student_enrollment` (10), `test_trust015_legal_entity` (24)
+
+### Browser journeys
+No workflow requires them, and `INT-09-B` added none. They are run with `infrastructure/e2e-environment.ps1`. Specs share seeded accounts and state: run one spec file per stack. `dashboard-workspaces`, trust activation, `progression` and `school-ist` failed in shared runs and passed alone. `auth` with `seed-workspaces` and `lifecycle` with `seed-workspaces` were verified in `INT-09-R3`.
+
+### Hosted qualification procedure
+Needs Product Owner authorization for each Git write.
+1. Commit on `integration/foundation-baseline` (it completes the pending merge) and push the branch. No workflow starts from this push.
+2. `gh workflow run full-ci.yml --ref integration/foundation-baseline`
+3. `gh run list --workflow full-ci.yml --branch integration/foundation-baseline`, then `gh run watch <run-id>`.
+4. Accept only if `Full CI Outcome` succeeds: frontend, `checks` and all six shards. Record the run ID, shard durations and test counts, then close `RISK-009`.

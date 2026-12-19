@@ -33,6 +33,7 @@ from tests import org_support as sup
 from tests.audit_support import writes_failing
 from tests.authn_support import FakeIdentityAdapter
 from tests.org_support import Sessions
+from tests.approved_permissions import APPROVED_PERMISSIONS
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
@@ -1255,7 +1256,7 @@ def test_roles_permissions_and_assignments_lifecycle_and_ceilings(
     # List permissions & initial system role.
     perms = client.get(f"/api/v1/organizations/{org_a}/permissions")
     assert perms.status_code == 200
-    assert perms.json()["total"] == 55  # Full institutional permission catalogue at head 0041
+    assert perms.json()["total"] == len(APPROVED_PERMISSIONS)  # the whole approved catalogue
 
     roles_list = client.get(f"/api/v1/organizations/{org_a}/roles")
     assert roles_list.status_code == 200

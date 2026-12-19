@@ -21,7 +21,7 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from app.db.config import DatabaseSettings
 from tests import org_support as sup
 from tests.org_support import Sessions
-from tests.test_db_migrations import _head_config, _reset_disposable_schema, _revisions, _tables, fresh_pools  # noqa: F401
+from tests.test_db_migrations import HEAD, _head_config, _reset_disposable_schema, _revisions, _tables, fresh_pools  # noqa: F401
 from tests.test_residual_002_governance_documents import _actor
 
 CANDIDATES = ("0029", "0030", "0031", "0032", "0033", "0034")
@@ -307,7 +307,7 @@ def test_representative_0028_records_survive_the_candidate_upgrade_and_a_partial
     assert _rows(migrator_engine, columns) == before
 
     command.upgrade(cfg, "head")
-    assert _revisions(migrator_engine) == ["0041"]
+    assert _revisions(migrator_engine) == [HEAD]
     command.check(cfg)
     after = _rows(migrator_engine, columns)
     for table, rows in before.items():
@@ -341,7 +341,7 @@ def test_0026_cannot_be_downgraded_and_a_backup_restores_the_partial_ddl(
     assert _revisions(migrator_engine) == ["0026"]
     assert _schema(migrator_engine) == backup["ddl"]
     command.upgrade(cfg, "head")
-    assert _revisions(migrator_engine) == ["0041"]
+    assert _revisions(migrator_engine) == [HEAD]
     command.check(cfg)
 
 
@@ -399,8 +399,8 @@ def test_0036_preserves_rules_enforces_its_checks_and_refuses_to_lose_its_data(
             rule_code="R36", target_kind="K", action_code="A",
         )
 
-    command.upgrade(cfg, "head")
-    command.check(cfg)
+    # The Acer tip, so that the downgrades below walk one history. Head is checked at the end.
+    command.upgrade(cfg, "0041")
     assert _revisions(migrator_engine) == ["0041"]
     command.downgrade(cfg, "0036")  # 0037 holds nothing here, so it is lossless; the rest examines 0036 alone
     assert _revisions(migrator_engine) == ["0036"]
