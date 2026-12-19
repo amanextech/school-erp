@@ -247,6 +247,20 @@ These are **OPEN technical acceptance concerns** raised by the independent `FOUN
 - **Correction:** `set_committed_value` updates the loaded object without opening a transaction (`backend/app/authn/service.py`). The recorded value, the idle and absolute expiry checks and authorization are unchanged.
 - **Evidence:** `backend/tests/test_session_activity_touch_risk012.py`: 4 of 5 failed before the fix (direct lookup, sign-out, workspace selection, session revocation), 5/5 after. The affected authentication, session and workspace tests, including `RISK-011`, passed: 332 in a disposable database. The new test is in CI shard `application-5`; the partition guard passes (119 files). Not yet run by hosted CI, and sign-out was not re-checked in the running application.
 
+### `RISK-SF-010` — School compliance records: operations missing from the Backend (19 December 2026, OPEN)
+
+- **Found:** `SCH-FE-021-022-029`, building the screens against the current API.
+- **Gaps:** no removal of affiliation evidence links; no School document metadata correction; no configurable document requirements; no reminder delivery; identifier values returned unmasked to `school_regulatory.view` holders.
+- **Effect:** `SCH-029` is partial; a mistaken evidence link stays on record; a mistaken document detail needs a new record.
+- **Handling:** Product Owner to build or defer. The Frontend offers no substitute.
+- **Update, 19 December 2026 (`SCH-FE-021-022-029-R1`):** removal, correction, requirements and masking are implemented and focused-verified in the working tree (`DEC-COMP-001`–`006`). Reminder delivery is an approved deferral (`DEC-COMP-003`, depends on `OPS-003`), not a defect. **Remains OPEN** until migration `0043` is reviewed and activated and the work is accepted.
+- **Activation coupling:** this code reads new columns of `institutional_document_link`, so it must not run against a database at `0042`: affiliation, committee and Trust document links would fail. Migrate and apply the grants together with the code.
+- **Update (`SCH-FE-021-022-029-R2`):** institutional identifier reads (School profile, regulatory profile, Trust legal entity) depend on `0043` too, so a controlled service stop is required ([runbook](MIGRATION-0043-ACTIVATION-RUNBOOK.md)). Two duplicate-link races were reproduced and fixed. Remains OPEN: independent review, activation and acceptance outstanding.
+- **Observed, not changed (Product Owner to decide):** Trust documents have no verification operation; a committee appointment accepts the same document twice; `TAX_80G`, `TAX_12A`, `FCRA_REG_NO` and `CSR1_REG_NO` identifiers are not masked (outside the approved list).
+- **Correction (`SCH-FE-021-022-029-R3`):** the `R2` note that production scanning is not enforced was **wrong**. Production and staging enforce it (fail-closed: uploads are refused without a scanner and only `CLEAN` content is used). Development and test accept `UNSCANNED`, labelled as such. **No scanner adapter and no production document storage provider exist**, so documents cannot be uploaded in a strict environment until both are provisioned; this is not production readiness. An unset `SCHOOL_ERP_ENV` means development, so every deployment must set it.
+- **Fixed (`R3`):** duplicate committee appointment evidence (the `R2` item above), and requirement evidence linking accepted an unscanned file where scanning is enforced (it could not satisfy the requirement).
+- **Open for the Product Owner (`R3`):** whether `TAX_80G`, `TAX_12A`, `FCRA_REG_NO` and `CSR1_REG_NO` are public or sensitive. In particular, confirm from a real certificate whether an 80G or 12A registration number contains the holder's PAN: if it does, showing it unmasked discloses the PAN. Not verified from public sources.
+
 ## Part II — Incident register (preserved source)
 
 ## Incident register

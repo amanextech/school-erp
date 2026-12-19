@@ -21,6 +21,7 @@ BASELINE_PERMISSIONS = frozenset({
     "committee.manage",
     "committee.view",
     "document.download",
+    "document_requirement.manage",
     "document.manage",
     "document.verify",
     "document.view",

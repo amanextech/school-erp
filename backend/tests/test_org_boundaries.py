@@ -124,7 +124,7 @@ def test_application_routes_and_administrative_authentication() -> None:
     from fastapi.routing import APIRoute
     from fastapi.testclient import TestClient
 
-    from app.api import academic_planning, academics, extended_academics, facilities, foundation_ops, governance, legal, legal_entity, operations, trust_documents, trust_governance, trust_branding, trust_templates, organizations, platform, policies, student_academic_ops, student_governance, student_lifecycle, student_reporting, students
+    from app.api import academic_planning, academics, compliance, extended_academics, facilities, foundation_ops, governance, legal, legal_entity, operations, trust_documents, trust_governance, trust_branding, trust_templates, organizations, platform, policies, student_academic_ops, student_governance, student_lifecycle, student_reporting, students
     from app.api.auth import auth_router
     from app.api.dependencies import require_authenticated_session
     from app.main import create_app
@@ -159,7 +159,20 @@ def test_application_routes_and_administrative_authentication() -> None:
         "/api/v1/organizations/{organization_id}/schools/{school_id}/campuses/{campus_id}": {"GET"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/governing-principals": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/documents": {"GET", "POST"},
-        "/api/v1/organizations/{organization_id}/schools/{school_id}/documents/{document_id}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/documents/{document_id}": {"GET", "PATCH"},
+        "/api/v1/organizations/{organization_id}/document-requirements": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/document-requirements/{requirement_id}/supersede": {"POST"},
+        "/api/v1/organizations/{organization_id}/document-requirements/{requirement_id}/activate": {"POST"},
+        "/api/v1/organizations/{organization_id}/document-requirements/{requirement_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/document-requirements": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/document-requirements/{requirement_id}/supersede": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/document-requirements/{requirement_id}/activate": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/document-requirements/{requirement_id}/retire": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/document-compliance": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/document-requirements/{requirement_id}/evidence": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/document-requirement-evidence/{link_id}/remove": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/documents/responsible-officers": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/affiliations/{affiliation_id}/documents/{link_id}/remove": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/documents/{document_id}/versions": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/documents/{document_id}/verify": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/documents/{document_id}/download": {"GET"},
@@ -641,7 +654,7 @@ def test_application_routes_and_administrative_authentication() -> None:
         for method in methods
     }
     authenticated = set()
-    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, legal_entity.router, trust_documents.router, trust_governance.router, trust_branding.router, trust_branding.school_router, trust_templates.router, trust_templates.school_router, operations.router, platform.router, legal.tenant_router, legal.platform_router, auth_router, students.router, student_academic_ops.router, student_lifecycle.router, student_governance.router, student_reporting.router):
+    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, legal_entity.router, trust_documents.router, trust_governance.router, trust_branding.router, trust_branding.school_router, trust_templates.router, trust_templates.school_router, operations.router, compliance.school_router, compliance.trust_router, platform.router, legal.tenant_router, legal.platform_router, auth_router, students.router, student_academic_ops.router, student_lifecycle.router, student_governance.router, student_reporting.router):
         for route in router.routes:
             if not isinstance(route, APIRoute):
                 continue

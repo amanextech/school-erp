@@ -54,6 +54,8 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "document.manage": ("Upload, version, link and retire institutional documents", True),
     "document.download": ("Download institutional document file bytes", True),
     "document.verify": ("Record verification status on compliance documents", True),
+    # SCH-029-R1: defining what is required is policy, not document handling. Not in the Principal bundle.
+    "document_requirement.manage": ("Define, activate, supersede and retire compliance document requirements", True),
     "branding.view": ("View institutional branding profiles", True),
     "branding.manage": ("Manage and activate institutional branding profiles", True),
     "numbering.view": ("View reference-number schemes and non-consuming previews", True),

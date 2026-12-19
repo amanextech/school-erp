@@ -91,6 +91,8 @@
 - **Support grants (implemented vs future):** implemented — customer-side grant/withdrawal, 7-day maximum, grant-bound enforcement on `GET /organizations/{id}`. Future (Platform Administration) — enforcement on further routes and an operator-side screen for working under a grant.
 - **Open Risks:** `RISK-001`, `RISK-002-B` (unchanged; not resolved by passing runs).
 
+- **Document verification correction (`SCH-FE-021-022-029-R2`, 19 December 2026, uncommitted, acceptance pending):** amending a material field, or recording a renewal, now resets institutional verification as for School documents; identical concurrent document links no longer both succeed; `OTHER_INSTITUTIONAL` legal identifiers are masked unless classified public. **Known gap:** Trust documents have no operation that records a verification. Candidate `0043` is not activated.
+
 ## J. Dependencies and Next Work
 - Production approval policies will be registered per business module (`Admissions`, `Students`, `Fees`).
 - **Sequence (`PSR-02`):** School Foundation is completed and accepted first (Stages 0–6, [SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md)). Expanded Trust Foundation then follows (Stage 7) with its independent assessment (Stage 8), then the consolidated Frontend (Stage 9) ([IMPLEMENTATION-ROADMAP.md](../IMPLEMENTATION-ROADMAP.md#foundation-development-sequence--revised-15-december-2026-product-scope-revision-001)).

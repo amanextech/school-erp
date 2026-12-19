@@ -439,6 +439,34 @@ Permissions: `school_regulatory.view` / `manage` / `verify`, `committee.view` / 
 - `GET`, `POST` `S/committees`, `PATCH` a committee; `GET`, `POST` `S/committee-people`
 - `GET`, `POST` `S/committees/{body_id}/appointments`; `POST` `.../end`
 
+**Frontend consumption (`SCH-FE-021-022-029`, 19 December 2026).** The `22` regulatory profile, identifier, affiliation, affiliation evidence and School document operations are used by the School Compliance screens. Contract limits: no operation removes an evidence link, corrects document metadata, configures document requirements or delivers reminders; School documents have no options read, so categories and upload rules (PDF, PNG, JPEG or plain text, `5 MiB`) are repeated in `web/src/lib/api/school-documents.ts` and must change with the Backend; identifier values are returned unmasked.
+
+**`SCH-FE-021-022-029-R1` (19 December 2026, candidate `0043`, not activated).** Supersedes the contract limits above except reminder delivery. All under `/api/v1/organizations/{organization_id}`; `S` is `/schools/{school_id}`. Writes need `X-CSRF-Token`.
+
+| Operation | Permission | Notes |
+|---|---|---|
+| `PATCH S/documents/{id}` | `document.manage` | `expected_row_version`, `change_reason` and only the changed fields; `null` clears an optional one. No-op writes nothing. Retired: `409`. |
+| `GET S/documents/responsible-officers` | `document.manage` | Eligible members as `membership_id`, `display_name`. |
+| `GET S/affiliations/{aid}/documents?include_removed=true` | as before | Removed links carry `removed_at`, `removed_by_user_id`, `removal_reason`. |
+| `POST S/affiliations/{aid}/documents/{link_id}/remove` | `school_regulatory.manage` and `document.view` | `reason`. Repeat, retired or renewed affiliation: `409`. |
+| `GET`, `POST document-requirements` (Trust) and `S/document-requirements` | `document.view`; write `document_requirement.manage` | A new definition is a draft. |
+| `POST …/document-requirements/{id}/supersede`, `/activate`, `/retire` | `document_requirement.manage` | Activation ends the superseded definition the day before. |
+| `GET S/document-compliance` | `document.view` | Per applicable requirement: `SATISFIED`, `ATTENTION_REQUIRED`, `UNVERIFIED`, `EXPIRED`, `MISSING` or `NOT_APPLICABLE`, with its evidence. The contract `SCH-033` may reuse. |
+| `GET`, `POST S/document-requirements/{id}/evidence` | `document.view`; write `document.manage` | Explicit association of an active School document of the same category. `GET` includes removed links. |
+| `POST S/document-requirement-evidence/{link_id}/remove` | `document.manage` | `reason`. |
+
+Changed responses: documents add `responsible_officer_name`; identifiers add `value_masked` and mask sensitive values; `document_version_id` of a link may be `null` (the current version). Attaching the same document version to an affiliation twice is now `409`.
+
+**`SCH-FE-021-022-029-R2` (19 December 2026, same candidate `0043`).** No new operations; published total stays `579`.
+
+- Identifier creation (School and Trust) accepts optional `sensitivity` (`PUBLIC` or `SENSITIVE`) for `OTHER_INSTITUTIONAL` only; anything else is `422`. Unclassified is sensitive. Responses add `sensitivity`. It is set when the identifier is recorded; to change it, retire and record again.
+- Document link reads add `document_title` and `removed_by_name`, filled only for a caller holding `document.view`.
+- Concurrent identical affiliation evidence or Trust document links: one `201`, the other `409`.
+- Trust document amendment and renewal reset institutional verification on a material change, as School correction does. Trust documents still have **no verification operation**.
+- Requirement evidence: a rejected current version never satisfies; where scanning is enforced, an unscanned one does not either. Dates are judged on the India calendar date; a document is valid through its expiry date.
+
+**`SCH-FE-021-022-029-R3` (19 December 2026).** No new operations. Attaching the same document version to one committee appointment twice is `409`. Linking requirement evidence now applies the same scan gate as other links: where scanning is enforced (production, staging) only `CLEAN` content is accepted.
+
 ### Documents, branding and numbering (`SCH-029`, `030`, `031`)
 Permissions: `document.view` / `manage` / `verify` / `download`, `branding.view` / `manage`, `numbering.view` / `manage`.
 - `GET`, `POST` `S/documents`, `GET` one; `POST` `versions`, `verify`, `retire`; `GET` `download`

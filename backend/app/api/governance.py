@@ -43,8 +43,10 @@ from app.api.governance_schemas import (
 )
 from app.authn.models import AuthSession
 from app.authz.access import resolve
+from app.authz.access import resolve
 from app.authz.context import AuthContext, ScopeType
 from app.db.session import get_session
+from app.legal_entity import service as legal_entity
 from app.db.transaction import service_transaction
 from app.errors import InvalidInput
 from app.governance import service as gov_service
@@ -72,7 +74,21 @@ def _ctx(session: Session, auth_session: AuthSession, organization_id: int, acti
     )
 
 
+def _may_reveal(session: Session, ctx: AuthContext, school_id: int) -> bool:
+    """Sensitive values are whole only for those who manage or verify them, as on the Trust register."""
+    access = resolve(session, ctx)
+    return access.allows("school_regulatory.manage", school_id) or access.allows("school_regulatory.verify", school_id)
+
+
+def _masked(dto: InstitutionalIdentifierOut, reveal: bool) -> InstitutionalIdentifierOut:
+    if not reveal and legal_entity.is_sensitive_identifier(dto.identifier_type, dto.sensitivity):
+        dto.identifier_value = legal_entity.mask_identifier(dto.identifier_type, dto.identifier_value, dto.sensitivity)
+        dto.value_masked = True
+    return dto
+
+
 def _identifier_out(session: Session, organization_id: int, school_id: int, row) -> InstitutionalIdentifierOut:
+    """The answer to a change: the caller manages or verifies, so the value is whole."""
     today = gov_service._today_for(session, organization_id, school_id)
     dto = InstitutionalIdentifierOut.model_validate(row)
     dto.effective_status = gov_service.identifier_effective_status(row, today)
@@ -105,7 +121,10 @@ def get_regulatory_profile(
             else None
         ),
         derived_academic_levels=data["derived_academic_levels"],
-        identifiers=[InstitutionalIdentifierOut.model_validate(x) for x in data["identifiers"]],
+        identifiers=[
+            _masked(InstitutionalIdentifierOut.model_validate(x), _may_reveal(session, ctx, school_id))
+            for x in data["identifiers"]
+        ],
     )
 
 
@@ -171,7 +190,10 @@ def list_school_identifiers(
     items = gov_service.list_institutional_identifiers(
         session, ctx, organization_id, scope_type=ScopeType.SCHOOL, school_id=school_id, status=status_filter
     )
-    return InstitutionalIdentifierListOut(items=items)
+    reveal = _may_reveal(session, ctx, school_id)
+    return InstitutionalIdentifierListOut(
+        items=[_masked(InstitutionalIdentifierOut.model_validate(x), reveal) for x in items]
+    )
 
 
 @router.post(
@@ -196,6 +218,7 @@ def create_school_identifier(
             school_id=school_id,
             identifier_type=payload.identifier_type,
             identifier_value=payload.identifier_value,
+            sensitivity=payload.sensitivity,
             issuing_authority=payload.issuing_authority,
             jurisdiction=payload.jurisdiction,
             effective_from=payload.effective_from,

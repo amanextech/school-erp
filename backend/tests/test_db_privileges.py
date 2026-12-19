@@ -218,7 +218,10 @@ APP_WRITES = {
         "*",
         {"verification_status", "verified_by_user_id", "verified_at"} | COMMON,
     ),
-    "institutional_document_link": ("*", set()),
+    "institutional_document_link": (
+        "*", {"removed_at", "removed_by_user_id", "removal_reason", "updated_at", "row_version"}
+    ),
+    "compliance_requirement": ("*", {"status", "effective_to", "updated_at", "row_version"}),
     "institutional_document_validity": ("*", set()),
     "institutional_branding_profile": (
         "*",

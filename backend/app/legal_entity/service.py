@@ -409,11 +409,20 @@ def normalise_identifier(identifier_type: str, value: str) -> str:
     return clean if identifier_type in _FORMATS else " ".join(value.split())
 
 
-def mask_identifier(identifier_type: str, value: str) -> str:
-    """Hide all but the last four characters of a sensitive identifier."""
-    if identifier_type not in SENSITIVE_IDENTIFIER_TYPES:
+def is_sensitive_identifier(identifier_type: str, sensitivity: str | None = None) -> bool:
+    """Tax identifiers always; a generic "other" identifier unless it was explicitly recorded as public."""
+    if identifier_type == "OTHER_INSTITUTIONAL":
+        return sensitivity != "PUBLIC"
+    return identifier_type in SENSITIVE_IDENTIFIER_TYPES
+
+
+def mask_identifier(identifier_type: str, value: str, sensitivity: str | None = None) -> str:
+    """Hide all but the last four characters of a sensitive identifier, and the whole of a very short one."""
+    if not is_sensitive_identifier(identifier_type, sensitivity):
         return value
-    return "*" * max(len(value) - 4, 0) + value[-4:]
+    if len(value) <= 4:
+        return "*" * len(value)
+    return "*" * (len(value) - 4) + value[-4:]
 
 
 def may_reveal_identifiers(session: Session, ctx: AuthContext) -> bool:

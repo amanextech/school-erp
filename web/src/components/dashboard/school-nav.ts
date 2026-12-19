@@ -24,6 +24,9 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
   const canViewRoles = hasPerm("role.view");
   const canViewAcademic = hasPerm("academic.view");
 
+  const canViewRegulatory = hasPerm("school_regulatory.view");
+  const canViewDocuments = hasPerm("document.view");
+
   const base = `/trusts/${orgId}`;
   const schoolProfileHref = `${base}/schools/${primarySchoolId}`;
   const campusesHref = `${base}/schools/${primarySchoolId}/campuses`;
@@ -31,7 +34,11 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
   const isCampuses = pathname.startsWith(`${base}/schools/`) && pathname.endsWith("/campuses");
   const isTemplates = pathname.startsWith(`${base}/schools/`) && pathname.endsWith("/trust-templates");
   const isAcademic = pathname.startsWith(`${base}/schools/`) && pathname.endsWith("/academic-setup");
-  const isSchools = (pathname === `${base}/schools` || pathname.startsWith(`${base}/schools/`)) && !isCampuses && !isTemplates && !isAcademic;
+  const inSection = (section: string) => pathname.startsWith(`${base}/schools/`) && pathname.endsWith(`/${section}`);
+  const isRegulatory = inSection("regulatory-profile");
+  const isAffiliations = inSection("affiliations");
+  const isDocuments = inSection("documents");
+  const isSchools = (pathname === `${base}/schools` || pathname.startsWith(`${base}/schools/`)) && !isCampuses && !isTemplates && !isAcademic && !isRegulatory && !isAffiliations && !isDocuments;
   const isStaff = pathname.startsWith(`${base}/staff`);
   const isRoles = pathname.startsWith(`${base}/roles`);
   const isAssignments = pathname.startsWith(`${base}/assignments`);
@@ -58,6 +65,18 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
       : []),
   ];
 
+  const complianceItems: WorkspaceNavSection["items"] = [
+    ...(canViewRegulatory
+      ? [
+          { href: `${base}/schools/${primarySchoolId}/regulatory-profile`, label: "Regulatory Profile", icon: "legal" as const, tone: "orange" as const, current: isRegulatory },
+          { href: `${base}/schools/${primarySchoolId}/affiliations`, label: "Affiliations & Recognition", icon: "organizations" as const, tone: "green" as const, current: isAffiliations },
+        ]
+      : []),
+    ...(canViewDocuments
+      ? [{ href: `${base}/schools/${primarySchoolId}/documents`, label: "Compliance Documents", icon: "checklist" as const, tone: "cyan" as const, current: isDocuments }]
+      : []),
+  ];
+
   const sideSections: WorkspaceNavSection[] = [
     {
       heading: "SCHOOL",
@@ -77,6 +96,7 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
           : []),
       ],
     },
+    ...(complianceItems.length > 0 ? [{ heading: "COMPLIANCE", items: complianceItems }] : []),
     ...(adminItems.length > 0 ? [{ heading: "ADMINISTRATION", items: adminItems }] : []),
     {
       heading: "GOVERNANCE",

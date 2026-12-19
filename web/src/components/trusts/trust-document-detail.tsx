@@ -43,11 +43,10 @@ import {
   FileBadge,
   formatBytes,
   saveFile,
-  ScanBadge,
-  scanNote,
   UploadRules,
   ValidityBadge,
 } from "./document-common";
+import { VersionsSection } from "./document-versions";
 import { dayLabel, humanize, todayIn, VERIFICATION_LABELS } from "./legal-common";
 
 type Dialog = "edit" | "upload" | "renew" | "retire" | "link" | null;
@@ -140,7 +139,13 @@ export function TrustDocumentDetail({
                 </div>
               </Section>
 
-              <VersionsSection detail={detail} canDownload={canDownload} download={download} onDownload={fetchFile} />
+              <VersionsSection
+                versions={detail.versions}
+                currentVersionId={detail.document.current_version_id}
+                canDownload={canDownload}
+                download={download}
+                onDownload={fetchFile}
+              />
               <HistorySection detail={detail} />
               <LinksSection trust={trust} detail={detail} canManage={canManage && !retired} onAdd={() => setDialog("link")} />
 
@@ -178,92 +183,6 @@ export function TrustDocumentDetail({
         }}
       </ResourceView>
     </div>
-  );
-}
-
-function VersionsSection({
-  detail,
-  canDownload,
-  download,
-  onDownload,
-}: {
-  detail: DocumentDetail;
-  canDownload: boolean;
-  download: ReturnType<typeof useAction>;
-  onDownload: (versionId?: number) => Promise<void>;
-}) {
-  const versions = [...detail.versions].sort((a, b) => b.version_number - a.version_number);
-  const current = detail.document.current_version_id;
-  return (
-    <Section title="File and versions">
-      <div className="space-y-3">
-        {!canDownload && (
-          <Notice>
-            You can see this document’s details but not download its files. Downloading needs a separate permission.
-          </Notice>
-        )}
-        <ActionError failure={download.failure} forbidden="You do not have permission to download this file." />
-        {versions.length === 0 ? (
-          <EmptyState title="No file attached">
-            This is a metadata-only record. That is valid; a file can be attached later.
-          </EmptyState>
-        ) : (
-          <DataTable
-            label="Document versions"
-            rows={versions}
-            rowKey={(v) => v.id}
-            columns={[
-              {
-                header: "Version",
-                cell: (v) => (
-                  <span className="text-left">
-                    Version {v.version_number} {v.id === current && <Badge tone="green">Current</Badge>}
-                  </span>
-                ),
-              },
-              {
-                header: "File",
-                cell: (v) => (
-                  <span className="text-left">
-                    {v.display_filename}
-                    <span className="block text-xs text-secondary">
-                      {v.media_type} · {formatBytes(v.file_size_bytes)}
-                    </span>
-                  </span>
-                ),
-              },
-              { header: "Uploaded", nowrap: true, cell: (v) => dayLabel(v.created_at) },
-              { header: "Reason", cell: (v) => v.change_reason },
-              {
-                header: "Security check",
-                cell: (v) => (
-                  <span className="text-left">
-                    <ScanBadge state={v.scan_status} />
-                    <span className="block max-w-xs text-xs text-secondary">{scanNote(v.scan_status)}</span>
-                  </span>
-                ),
-              },
-              {
-                header: "Actions",
-                align: "right",
-                cell: (v: DocumentVersion) =>
-                  canDownload ? (
-                    <Button
-                      disabled={download.pending}
-                      onClick={() => void onDownload(v.id === current ? undefined : v.id)}
-                      aria-label={`Download version ${v.version_number}`}
-                    >
-                      {download.pending ? "Downloading…" : "Download"}
-                    </Button>
-                  ) : (
-                    <span className="text-xs text-secondary">Download not permitted</span>
-                  ),
-              },
-            ]}
-          />
-        )}
-      </div>
-    </Section>
   );
 }
 
@@ -431,6 +350,17 @@ function EditDialog({ trust, doc, onClose, onDone, onStale }: DialogProps & { on
     f.expiry !== (doc.expiry_date ?? "") ||
     f.renewal !== (doc.renewal_due_on ?? "");
 
+  // The same list the server applies to Trust and School documents.
+  const resets =
+    doc.verification_status !== "INSTITUTION_PROVIDED" &&
+    (f.title.trim() !== doc.title ||
+      f.reference.trim() !== (doc.reference_number ?? "") ||
+      f.authority.trim() !== (doc.issuing_authority ?? "") ||
+      f.issue !== (doc.issue_date ?? "") ||
+      f.effective !== (doc.effective_from ?? "") ||
+      f.expiry !== (doc.expiry_date ?? "") ||
+      f.conditions.trim() !== (doc.conditions_text ?? ""));
+
   async function submit() {
     const p: Record<string, string> = {};
     if (!f.title.trim()) p.title = "Enter the document title.";
@@ -479,6 +409,7 @@ function EditDialog({ trust, doc, onClose, onDone, onStale }: DialogProps & { on
           {(props) => <Textarea {...props} rows={2} maxLength={300} value={f.reason} onChange={set("reason")} />}
         </FormField>
       )}
+      {resets && <Notice tone="warning">These changes reset the verification: the document will need verifying again.</Notice>}
     </FormDialog>
   );
 }
@@ -592,6 +523,9 @@ function RenewDialog({
       <p className="text-sm text-secondary">
         The current details are kept in the history. Leave a field blank to keep its current value.
       </p>
+      {doc.verification_status !== "INSTITUTION_PROVIDED" && (
+        <Notice tone="warning">A renewal that changes the reference, a date or the file resets the verification.</Notice>
+      )}
       <ActionError failure={failure} forbidden="You do not have permission to record renewals." onReload={onStale} />
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField label="Renewed on" error={errors.renewedOn}>{(props) => <Input {...props} type="date" max={today} value={f.renewedOn} onChange={set("renewedOn")} />}</FormField>

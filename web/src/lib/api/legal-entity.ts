@@ -97,6 +97,7 @@ export interface Identifier {
   identifier_type: string;
   identifier_value: string;
   value_masked: boolean;
+  sensitivity?: string | null;
   issuing_authority: string;
   jurisdiction: string | null;
   verification_status: string;
@@ -114,6 +115,7 @@ export interface Identifier {
 export interface IdentifierInput {
   identifier_type: string;
   identifier_value: string;
+  sensitivity?: string;
   issuing_authority: string;
   jurisdiction?: string | null;
   effective_from: string;

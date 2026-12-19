@@ -91,6 +91,14 @@ This is the single authoritative status entry point. "Implemented" describes cod
 | `0028 -> 0035` persistent activation (2026-12-16) | Schema, data preservation, privileges, clock and triggers, `alembic check`: PASS; post backup restored identically | **persistent `school_erp_dev`** | `DB-ACTIVATION-0035` | Application sign-in not checked. |
 | Hosted CI (GitHub Actions) | **Not established** | — | — | Fast/Full CI have not yet qualified the foundation; record results only from actual hosted runs. |
 
+**19 December 2026 — `SCH-FE-021-022-029` (School Compliance Frontend).** Implemented and focused-verified, uncommitted, acceptance pending: `609` focused Vitest tests, browser `7/7`, uncovered operation baseline `262`. `SCH-029` remains partial ([SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md)).
+
+**19 December 2026 — `SCH-FE-021-022-029-R1` (School Compliance closure).** Implemented and focused-verified, uncommitted, acceptance pending: metadata correction, evidence removal, configurable requirements, identifier masking and officer names; reminder delivery deferred. **Candidate migration `0043` is in the repository and not activated; `school_erp_dev` remains `0042`, so this working tree must not run against it until activation.** Backend `1,252` tests passed across the authorization-boundary, route-security, migration, privilege and R1 files; document, affiliation, Trust-document and audit files passed in an earlier related run (its `7` failures were fixed and rerun); R1 file `7/7` with backup, restore and restart drills; browser `compliance` `8/8` and Trust documents `10/10` with bot protection enforced, at `390`, `768` and `1280` px.
+
+**19 December 2026 — `SCH-FE-021-022-029-R2` (final closure, readiness).** Supersedes the `R1` figures: backend `1,393` tests passed in the related suites with backup, restore, recovery and restart drills; migration and recovery rehearsal `18` passed; frontend `838` Vitest tests, TypeScript and ESLint clean; browser `compliance` `9/9` and Trust documents `10/10` with bot protection enforced. Candidate `0043` is verified on disposable infrastructure only, with a proposed [activation runbook](../MIGRATION-0043-ACTIVATION-RUNBOOK.md); independent review, activation and acceptance are outstanding and `school_erp_dev` remains `0042`.
+
+**19 December 2026 — `SCH-FE-021-022-029-R3` (residual corrections).** committee, scanning, eligibility and committee-service tests `58` passed; committee and boundary tests `265` passed; runbook rehearsal `1` passed; frontend `841` Vitest tests, TypeScript and ESLint clean; browser `compliance` `10/10` and Trust documents `10/10` with bot protection enforced. `0043` still not activated; `school_erp_dev` remains `0042`.
+
 ## C. Workstream Status
 
 | Workstream | Implementation | Verification | Acceptance | Outstanding | Detail |

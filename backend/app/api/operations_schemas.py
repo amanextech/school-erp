@@ -58,6 +58,43 @@ class DocumentOut(BaseModel):
     conditions_text: str | None = None
     status: str
     row_version: int
+    responsible_officer_name: str | None = None
+
+
+class ResponsibleOfficerOut(BaseModel):
+    membership_id: int
+    display_name: str | None = None
+
+
+class ResponsibleOfficerListOut(BaseModel):
+    items: list[ResponsibleOfficerOut]
+
+
+class DocumentUpdateIn(BaseModel):
+    """A correction: only the fields sent are considered; ``null`` clears an optional one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_row_version: int = Field(ge=1)
+    change_reason: str = Field(min_length=1, max_length=500)
+    title: str | None = Field(default=None, max_length=200)
+    category: str | None = Field(default=None, max_length=40)
+    issuing_authority: str | None = Field(default=None, max_length=160)
+    reference_number: str | None = Field(default=None, max_length=100)
+    issue_date: date | None = None
+    effective_from: date | None = None
+    expiry_date: date | None = None
+    renewal_due_on: date | None = None
+    renewal_reminder_days: int | None = None
+    responsible_membership_id: int | None = Field(default=None, ge=1)
+    retention_classification: str | None = Field(default=None, max_length=40)
+    conditions_text: str | None = Field(default=None, max_length=1000)
+
+
+class EvidenceRemoveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=500)
 
 
 class DocumentItemOut(BaseModel):
@@ -105,12 +142,18 @@ class DocumentLinkOut(BaseModel):
     organization_id: int
     school_id: int
     document_id: int
-    document_version_id: int
+    document_version_id: int | None = None
     resource_kind: str
     affiliation_id: int | None = None
     appointment_id: int | None = None
+    requirement_id: int | None = None
     link_role: str
     created_at: datetime
+    removed_at: datetime | None = None
+    removed_by_user_id: int | None = None
+    removal_reason: str | None = None
+    document_title: str | None = None
+    removed_by_name: str | None = None
 
 
 class DocumentLinkListOut(BaseModel):

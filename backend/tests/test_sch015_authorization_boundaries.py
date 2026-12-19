@@ -70,6 +70,7 @@ TABLES = {
     "document_id": "institutional_document", "version_id": "institutional_document_version",
     "profile_id": "institutional_branding_profile", "scheme_id": "numbering_scheme",
     "person_id": "institutional_person",
+    "requirement_id": "compliance_requirement", "link_id": "institutional_document_link",
     "student_id": "student",  # STUDENT FOUNDATION
     "relationship_id": "student_guardian_relationship",
     "contact_id": "student_emergency_contact",
@@ -237,8 +238,17 @@ class World:
         person = post("/committee-people", {"person_type": "EXTERNAL_PERSON", "full_name": f"{MARK} person"})
         post(f"/committees/{body.get('id')}/appointments",
              {"person_id": person.get("id"), "designation": "Member", "appointed_on": today, "effective_from": today})
-        post("/documents", None, data={"category": "AFFILIATION_EVIDENCE", "title": f"{MARK} doc"},
-             files={"file": ("c.pdf", PDF_BYTES, "application/pdf")})
+        evidence = post("/documents", None, data={"category": "AFFILIATION_EVIDENCE", "title": f"{MARK} doc"},
+                        files={"file": ("c.pdf", PDF_BYTES, "application/pdf")})
+        # SCH-029-R1: an active School requirement with one associated document.
+        requirement = post("/document-requirements", {
+            "requirement_code": "ZZ_REQ", "name": f"{MARK} requirement", "category": "AFFILIATION_EVIDENCE",
+            "designation": "MANDATORY", "effective_from": today, "change_reason": MARK})
+        if requirement.get("id"):
+            post(f"/document-requirements/{requirement['id']}/activate",
+                 {"expected_row_version": requirement["row_version"]})
+            post(f"/document-requirements/{requirement['id']}/evidence",
+                 {"document_id": evidence.get("document", {}).get("id")})
         post("/branding-profiles", {"profile_name": f"{MARK} brand", "effective_from": today, "change_reason": MARK})
         # STUDENT FOUNDATION: two look-alike students, a document for one, and an open case.
         first = post("/students", {"full_name": f"{MARK} Student", "date_of_birth": "2014-04-04"})

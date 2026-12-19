@@ -15,6 +15,7 @@ import {
   Section,
   StatusBadge,
   Textarea,
+  linkClass,
 } from "@/design-system";
 import {
   getSchool,
@@ -25,6 +26,8 @@ import {
 import { formatDateTime } from "@/lib/format";
 import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
+
+import { complianceLinks } from "@/components/school-compliance/compliance-links";
 
 import { TimezoneNote } from "./common";
 import { SchoolLifecycleDialog, takeLifecycleNotice, WorkingDayCheck } from "./school-lifecycle";
@@ -107,6 +110,20 @@ export function SchoolProfile({ schoolId: propSchoolId }: { schoolId?: number } 
                 <Link className="font-medium text-heading underline underline-offset-2" href={`/trusts/${trust.id}/schools/${school.id}/academic-setup`}>
                   Open Academic Setup
                 </Link>
+              </Section>
+            )}
+
+            {(can("school_regulatory.view", schoolId) || can("document.view", schoolId)) && (
+              <Section title="Regulatory and compliance" description="Statutory details, affiliations, recognition and compliance documents.">
+                <ul className="space-y-1">
+                  {complianceLinks(trust.id, school.id, (code) => can(code, schoolId)).map((link) => (
+                    <li key={link.href}>
+                      <Link className={linkClass} href={link.href}>
+                        {link.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
               </Section>
             )}
 

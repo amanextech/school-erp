@@ -40,6 +40,7 @@ from app.documents.storage import (
     track_new_object,
     validate_upload_content,
 )
+from app.documents.service import reset_verification_if_material
 from app.errors import AccessDenied, Conflict, InvalidInput, NotFound
 from app.governance.models import InstitutionalAppointment, InstitutionalBody, InstitutionalPerson
 from app.legal_entity.models import OrganizationLegalProfile
@@ -355,9 +356,10 @@ def update_document(
         changed.extend(validity_changed)
     if not changed:
         raise InvalidInput("Nothing to change.")
+    recorded = reset_verification_if_material(doc, changed)
     doc.row_version += 1
     session.flush()
-    tenant_event(session, ctx, "institutional_document.updated", doc, changes={"fields": changed})
+    tenant_event(session, ctx, "institutional_document.updated", doc, changes={"fields": changed, **recorded})
     return doc
 
 
@@ -520,6 +522,7 @@ def record_renewal(
         raise InvalidInput("A renewal must extend the validity: expiry_date must be later than the current expiry.")
     _validate_dates(new["issue_date"], new["effective_from"], new["expiry_date"], new["renewal_due_on"])
     previous_version_id = doc.current_version_id
+    previous_verification = doc.verification_status
     version = None
     if file is not None:
         filename, media_type, data = file
@@ -529,6 +532,12 @@ def record_renewal(
         )
     for name in VALIDITY_FIELDS:
         setattr(doc, name, new[name])
+    reset_verification_if_material(doc, [name for name in VALIDITY_FIELDS if new[name] != before[name]])
+    verification_reset = (
+        {"verification_status": {"from": previous_verification, "to": doc.verification_status}}
+        if previous_verification != doc.verification_status
+        else {}
+    )
     entry = _record_validity(
         session, ctx, doc, kind="RENEWAL", before=before, reason=clean_reason, today=today,
         previous_version_id=previous_version_id, new_version_id=version.id if version else None,
@@ -546,6 +555,7 @@ def record_renewal(
                 "to": doc.expiry_date.isoformat() if doc.expiry_date else None,
             },
             "new_version": version.version_number if version else None,
+            **verification_reset,
         },
     )
     return doc, entry, version
@@ -604,7 +614,8 @@ def link_document(
 ) -> InstitutionalDocumentLink:
     """Associate a document (optionally one pinned version) with a record of the same Trust. The record is
     only referenced: nothing about it, or about its own lifecycle, changes."""
-    lock_organization(session, organization_id, exclusive=False)
+    # Exclusive, before any read: the duplicate check must see a link just committed.
+    lock_organization(session, organization_id, exclusive=True)
     _authorize(session, ctx, "trust_document.manage")
     doc = session.scalar(
         select(InstitutionalDocument)

@@ -10,11 +10,11 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.audit.events import tenant_event
+from app.audit.events import changes_between, tenant_event
 from app.authz.access import lock_organization, resolve
 from app.authz.clock import assignment_in_force, current_marks
 from app.authz.context import AuthContext, ScopeType
-from app.authz.models import OrganizationMembership, RoleAssignment
+from app.authz.models import OrganizationMembership, RoleAssignment, UserAccount
 from app.documents.models import (
     DOCUMENT_CATEGORIES,
     LINK_ROLES,
@@ -548,22 +548,15 @@ def link_document_to_affiliation(
     document_version_id: int | None = None,
     link_role: str = "EVIDENCE",
 ) -> InstitutionalDocumentLink:
-    lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
+    # Exclusive, before any read: the duplicate check must see an association just committed.
+    lock_organization(session, organization_id, exclusive=True)
     _enforce_school_ctx(ctx, school_id)
     access = resolve(session, ctx)
     access.require("school_regulatory.manage", school_id)
     access.require("document.view", school_id)
     _require_school(session, organization_id, school_id, require_active=True)
 
-    aff = session.scalar(
-        select(SchoolAffiliation).where(
-            SchoolAffiliation.organization_id == organization_id,
-            SchoolAffiliation.school_id == school_id,
-            SchoolAffiliation.id == affiliation_id,
-        )
-    )
-    if aff is None:
-        raise NotFound("School affiliation not found.")
+    aff = _open_affiliation(session, organization_id, school_id, affiliation_id)
 
     doc = session.scalar(
         select(InstitutionalDocument).where(
@@ -592,6 +585,16 @@ def link_document_to_affiliation(
     clean_role = link_role.strip().upper()
     if clean_role not in LINK_ROLES:
         raise InvalidInput("Invalid link_role.")
+    duplicate = session.scalar(
+        select(InstitutionalDocumentLink.id).where(
+            InstitutionalDocumentLink.organization_id == organization_id,
+            InstitutionalDocumentLink.affiliation_id == aff.id,
+            InstitutionalDocumentLink.document_version_id == ver.id,
+            InstitutionalDocumentLink.removed_at.is_(None),
+        ).limit(1)
+    )
+    if duplicate is not None:
+        raise Conflict("This document version is already attached to the record.")
 
     link = InstitutionalDocumentLink(
         organization_id=organization_id,
@@ -628,7 +631,8 @@ def link_document_to_appointment(
     document_version_id: int | None = None,
     link_role: str = "APPOINTMENT_LETTER",
 ) -> InstitutionalDocumentLink:
-    lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
+    # Exclusive, before any read: the duplicate check must see an association just committed.
+    lock_organization(session, organization_id, exclusive=True)
     _enforce_school_ctx(ctx, school_id)
     access = resolve(session, ctx)
     access.require("committee.manage", school_id)
@@ -681,6 +685,17 @@ def link_document_to_appointment(
     clean_role = link_role.strip().upper()
     if clean_role not in LINK_ROLES:
         raise InvalidInput("Invalid link_role.")
+    # Associations recorded twice by earlier code are left as they are.
+    duplicate = session.scalar(
+        select(InstitutionalDocumentLink.id).where(
+            InstitutionalDocumentLink.organization_id == organization_id,
+            InstitutionalDocumentLink.appointment_id == appt.id,
+            InstitutionalDocumentLink.document_version_id == ver.id,
+            InstitutionalDocumentLink.removed_at.is_(None),
+        ).limit(1)
+    )
+    if duplicate is not None:
+        raise Conflict("This document version is already attached to the record.")
 
     link = InstitutionalDocumentLink(
         organization_id=organization_id,
@@ -709,6 +724,45 @@ def link_document_to_appointment(
     return link
 
 
+def describe_links(
+    session: Session, ctx: AuthContext, organization_id: int, school_id: int, links: list[InstitutionalDocumentLink]
+) -> list[dict[str, Any]]:
+    """Links as a history reads them: the document's title and, for an ended one, who ended it by name.
+    Both only for someone who may see School documents; the account row survives a member who has left."""
+    visible = bool(links) and resolve(session, ctx).allows("document.view", school_id)
+    titles: dict[int, str] = {}
+    names: dict[int, str | None] = {}
+    if visible:
+        titles = dict(
+            session.execute(
+                select(InstitutionalDocument.id, InstitutionalDocument.title).where(
+                    InstitutionalDocument.organization_id == organization_id,
+                    InstitutionalDocument.school_id == school_id,
+                    InstitutionalDocument.id.in_({link.document_id for link in links}),
+                )
+            ).all()
+        )
+        removers = {link.removed_by_user_id for link in links if link.removed_by_user_id is not None}
+        if removers:
+            names = {
+                user_id: _full_name(first, last)
+                for user_id, first, last in session.execute(
+                    select(UserAccount.id, UserAccount.first_name, UserAccount.last_name).where(
+                        UserAccount.id.in_(removers)
+                    )
+                ).all()
+            }
+    columns = [column.key for column in InstitutionalDocumentLink.__table__.columns]
+    return [
+        {
+            **{key: getattr(link, key) for key in columns},
+            "document_title": titles.get(link.document_id),
+            "removed_by_name": names.get(link.removed_by_user_id),
+        }
+        for link in links
+    ]
+
+
 def list_resource_document_links(
     session: Session,
     ctx: AuthContext,
@@ -719,6 +773,7 @@ def list_resource_document_links(
     affiliation_id: int | None = None,
     appointment_id: int | None = None,
     body_id: int | None = None,
+    include_removed: bool = False,
 ) -> list[InstitutionalDocumentLink]:
     _enforce_school_ctx(ctx, school_id)
     if resource_kind == "SCHOOL_AFFILIATION":
@@ -759,4 +814,250 @@ def list_resource_document_links(
         stmt = stmt.where(InstitutionalDocumentLink.affiliation_id == affiliation_id)
     if appointment_id is not None:
         stmt = stmt.where(InstitutionalDocumentLink.appointment_id == appointment_id)
+    if not include_removed:
+        stmt = stmt.where(InstitutionalDocumentLink.removed_at.is_(None))
     return list(session.scalars(stmt.order_by(InstitutionalDocumentLink.id.desc())).all())
+
+
+def _open_affiliation(session: Session, organization_id: int, school_id: int, affiliation_id: int) -> SchoolAffiliation:
+    """The School's affiliation, locked, and still open to evidence changes."""
+    aff = session.scalar(
+        select(SchoolAffiliation)
+        .where(
+            SchoolAffiliation.organization_id == organization_id,
+            SchoolAffiliation.school_id == school_id,
+            SchoolAffiliation.id == affiliation_id,
+        )
+        .with_for_update()
+    )
+    if aff is None:
+        raise NotFound("School affiliation not found.")
+    if aff.status in ("RETIRED", "RENEWED"):
+        raise Conflict("A historical affiliation record is read-only.")
+    return aff
+
+
+def end_link(
+    session: Session, ctx: AuthContext, link: InstitutionalDocumentLink, reason: str
+) -> InstitutionalDocumentLink:
+    """End an association without deleting it. The document and its versions are untouched."""
+    clean_reason = reason.strip()
+    if not clean_reason:
+        raise InvalidInput("A reason is required to remove evidence.")
+    if link.removed_at is not None:
+        raise Conflict("This evidence association has already been removed.")
+    link.removed_at = _utcnow()
+    link.removed_by_user_id = ctx.actor_user_id
+    link.removal_reason = clean_reason
+    link.row_version += 1
+    session.flush()
+    changes = {"resource_kind": link.resource_kind, "document_id": link.document_id, "reason": clean_reason}
+    for name in ("affiliation_id", "requirement_id"):
+        if getattr(link, name) is not None:
+            changes[name] = getattr(link, name)
+    tenant_event(session, ctx, "institutional_document_link.removed", link, changes=changes)
+    return link
+
+
+def unlink_affiliation_document(
+    session: Session,
+    ctx: AuthContext,
+    organization_id: int,
+    school_id: int,
+    affiliation_id: int,
+    link_id: int,
+    *,
+    reason: str,
+) -> InstitutionalDocumentLink:
+    lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
+    _enforce_school_ctx(ctx, school_id)
+    access = resolve(session, ctx)
+    access.require("school_regulatory.manage", school_id)
+    access.require("document.view", school_id)
+    _require_school(session, organization_id, school_id, require_active=True)
+    _open_affiliation(session, organization_id, school_id, affiliation_id)
+    link = session.scalar(
+        select(InstitutionalDocumentLink)
+        .where(
+            InstitutionalDocumentLink.organization_id == organization_id,
+            InstitutionalDocumentLink.school_id == school_id,
+            InstitutionalDocumentLink.resource_kind == "SCHOOL_AFFILIATION",
+            InstitutionalDocumentLink.affiliation_id == affiliation_id,
+            InstitutionalDocumentLink.id == link_id,
+        )
+        .with_for_update()
+    )
+    if link is None:
+        raise NotFound("Evidence association not found.")
+    return end_link(session, ctx, link, reason)
+
+
+# ── SCH-029: metadata correction ────────────────────────────────────────────────────────────
+
+# Changing any of these changes what was verified, so verification is reset. The rest
+# (renewal planning, who looks after it, retention) leaves a verification standing.
+MATERIAL_FIELDS = (
+    "title", "category", "issuing_authority", "reference_number",
+    "category_label", "issue_date", "effective_from", "expiry_date", "conditions_text",
+)
+CORRECTABLE_FIELDS = tuple(n for n in MATERIAL_FIELDS if n != "category_label") + (
+    "renewal_due_on", "renewal_reminder_days", "responsible_membership_id", "retention_classification",
+)
+_TEXT_LIMITS = {
+    "title": 200, "issuing_authority": 160, "reference_number": 100,
+    "conditions_text": 1000, "retention_classification": 40,
+}
+_REQUIRED = ("title", "category", "retention_classification")
+
+
+def reset_verification_if_material(doc: InstitutionalDocument, changed) -> dict[str, Any]:
+    """One rule for Trust and School documents: a material detail that really changed is no longer
+    verified. Returns what the audit should record; file versions and scan results are not touched."""
+    previous = doc.verification_status
+    if previous == "INSTITUTION_PROVIDED" or not any(name in MATERIAL_FIELDS for name in changed):
+        return {}
+    doc.verification_status = "INSTITUTION_PROVIDED"
+    doc.verified_by_user_id = None
+    doc.verified_at = None
+    doc.verification_notes = None
+    return {"verification_status": {"from": previous, "to": "INSTITUTION_PROVIDED"}}
+
+
+def update_school_document(
+    session: Session,
+    ctx: AuthContext,
+    organization_id: int,
+    school_id: int,
+    document_id: int,
+    *,
+    expected_row_version: int,
+    change_reason: str,
+    changes: dict[str, Any],
+) -> InstitutionalDocument:
+    """Correct a School document's details. Files, versions and scan results are never touched."""
+    # The reference and validity history is shared with the Trust register.
+    from app.documents.trust_service import _record_validity, _snapshot, _validate_dates, VALIDITY_FIELDS
+
+    lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
+    _enforce_school_ctx(ctx, school_id)
+    resolve(session, ctx).require("document.manage", school_id)
+    _require_school(session, organization_id, school_id, require_active=True)
+    reason = change_reason.strip()
+    if not reason:
+        raise InvalidInput("change_reason is required.")
+    unknown = sorted(set(changes) - set(CORRECTABLE_FIELDS))
+    if unknown:
+        raise InvalidInput(f"These fields cannot be corrected: {', '.join(unknown)}.")
+
+    doc = session.scalar(
+        select(InstitutionalDocument)
+        .where(
+            InstitutionalDocument.organization_id == organization_id,
+            InstitutionalDocument.scope_type == ScopeType.SCHOOL.value,
+            InstitutionalDocument.school_id == school_id,
+            InstitutionalDocument.id == document_id,
+        )
+        .with_for_update()
+    )
+    if doc is None:
+        raise NotFound("Document not found.")
+    if doc.row_version != expected_row_version:
+        raise Conflict("Document was modified concurrently.")
+    if doc.status != "ACTIVE":
+        raise Conflict("A retired document is a closed record.")
+
+    wanted: dict[str, Any] = {}
+    for name, value in changes.items():
+        if name in _TEXT_LIMITS:
+            value = (value or "").strip() or None
+            if value is not None and len(value) > _TEXT_LIMITS[name]:
+                raise InvalidInput(f"{name} is too long.")
+        elif name == "category" and value is not None:
+            value = value.strip().upper()
+            if value not in DOCUMENT_CATEGORIES:
+                raise InvalidInput("Invalid document category.")
+        if value is None and name in _REQUIRED:
+            raise InvalidInput(f"{name} cannot be cleared.")
+        if value != getattr(doc, name):
+            wanted[name] = value
+    if not wanted:
+        return doc  # nothing differs: no new version of the record and no amendment in the audit
+
+    days = wanted.get("renewal_reminder_days")
+    if days is not None and not 0 <= days <= 3650:
+        raise InvalidInput("renewal_reminder_days must be between 0 and 3650.")
+    after = lambda name: wanted.get(name, getattr(doc, name))
+    _validate_dates(after("issue_date"), after("effective_from"), after("expiry_date"), after("renewal_due_on"))
+    if wanted.get("responsible_membership_id") is not None:
+        _validate_responsible_member(session, organization_id, school_id, wanted["responsible_membership_id"])
+
+    recorded = changes_between(doc, wanted)
+    before = _snapshot(doc)
+    for name, value in wanted.items():
+        setattr(doc, name, value)
+    recorded.update(reset_verification_if_material(doc, wanted))
+    if any(name in wanted for name in VALIDITY_FIELDS):
+        _record_validity(
+            session, ctx, doc, kind="CORRECTION", before=before, reason=reason,
+            today=_school_local_today(session, organization_id, school_id),
+            previous_version_id=doc.current_version_id,
+        )
+    doc.row_version += 1
+    session.flush()
+    tenant_event(
+        session, ctx, "institutional_document.updated", doc,
+        changes={**recorded, "change_reason": reason},
+    )
+    return doc
+
+
+# ── SCH-029: responsible officer, by name ───────────────────────────────────────────────────
+
+
+def _full_name(first: str | None, last: str | None) -> str | None:
+    return " ".join(part for part in (first, last) if part) or None
+
+
+def officer_names(session: Session, organization_id: int, membership_ids: set[int]) -> dict[int, str | None]:
+    """Names only, never contact details; a member who has since left keeps their name on the record."""
+    if not membership_ids:
+        return {}
+    rows = session.execute(
+        select(OrganizationMembership.id, UserAccount.first_name, UserAccount.last_name)
+        .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
+        .where(
+            OrganizationMembership.organization_id == organization_id,
+            OrganizationMembership.id.in_(membership_ids),
+        )
+    ).all()
+    return {mid: _full_name(first, last) for mid, first, last in rows}
+
+
+def list_responsible_officers(
+    session: Session, ctx: AuthContext, organization_id: int, school_id: int
+) -> list[dict[str, Any]]:
+    """Who may be named on this School's documents (the same rule that assignment enforces)."""
+    _enforce_school_ctx(ctx, school_id)
+    resolve(session, ctx).require("document.manage", school_id)
+    _require_school(session, organization_id, school_id, require_active=False)
+    eligible = (
+        select(RoleAssignment.membership_id)
+        .where(
+            RoleAssignment.organization_id == organization_id,
+            RoleAssignment.status == "ACTIVE",
+            *assignment_in_force(current_marks(session)),
+            (RoleAssignment.scope_type == ScopeType.TENANT.value)
+            | ((RoleAssignment.scope_type == ScopeType.SCHOOL.value) & (RoleAssignment.school_id == school_id)),
+        )
+    )
+    rows = session.execute(
+        select(OrganizationMembership.id, UserAccount.first_name, UserAccount.last_name)
+        .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
+        .where(
+            OrganizationMembership.organization_id == organization_id,
+            OrganizationMembership.membership_status == ORG_ACTIVE,
+            OrganizationMembership.id.in_(eligible),
+        )
+        .order_by(UserAccount.first_name, UserAccount.last_name, OrganizationMembership.id)
+    ).all()
+    return [{"membership_id": mid, "display_name": _full_name(first, last)} for mid, first, last in rows]

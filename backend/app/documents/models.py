@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Computed,
     Date,
@@ -14,7 +15,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.mysql import BIGINT, INTEGER
+from sqlalchemy.dialects.mysql import BIGINT, INTEGER, VARCHAR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -63,6 +64,7 @@ LINK_RESOURCE_KINDS = frozenset(
         "LEGAL_PROFILE",
         "GOVERNING_BODY",
         "GOVERNANCE_MEMBER",
+        "COMPLIANCE_REQUIREMENT",
     }
 )
 TRUST_LINK_KINDS = frozenset({"LEGAL_PROFILE", "GOVERNING_BODY", "GOVERNANCE_MEMBER", "INSTITUTIONAL_APPOINTMENT"})
@@ -260,27 +262,42 @@ class InstitutionalDocumentLink(Tracked, Base):
         ),
         CheckConstraint(
             "resource_kind IN ('SCHOOL_AFFILIATION', 'INSTITUTIONAL_APPOINTMENT', 'LEGAL_PROFILE', "
-            "'GOVERNING_BODY', 'GOVERNANCE_MEMBER')",
+            "'GOVERNING_BODY', 'GOVERNANCE_MEMBER', 'COMPLIANCE_REQUIREMENT')",
             name="resource_kind",
         ),
         CheckConstraint(
             "(resource_kind = 'SCHOOL_AFFILIATION' AND affiliation_id IS NOT NULL AND appointment_id IS NULL "
-            "AND legal_profile_id IS NULL AND body_id IS NULL AND person_id IS NULL) "
+            "AND legal_profile_id IS NULL AND body_id IS NULL AND person_id IS NULL AND requirement_id IS NULL) "
             "OR (resource_kind = 'INSTITUTIONAL_APPOINTMENT' AND appointment_id IS NOT NULL AND affiliation_id IS NULL "
-            "AND legal_profile_id IS NULL AND body_id IS NULL AND person_id IS NULL) "
+            "AND legal_profile_id IS NULL AND body_id IS NULL AND person_id IS NULL AND requirement_id IS NULL) "
             "OR (resource_kind = 'LEGAL_PROFILE' AND legal_profile_id IS NOT NULL AND affiliation_id IS NULL "
-            "AND appointment_id IS NULL AND body_id IS NULL AND person_id IS NULL) "
+            "AND appointment_id IS NULL AND body_id IS NULL AND person_id IS NULL AND requirement_id IS NULL) "
             "OR (resource_kind = 'GOVERNING_BODY' AND body_id IS NOT NULL AND affiliation_id IS NULL "
-            "AND appointment_id IS NULL AND legal_profile_id IS NULL AND person_id IS NULL) "
+            "AND appointment_id IS NULL AND legal_profile_id IS NULL AND person_id IS NULL AND requirement_id IS NULL) "
             "OR (resource_kind = 'GOVERNANCE_MEMBER' AND person_id IS NOT NULL AND affiliation_id IS NULL "
-            "AND appointment_id IS NULL AND legal_profile_id IS NULL AND body_id IS NULL)",
+            "AND appointment_id IS NULL AND legal_profile_id IS NULL AND body_id IS NULL AND requirement_id IS NULL) "
+            "OR (resource_kind = 'COMPLIANCE_REQUIREMENT' AND requirement_id IS NOT NULL AND affiliation_id IS NULL "
+            "AND appointment_id IS NULL AND legal_profile_id IS NULL AND body_id IS NULL AND person_id IS NULL)",
             name="target",
         ),
         CheckConstraint(
             "resource_kind = 'INSTITUTIONAL_APPOINTMENT' "
-            "OR (resource_kind = 'SCHOOL_AFFILIATION' AND school_id IS NOT NULL) "
+            "OR (resource_kind IN ('SCHOOL_AFFILIATION', 'COMPLIANCE_REQUIREMENT') AND school_id IS NOT NULL) "
             "OR (resource_kind IN ('LEGAL_PROFILE', 'GOVERNING_BODY', 'GOVERNANCE_MEMBER') AND school_id IS NULL)",
             name="scope_target",
+        ),
+        # A link is ended, never deleted; only School evidence associations can be ended.
+        CheckConstraint(
+            "(removed_at IS NULL AND removed_by_user_id IS NULL AND removal_reason IS NULL) "
+            "OR (removed_at IS NOT NULL AND removed_by_user_id IS NOT NULL AND removal_reason IS NOT NULL "
+            "AND CHAR_LENGTH(TRIM(removal_reason)) > 0 "
+            "AND resource_kind IN ('SCHOOL_AFFILIATION', 'COMPLIANCE_REQUIREMENT'))",
+            name="removal",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "requirement_id"],
+            ["compliance_requirement.organization_id", "compliance_requirement.id"],
+            name="fk_inst_doc_link_req",
         ),
         CheckConstraint(
             "link_role IN ('EVIDENCE', 'CERTIFICATE', 'RENEWAL_PROOF', 'APPOINTMENT_LETTER', 'AUTHORIZATION', 'OTHER')",
@@ -291,6 +308,7 @@ class InstitutionalDocumentLink(Tracked, Base):
         Index("ix_inst_doc_link_legal", "organization_id", "legal_profile_id"),
         Index("ix_inst_doc_link_body", "organization_id", "body_id"),
         Index("ix_inst_doc_link_person", "organization_id", "person_id"),
+        Index("ix_inst_doc_link_req", "organization_id", "requirement_id"),
         TABLE_OPTIONS,
     )
 
@@ -304,6 +322,10 @@ class InstitutionalDocumentLink(Tracked, Base):
     legal_profile_id: Mapped[int | None] = mapped_column(ID)
     body_id: Mapped[int | None] = mapped_column(ID)
     person_id: Mapped[int | None] = mapped_column(ID)
+    requirement_id: Mapped[int | None] = mapped_column(ID)
+    removed_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    removed_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id", name="fk_inst_doc_link_remover"))
+    removal_reason: Mapped[str | None] = mapped_column(String(500))
     link_role: Mapped[str] = mapped_column(STATUS, default="EVIDENCE")
     created_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
 
@@ -377,3 +399,57 @@ class InstitutionalDocumentValidity(Tracked, Base):
     new_renewal_due_on: Mapped[date | None] = mapped_column(Date)
     new_version_id: Mapped[int | None] = mapped_column(ID)
     recorded_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id", name="fk_inst_doc_validity_user"))
+
+
+REQUIREMENT_DESIGNATIONS = frozenset({"MANDATORY", "RECOMMENDED", "NOT_APPLICABLE"})
+REQUIREMENT_STATUSES = frozenset({"DRAFT", "ACTIVE", "RETIRED"})
+
+
+class ComplianceRequirement(Tracked, Base):
+    """A document a School is expected to hold (SCH-029). Defined by the Trust for every School
+    (``school_id`` NULL) or by one School. An active definition is never edited: it is superseded by a
+    new row with the same code, or retired."""
+
+    __tablename__ = "compliance_requirement"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "school_id"],
+            ["school.organization_id", "school.id"],
+            name="fk_compliance_req_school",
+        ),
+        UniqueConstraint("organization_id", "id", name="uq_compliance_req_org_id"),
+        ForeignKeyConstraint(
+            ["organization_id", "supersedes_id"],
+            ["compliance_requirement.organization_id", "compliance_requirement.id"],
+            name="fk_compliance_req_supersedes",
+        ),
+        CheckConstraint("designation IN ('MANDATORY', 'RECOMMENDED', 'NOT_APPLICABLE')", name="designation"),
+        # Only a School may declare a requirement not applicable to itself.
+        CheckConstraint("designation <> 'NOT_APPLICABLE' OR school_id IS NOT NULL", name="not_applicable_scope"),
+        CheckConstraint("status IN ('DRAFT', 'ACTIVE', 'RETIRED')", name="status"),
+        CheckConstraint("effective_to IS NULL OR effective_to >= effective_from", name="dates"),
+        CheckConstraint(
+            "CHAR_LENGTH(TRIM(requirement_code)) > 0 AND CHAR_LENGTH(TRIM(name)) > 0 "
+            "AND CHAR_LENGTH(TRIM(change_reason)) > 0",
+            name="not_blank",
+        ),
+        Index("ix_compliance_req_code", "organization_id", "school_id", "requirement_code", "status"),
+        TABLE_OPTIONS,
+    )
+
+    organization_id: Mapped[int] = mapped_column(ID, ForeignKey("organization.id", name="fk_compliance_req_org"))
+    school_id: Mapped[int | None] = mapped_column(ID)
+    requirement_code: Mapped[str] = mapped_column(VARCHAR(40, charset="utf8mb4", collation="utf8mb4_nopad_bin"))
+    name: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str | None] = mapped_column(String(500))
+    category: Mapped[str] = mapped_column(String(40))
+    designation: Mapped[str] = mapped_column(STATUS)
+    verification_required: Mapped[bool] = mapped_column(Boolean)
+    effective_from: Mapped[date] = mapped_column(Date)
+    effective_to: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(STATUS, default="DRAFT")
+    supersedes_id: Mapped[int | None] = mapped_column(ID)
+    change_reason: Mapped[str] = mapped_column(String(500))
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        ID, ForeignKey("user_account.id", name="fk_compliance_req_creator")
+    )

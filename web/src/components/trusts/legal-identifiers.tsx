@@ -26,6 +26,7 @@ import {
   type LegalProfile,
 } from "@/lib/api/legal-entity";
 import type { Organization } from "@/lib/api/organizations";
+import { SensitivityField } from "./sensitivity-field";
 import { useResource } from "@/lib/use-resource";
 
 import {
@@ -208,6 +209,7 @@ function AddIdentifierDialog({
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState("");
   const [reason, setReason] = useState("");
+  const [sensitivity, setSensitivity] = useState("SENSITIVE");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { pending, failure, run } = useAction();
 
@@ -224,6 +226,7 @@ function AddIdentifierDialog({
       createIdentifier(trust.id, {
         identifier_type: type,
         identifier_value: value.trim(),
+        ...(type === "OTHER_INSTITUTIONAL" ? { sensitivity } : {}),
         issuing_authority: authority.trim(),
         jurisdiction: jurisdiction.trim() || null,
         effective_from: from,
@@ -248,6 +251,7 @@ function AddIdentifierDialog({
           </Select>
         )}
       </FormField>
+      {type === "OTHER_INSTITUTIONAL" && <SensitivityField value={sensitivity} onChange={setSensitivity} />}
       <FormField
         label="Identifier"
         error={errors.value}

@@ -95,6 +95,9 @@ export function buildTrusteeNav({ orgId, permissions, pathname }: TrusteeNavInpu
         ...(canViewDocuments
           ? [{ href: `${base}/documents`, label: "Documents & Compliance", icon: "legal" as const, tone: "brown" as const, current: pathname.startsWith(`${base}/documents`) }]
           : []),
+        ...(perms.has("document_requirement.manage")
+          ? [{ href: `${base}/document-requirements`, label: "School Requirements", icon: "checklist" as const, tone: "cyan" as const, current: pathname.startsWith(`${base}/document-requirements`) }]
+          : []),
         ...(canViewSupport
           ? [{ href: `${base}/support`, label: "Support Access", icon: "support" as const, tone: "green" as const, current: isSupport }]
           : []),

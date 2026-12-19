@@ -88,8 +88,9 @@ def _today(session: Session, organization_id: int):
 def _identifier_out(session: Session, ctx: AuthContext, organization_id: int, row, reveal: bool) -> LegalIdentifierOut:
     dto = LegalIdentifierOut.model_validate(row)
     dto.effective_status = gov_service.identifier_effective_status(row, _today(session, organization_id))
-    masked = (not reveal) and row.identifier_type in legal.SENSITIVE_IDENTIFIER_TYPES
-    dto.identifier_value = legal.mask_identifier(row.identifier_type, row.identifier_value) if not reveal else row.identifier_value
+    masked = (not reveal) and legal.is_sensitive_identifier(row.identifier_type, row.sensitivity)
+    if masked:
+        dto.identifier_value = legal.mask_identifier(row.identifier_type, row.identifier_value, row.sensitivity)
     dto.value_masked = masked
     return dto
 
@@ -225,6 +226,7 @@ def create_identifier(
             school_id=None,
             identifier_type=payload.identifier_type,
             identifier_value=payload.identifier_value,
+            sensitivity=payload.sensitivity,
             issuing_authority=payload.issuing_authority,
             jurisdiction=payload.jurisdiction,
             effective_from=payload.effective_from,

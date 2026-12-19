@@ -774,3 +774,23 @@ Authorised by the Product Owner sending the `SCH-FE-013-R1` assignment.
 | `D:\School-ERP\Student` | Linked worktree | Dedicated feature branch | Second |
 
 Both start from the accepted integrated baseline. There are no `Workstream-A` or `Workstream-B` directories, and no further ASUS synchronization. No directory is moved during `INT-09`. `INT-12` adds one MariaDB sandbox per workstream beside the authoritative database ([PARALLEL-WORKSTREAMS.md](PARALLEL-WORKSTREAMS.md)).
+
+## DEC-COMP-001 to DEC-COMP-006 — School compliance closure (19 December 2026, APPROVED by the Product Owner; `SCH-FE-021-022-029-R1`)
+
+1. **`DEC-COMP-001` Metadata correction:** authorized users correct School document details, with a mandatory reason, optimistic concurrency and an audit of old and new values. Files, versions and scan results are never changed.
+2. **`DEC-COMP-002` Requirements:** compliance document requirements are configurable at Trust and School level, effective-dated and versioned by supersession. A School definition never weakens a mandatory Trust one (as `004-D-04`).
+3. **`DEC-COMP-003` Reminders deferred:** no scheduler or message delivery in this release; the screens keep the server's expiry and renewal states. Delivery depends on the central job and notification framework (`OPS-003`).
+4. **`DEC-COMP-004` Evidence removal:** an affiliation or requirement evidence association is ended, never deleted, with actor, time and reason.
+5. **`DEC-COMP-005` Masking:** regulatory identifiers are masked selectively by sensitivity and authority. Public references (UDISE+, board, affiliation and recognition numbers) stay visible.
+6. **`DEC-COMP-006` Responsible officer:** shown by name; no email address is required or exposed.
+
+**`SCH-FE-021-022-029-R2` (19 December 2026, APPROVED by the Product Owner).** These supersede the implementation choices `R1` listed for review:
+
+7. Candidate `0043` undergoes independent technical review before persistent activation.
+8. **Verification reset:** title, category and classification, issuing authority, reference, issue, effective and expiry dates and conditions are material; renewal planning, responsible officer and retention are not. A reset happens only on a real change. Trust and School documents follow the same rule.
+9. **Generic identifiers:** `OTHER_INSTITUTIONAL` is never public by default; an unclassified one is masked. `TAX_PAN`, `TAX_TAN` and `TAX_GSTIN` stay masked.
+10. Retired and renewed affiliations are historical: no evidence is added or removed.
+11. A person who may manage documents may see the names of eligible responsible officers in scope without member-list permission; no private contact information.
+12. `document_requirement.manage` is granted by default to the Trust Super Administrator only, with no hardcoded role restriction.
+
+No role-based access redesign is implied.

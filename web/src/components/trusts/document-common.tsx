@@ -77,7 +77,7 @@ export function saveFile(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-export function UploadRules({ options }: { options: DocOptions }) {
+export function UploadRules({ options }: { options: Pick<DocOptions, "allowed_media_types" | "max_upload_bytes"> }) {
   return (
     <p className="text-xs text-secondary">
       Accepted: {options.allowed_media_types.map(mediaLabel).join(", ")}. Largest file: {formatBytes(options.max_upload_bytes)}. The

@@ -48,7 +48,7 @@
 
 ## 4. Tracker Completion Summary (Reconciled `PLAT-001`–`040`)
 
-*(Note: **The MVP Activity Tracker is maintained exclusively by the Product Owner.** Implementation agents never modify `VEENAKSHARA_MVP_Activity_Tracker.xlsx`; the figures below are the verified status reconciliation reported for Product Owner update.)*
+*(Note: **The MVP Activity Tracker is maintained exclusively by the Product Owner.** The only tracker is `C:\Users\amitk\OneDrive\VEENAKSHARA_MVP_Activity_Tracker.xlsx`; repository copies are intentionally discontinued. Implementation agents never modify it; the figures below are the verified status reconciliation reported for Product Owner update.)*
 
 | Scope | Database | Backend | Frontend | Overall |
 |---|---:|---:|---:|---:|

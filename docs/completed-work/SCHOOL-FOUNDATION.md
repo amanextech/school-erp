@@ -393,3 +393,58 @@ Scope is one School. A year archived straight from draft never took effect and i
 - **Screen:** Curriculum lists each group's members and removes them after confirmation; read-only users and locked configurations see members without actions.
 - **SCH-024:** the group membership gap recorded under `SCH-FE-023-024` is closed.
 - **Verification:** new Backend file `5/5` plus the SCH-024 hierarchy file (`22` passed together), and the other group route tests (`school_foundation_008`, `_008_r1`, `sch015` boundaries) `12/12`; Vitest `434/434`; TypeScript and ESLint clean; curriculum browser journeys `8/8`; baseline `122`.
+
+### SCH-FE-021-022-029 — Regulatory profile, affiliations and compliance documents, Frontend (19 December 2026, Claude Code)
+
+**Status:** implemented and focused-verified; Technical Architect review, Product Owner acceptance and commit pending. No Backend, schema, permission or role change.
+
+- **Navigation:** School side navigation section *Compliance*, linked also from the School profile. Stable addresses under `/trusts/{trustId}/schools/{schoolId}/`: `regulatory-profile` (identifiers at `#identifiers`), `affiliations`, `documents`.
+- **SCH-021:** view, record, amend and verify the profile; record, verify, retire and filter identifiers.
+- **SCH-022:** register of current, draft and historical records; create, activate, renew, verify, retire; attach a chosen document version as evidence and download it.
+- **SCH-029:** register with filters and a needs-attention view; upload, new version, verify, retire, download; scan state, verification and validity shown separately.
+- **Reuse:** the Trust document version table and download handling are now one shared component used by both.
+- **Verification:** `609` focused Vitest tests (component, contract and design-system files), TypeScript and ESLint clean; browser `compliance` `7/7` on disposable infrastructure with bot protection enforced, at `390`, `768` and `1280` px, and the existing Trust document journeys rerun after the shared version table was extracted. Uncovered operation baseline `284` to `262`. No full regression.
+
+**Not supported by the Backend (not substituted in the Frontend):**
+
+| Gap | Activity | State |
+|---|---|---|
+| Supporting evidence cannot be removed or unlinked | `SCH-022` | No Backend operation. Links are append-only. |
+| Document metadata cannot be corrected | `SCH-029` | No Backend operation. A wrong title, date or officer needs a new record. |
+| Document requirements cannot be configured | `SCH-029` | No Backend model or operation. |
+| Renewal reminders are not delivered | `SCH-029` | Dates and `renewal_state` are stored and shown; nothing sends. |
+| Identifier values are not masked | `SCH-021` | Full values are returned to every holder of `school_regulatory.view`. Whether any identifier needs masking is a Product Owner decision. |
+| No revision history read | `SCH-021`, `022` | Only the current values and latest verification are returned; earlier values are in the audit record. |
+
+`SCH-029` is **partial** until metadata correction, configurable requirements and reminder delivery are built or explicitly deferred by the Product Owner. `SCH-022` evidence removal is likewise open.
+
+### SCH-FE-021-022-029-R1 — School compliance functional closure (19 December 2026, Claude Code)
+
+**Status:** implemented and focused-verified, uncommitted; Technical Architect review, Product Owner acceptance and activation of candidate `0043` pending. `school_erp_dev` is unchanged at `0042`. Supersedes the gap table above except reminder delivery.
+
+- **Decisions:** `DEC-COMP-001`–`006` ([ARCHITECTURE-DECISIONS.md](../ARCHITECTURE-DECISIONS.md)).
+- **Schema (`0043`, after `0042`):** new `compliance_requirement`; `institutional_document_link` gains `requirement_id`, `removed_at`, `removed_by_user_id`, `removal_reason` and revised checks; permission `document_requirement.manage` for the Trust Super Administrator role. Application grants in `infrastructure/provision-database.ps1`.
+- **Screens:** *Correct details* on a document; *Remove* and removed-evidence history on affiliations; *Required documents* per School and *School requirements* for the Trust; masked identifier explanation; officer by name.
+- **Not built:** reminder delivery (deferred, `OPS-003`); a revision-history read for profiles and affiliations.
+- **Verification:** backend `1,252` tests passed across the authorization-boundary, route-security, migration, privilege and R1 files; document, affiliation, Trust-document and audit files passed in an earlier related run (its `7` failures were fixed and rerun); R1 file `7/7` with backup, restore and restart drills; frontend `605` focused Vitest tests, TypeScript and ESLint clean; browser `compliance` `8/8` and Trust documents `10/10` with bot protection enforced, at `390`, `768` and `1280` px. Published operations `562` to `579`; uncovered baseline stays `262`. No full regression.
+
+### SCH-FE-021-022-029-R2 — Compliance final closure and `0043` readiness (19 December 2026, Claude Code)
+
+**Status:** corrections verified on disposable infrastructure and candidate migration verified; **independent review, activation and Product Owner acceptance outstanding**. Uncommitted. `school_erp_dev` is unchanged at `0042`.
+
+- **Reproduced and fixed:** two identical affiliation evidence attachments, or Trust document links, sent together both succeeded; a Trust renewal recorded without a file kept the earlier verification.
+- **Completed:** one verification-reset rule for School and Trust documents; `sensitivity` for generic identifiers, masked unless classified public; evidence history with document titles and remover names; a page per School document and links to it; *School Requirements* in the Trust navigation; classification and reset notices on screen.
+- **Verified without change:** eligibility of rejected, unscanned, earlier and verified versions; the India date boundary; the other concurrency cases.
+- **Evidence:** backend `1,393` tests passed in the related suites with backup, restore, recovery and restart drills; migration and recovery rehearsal `18` passed; frontend `838` Vitest tests, TypeScript and ESLint clean; browser `compliance` `9/9` and Trust documents `10/10` with bot protection enforced; keyboard checks of the compliance dialogs and fit at `390`, `768` and `1280` px. No full regression.
+- **Activation:** [MIGRATION-0043-ACTIVATION-RUNBOOK.md](../MIGRATION-0043-ACTIVATION-RUNBOOK.md) (proposed). Code and schema must change together.
+- **Still deferred:** reminder delivery (`OPS-003`).
+
+### SCH-FE-021-022-029-R3 — Final residual corrections (19 December 2026, Claude Code)
+
+**Status:** verified on disposable infrastructure, uncommitted; independent review, activation and acceptance outstanding. `school_erp_dev` unchanged at `0042`; migration `0043` unchanged.
+
+- **Fixed:** committee appointment evidence could be attached twice (existing duplicates are left untouched); requirement evidence linking skipped the scan gate; keyboard focus was lost when a confirmed action removed the button that opened the dialog (shared `Dialog`).
+- **Scanning:** enforced in production and staging; no scanner or production storage provider is provisioned.
+- **Runbook:** [MIGRATION-0043-ACTIVATION-RUNBOOK.md](../MIGRATION-0043-ACTIVATION-RUNBOOK.md) resequenced and rehearsed; recovery needs its own authorization.
+- **Open:** classification of `TAX_80G`, `TAX_12A`, `FCRA_REG_NO`, `CSR1_REG_NO` (Product Owner).
+- **Evidence:** committee, scanning, eligibility and committee-service tests `58` passed; committee and boundary tests `265` passed; runbook rehearsal `1` passed; frontend `841` Vitest tests, TypeScript and ESLint clean; browser `compliance` `10/10` and Trust documents `10/10` with bot protection enforced. No full regression.

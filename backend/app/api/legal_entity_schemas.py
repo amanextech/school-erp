@@ -122,6 +122,7 @@ class LegalIdentifierOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    sensitivity: str | None = None
     organization_id: int
     identifier_type: str
     identifier_value: str = Field(description="Masked (last four characters) unless the caller manages or verifies.")

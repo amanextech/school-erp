@@ -1,5 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { RavenTealPreview } from "@/components/design-preview/raven-teal";
@@ -14,6 +15,7 @@ import {
   Input,
   LoadingState,
   PageHeader,
+  Section,
   StatusBadge,
   Tabs,
 } from "@/design-system";
@@ -128,6 +130,42 @@ describe("Shared components", () => {
     expect([confirm.mock.calls.length, close.mock.calls.length]).toEqual([0, 1]);
     await userEvent.click(dialog.getByRole("button", { name: "Yes" }));
     expect(confirm).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Focus after a dialog", () => {
+  function Rows({ remove }: { remove: "at once" | "later" | "never" }) {
+    const [open, setOpen] = useState(false);
+    const [there, setThere] = useState(true);
+    const confirm = () => {
+      setOpen(false);
+      if (remove === "at once") setThere(false);
+      if (remove === "later") setTimeout(() => setThere(false), 20);
+    };
+    return (
+      <main>
+        <Section title="Evidence">
+          {there && <Button onClick={() => setOpen(true)}>Remove letter</Button>}
+          {open && (
+            <ConfirmationDialog title="Remove?" confirmLabel="Yes" onConfirm={confirm} onClose={() => setOpen(false)}>
+              <p>Consequence.</p>
+            </ConfirmationDialog>
+          )}
+        </Section>
+      </main>
+    );
+  }
+
+  it.each(["at once", "later", "never"] as const)("is never left nowhere when the opener goes %s", async (remove) => {
+    render(<Rows remove={remove} />);
+    const opener = screen.getByRole("button", { name: "Remove letter" });
+    await userEvent.click(opener);
+    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
+    if (remove === "never") {
+      expect(document.activeElement).toBe(opener);
+    } else {
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("region", { name: "Evidence" })));
+    }
   });
 });
 

@@ -36,7 +36,7 @@ This directory (`docs/completed-work/`) is the permanent, authoritative engineer
 | `docs/BRAND-GUIDELINES.md` | VEENAKSHARA product identity: name, approved logo artwork, colours, logo/emblem/favicon usage and the application-bar convention. |
 | `docs/CP004-INTEGRATED-DATA-DESIGN.md` | Historical and proposed logical data-design reference (74 candidate entities; not a migration mandate). |
 | `docs/CLOUDFLARE-PQC-POC-REPORT.md` | Standalone technical evidence report for the hybrid post-quantum POC. |
-| `VEENAKSHARA_MVP_Activity_Tracker.xlsx` (renamed from `School_ERP_MVP_Activity_Tracker.xlsx`) | Programme-level activity tracker (activity IDs, priority, dependencies, delivery/acceptance status). Maintained exclusively by the Product Owner; never duplicate or modify. |
+| `C:\Users\amitk\OneDrive\VEENAKSHARA_MVP_Activity_Tracker.xlsx` (outside the repository; repository copies are intentionally discontinued) | Programme-level activity tracker (activity IDs, priority, dependencies, delivery/acceptance status). Maintained exclusively by the Product Owner; never duplicate or modify. |
 
 ---
 

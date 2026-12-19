@@ -321,6 +321,7 @@ def create_institutional_identifier(
     effective_from: date,
     effective_to: date | None = None,
     change_reason: str,
+    sensitivity: str | None = None,
 ) -> InstitutionalIdentifier:
     lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
     if scope_type is ScopeType.SCHOOL:
@@ -338,6 +339,12 @@ def create_institutional_identifier(
     if clean_type not in IDENTIFIER_TYPES:
         raise InvalidInput("Invalid identifier_type.")
     clean_val = identifier_value.strip()
+    clean_sensitivity = (sensitivity or "").strip().upper() or None
+    if clean_sensitivity is not None:
+        if clean_type != "OTHER_INSTITUTIONAL":
+            raise InvalidInput("Only an other institutional identifier can be classified.")
+        if clean_sensitivity not in ("PUBLIC", "SENSITIVE"):
+            raise InvalidInput("sensitivity must be PUBLIC or SENSITIVE.")
     if scope_type is ScopeType.TENANT:
         # The registration number has one source, the legal-entity profile (TRUST-015).
         if clean_type == "TRUST_REG_NO":
@@ -374,6 +381,7 @@ def create_institutional_identifier(
         school_id=school_id,
         identifier_type=clean_type,
         identifier_value=clean_val,
+        sensitivity=clean_sensitivity,
         issuing_authority=clean_auth,
         jurisdiction=jurisdiction.strip() if jurisdiction else None,
         verification_status="INSTITUTION_PROVIDED",
@@ -390,7 +398,7 @@ def create_institutional_identifier(
         ctx,
         "institutional_identifier.created",
         row,
-        changes={"identifier_type": clean_type, "school_id": school_id},
+        changes={"identifier_type": clean_type, "school_id": school_id, "sensitivity": clean_sensitivity},
     )
     return row
 

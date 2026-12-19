@@ -102,6 +102,10 @@ class InstitutionalIdentifier(Tracked, Base):
         CheckConstraint("status IN ('ACTIVE', 'HISTORICAL', 'RETIRED')", name="status"),
         CheckConstraint("effective_to IS NULL OR effective_to > effective_from", name="dates"),
         CheckConstraint(
+            "sensitivity IS NULL OR (identifier_type = 'OTHER_INSTITUTIONAL' AND sensitivity IN ('PUBLIC', 'SENSITIVE'))",
+            name="sensitivity",
+        ),
+        CheckConstraint(
             "CHAR_LENGTH(TRIM(identifier_value)) > 0 AND CHAR_LENGTH(TRIM(issuing_authority)) > 0 "
             "AND CHAR_LENGTH(TRIM(change_reason)) > 0",
             name="not_blank",
@@ -127,6 +131,8 @@ class InstitutionalIdentifier(Tracked, Base):
     )
     identifier_type: Mapped[str] = mapped_column(STATUS)
     identifier_value: Mapped[str] = mapped_column(String(120))
+    # Only for OTHER_INSTITUTIONAL; NULL is handled as sensitive.
+    sensitivity: Mapped[str | None] = mapped_column(String(12))
     issuing_authority: Mapped[str] = mapped_column(String(160))
     jurisdiction: Mapped[str | None] = mapped_column(String(80))
     verification_status: Mapped[str] = mapped_column(STATUS, default="INSTITUTION_PROVIDED")

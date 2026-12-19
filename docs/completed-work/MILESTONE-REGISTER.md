@@ -366,6 +366,30 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 - **Date / Agent:** 2026-12-10 / Antigravity | **Baseline:** `main` @ `1cb8fcc`
 - **Outcome:** Confirmed zero DB migration needed for Milestone 1; identified missing owner activation path, missing email/mobile+password login, missing `/platform` route & `/api/v1/platform/*` read APIs, and missing session revocation on operator deactivation.
 
+### `SCH-FE-021-022-029` — School Regulatory Profile, Affiliations and Compliance Documents (Claude Code)
+- **Date:** 2026-12-19 | **Baseline:** `main` @ `62a1008` + uncommitted
+- **Outcome:** School *Compliance* screens for `SCH-021`, `022` and `029`; `22` operations integrated (uncovered baseline `284` to `262`). No Backend or schema change.
+- **Evidence:** `609` focused Vitest tests, TypeScript and ESLint clean, browser `7/7` on disposable infrastructure ([SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md)).
+- **Acceptance State:** Technical Architect review and Product Owner acceptance pending; `SCH-029` partial; `SCH-022` evidence removal unsupported.
+
+### `SCH-FE-021-022-029-R1` — School Compliance Functional Closure (Claude Code)
+- **Date:** 2026-12-19 | **Baseline:** `main` @ `62a1008` + uncommitted
+- **Outcome:** `DEC-COMP-001`–`006` implemented; candidate migration `0043` (not activated); `17` new operations, uncovered baseline `262` unchanged.
+- **Evidence:** backend `1,252` tests passed across the authorization-boundary, route-security, migration, privilege and R1 files; document, affiliation, Trust-document and audit files passed in an earlier related run (its `7` failures were fixed and rerun); R1 file `7/7` with backup, restore and restart drills; `605` focused Vitest tests; browser `compliance` `8/8` and Trust documents `10/10` with bot protection enforced, at `390`, `768` and `1280` px ([SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md)).
+- **Acceptance State:** pending; Database status is not complete until `0043` is activated.
+
+### `SCH-FE-021-022-029-R2` — Compliance Final Closure and `0043` Readiness (Claude Code)
+- **Date:** 2026-12-19 | **Baseline:** `main` @ `62a1008` + uncommitted
+- **Outcome:** duplicate-link and Trust-renewal defects fixed; generic identifiers masked by default; document deep links and history; proposed activation [runbook](../MIGRATION-0043-ACTIVATION-RUNBOOK.md). Operations stay `579`, uncovered `262`.
+- **Evidence:** backend `1,393` tests passed in the related suites with backup, restore, recovery and restart drills; migration and recovery rehearsal `18` passed; frontend `838` Vitest tests, TypeScript and ESLint clean; browser `compliance` `9/9` and Trust documents `10/10` with bot protection enforced.
+- **Acceptance State:** independent migration-readiness review pending; `0043` not activated.
+
+### `SCH-FE-021-022-029-R3` — Final Residual Corrections (Claude Code)
+- **Date:** 2026-12-19 | **Baseline:** `main` @ `62a1008` + uncommitted
+- **Outcome:** committee evidence duplicates, requirement scan gate and dialog focus fixed; `0043` runbook corrected and rehearsed; migration unchanged.
+- **Evidence:** committee, scanning, eligibility and committee-service tests `58` passed; committee and boundary tests `265` passed; runbook rehearsal `1` passed; frontend `841` Vitest tests, TypeScript and ESLint clean; browser `compliance` `10/10` and Trust documents `10/10` with bot protection enforced.
+- **Acceptance State:** independent migration-readiness review pending; `0043` not activated.
+
 ### Historical Agent-Reported Milestones (Pre-`1cb8fcc` / External Evidence)
 - **`FOUNDATION-RCA-002` (2026-12-10, Antigravity, reconciled by `GIT-RECON-001`):** `1,203` backend tests passed in disposable `school-erp-verify-7a1fdff0`.
 - **`FOUNDATION-UI-REGRESSION-001` (2026-12-10, Claude):** `283/283` Vitest + TypeScript/ESLint/Next.js build passed (agent-reported).

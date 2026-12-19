@@ -11,6 +11,9 @@ import * as auth from "@/lib/api/auth";
 import * as legal from "@/lib/api/legal";
 import * as gov from "@/lib/api/governance-register";
 import * as docs from "@/lib/api/trust-documents";
+import * as schoolDocs from "@/lib/api/school-documents";
+import * as regulatory from "@/lib/api/school-regulatory";
+import * as requirements from "@/lib/api/compliance-requirements";
 import * as tpl from "@/lib/api/trust-templates";
 import * as brand from "@/lib/api/trust-branding";
 import * as campuses from "@/lib/api/campuses";
@@ -39,6 +42,8 @@ const schemas = spec.components.schemas as unknown as Record<string, Schema>;
 const email = "a@example.test";
 const version = { expected_row_version: 1, reason: "r" };
 const scope = { scope_type: "TENANT" as const, school_id: null };
+
+const requirementBody = { name: "N", category: "FIRE_SAFETY", designation: "MANDATORY", verification_required: true, effective_from: "2026-04-01", change_reason: "R" };
 
 const CALLS: [string, () => Promise<unknown>][] = [
   // SCH-010 / SCH-011: academic boards, templates, years and calendars.
@@ -163,6 +168,48 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ["recordRenewal", () => docs.recordRenewal(1, 4, { renewed_on: "2026-12-01", reason: "Renewed", expected_row_version: 1, expiry_date: "2032-01-01", renewal_reference: "RN-1", file: new File(["x"], "a.pdf", { type: "application/pdf" }) })],
   ["linkDocument", () => docs.linkDocument(1, 4, { resource_kind: "GOVERNING_BODY", target_id: 3, link_role: "EVIDENCE", document_version_id: null })],
   ["downloadDocument", () => docs.downloadDocument(1, 4, 9)],
+  // SCH-021: regulatory profile and identifiers.
+  ["getRegulatoryProfile", () => regulatory.getRegulatoryProfile(1, 2)],
+  ["saveRegulatoryProfile", () => regulatory.saveRegulatoryProfile(1, 2, { establishment_precision: "YEAR_ONLY", establishment_year: 1990, establishment_date: null, management_classification: "Private", school_classification: null, regulatory_authorities: ["Synthetic Authority"], declared_grade_coverage: "1-10", change_reason: "Recorded", expected_row_version: 1 })],
+  ["verifyRegulatoryProfile", () => regulatory.verifyRegulatoryProfile(1, 2, { expected_row_version: 1, verification_status: "INTERNALLY_REVIEWED", verification_notes: null })],
+  ["listSchoolIdentifiers", () => regulatory.listSchoolIdentifiers(1, 2, "ACTIVE")],
+  ["createSchoolIdentifier", () => regulatory.createSchoolIdentifier(1, 2, { identifier_type: "UDISE_PLUS", identifier_value: "24000000001", issuing_authority: "Synthetic Authority", jurisdiction: null, effective_from: "2026-04-01", effective_to: null, change_reason: "Recorded" })],
+  ["verifySchoolIdentifier", () => regulatory.verifySchoolIdentifier(1, 2, 3, { expected_row_version: 1, verification_status: "INTERNALLY_REVIEWED", verification_notes: "n" })],
+  ["retireSchoolIdentifier", () => regulatory.retireSchoolIdentifier(1, 2, 3, { expected_row_version: 1, change_reason: "Replaced" })],
+  // SCH-022: affiliations, recognition and their evidence.
+  ["listAffiliations", () => regulatory.listAffiliations(1, 2)],
+  ["createAffiliation", () => regulatory.createAffiliation(1, 2, { record_kind: "AFFILIATION", authority_name: "Synthetic Board", affiliation_number: "A-1", category: null, applicable_levels: ["Primary"], effective_from: "2026-04-01", valid_until: "2027-03-31", renewal_due_on: "2027-01-01", conditions_text: null, change_reason: "Recorded" })],
+  ["activateAffiliation", () => regulatory.activateAffiliation(1, 2, 3, { expected_row_version: 1 })],
+  ["renewAffiliation", () => regulatory.renewAffiliation(1, 2, 3, { effective_from: "2026-04-01", valid_until: "2027-03-31", renewal_due_on: "2027-01-01", conditions_text: null, change_reason: "Recorded", expected_row_version: 1 })],
+  ["verifyAffiliation", () => regulatory.verifyAffiliation(1, 2, 3, { expected_row_version: 1, verification_status: "INTERNALLY_REVIEWED" })],
+  ["retireAffiliation", () => regulatory.retireAffiliation(1, 2, 3, { expected_row_version: 1, change_reason: "Ended" })],
+  ["listAffiliationDocuments", () => schoolDocs.listAffiliationDocuments(1, 2, 3)],
+  ["linkAffiliationDocument", () => schoolDocs.linkAffiliationDocument(1, 2, 3, { document_id: 4, document_version_id: 9, link_role: "EVIDENCE" })],
+  // SCH-029: School compliance documents.
+  ["listSchoolDocuments", () => schoolDocs.listSchoolDocuments(1, 2, { category: "FIRE_SAFETY", status: "ACTIVE" })],
+  ["getSchoolDocument", () => schoolDocs.getSchoolDocument(1, 2, 4)],
+  ["createSchoolDocument", () => schoolDocs.createSchoolDocument(1, 2, { category: "FIRE_SAFETY", title: "Fire certificate", issuing_authority: "A", reference_number: "R-1", issue_date: "2026-04-01", effective_from: "2026-04-01", expiry_date: "2027-03-31", renewal_due_on: "2027-01-01", renewal_reminder_days: "30", responsible_membership_id: "5", conditions_text: "c", file: new File(["x"], "a.pdf", { type: "application/pdf" }) })],
+  ["uploadSchoolDocumentVersion", () => schoolDocs.uploadSchoolDocumentVersion(1, 2, 4, { file: new File(["x"], "a.pdf", { type: "application/pdf" }), change_reason: "Renewed", expected_row_version: 1, expiry_date: "2028-03-31", renewal_due_on: "2028-01-01" })],
+  ["verifySchoolDocument", () => schoolDocs.verifySchoolDocument(1, 2, 4, { expected_row_version: 1, verification_status: "INTERNALLY_REVIEWED", verification_notes: null })],
+  ["updateSchoolDocument", () => schoolDocs.updateSchoolDocument(1, 2, 4, { expected_row_version: 1, change_reason: "R", title: "T", expiry_date: null })],
+  ["listResponsibleOfficers", () => schoolDocs.listResponsibleOfficers(1, 2)],
+  ["removeAffiliationDocument", () => schoolDocs.removeAffiliationDocument(1, 2, 3, 5, { reason: "R" })],
+  ["listRequirements (Trust)", () => requirements.listRequirements(1, null)],
+  ["createRequirement (Trust)", () => requirements.createRequirement(1, null, { ...requirementBody, requirement_code: "FIRE_NOC" })],
+  ["supersedeRequirement (Trust)", () => requirements.supersedeRequirement(1, null, 3, requirementBody)],
+  ["activateRequirement (Trust)", () => requirements.activateRequirement(1, null, 3, { expected_row_version: 1 })],
+  ["retireRequirement (Trust)", () => requirements.retireRequirement(1, null, 3, { expected_row_version: 1, change_reason: "R" })],
+  ["listRequirements (School)", () => requirements.listRequirements(1, 2)],
+  ["createRequirement (School)", () => requirements.createRequirement(1, 2, { ...requirementBody, requirement_code: "FIRE_NOC" })],
+  ["supersedeRequirement (School)", () => requirements.supersedeRequirement(1, 2, 3, requirementBody)],
+  ["activateRequirement (School)", () => requirements.activateRequirement(1, 2, 3, { expected_row_version: 1 })],
+  ["retireRequirement (School)", () => requirements.retireRequirement(1, 2, 3, { expected_row_version: 1, change_reason: "R" })],
+  ["getSchoolCompliance", () => requirements.getSchoolCompliance(1, 2)],
+  ["listRequirementEvidence", () => requirements.listRequirementEvidence(1, 2, 3)],
+  ["addRequirementEvidence", () => requirements.addRequirementEvidence(1, 2, 3, { document_id: 4 })],
+  ["removeRequirementEvidence", () => requirements.removeRequirementEvidence(1, 2, 5, { reason: "R" })],
+  ["retireSchoolDocument", () => schoolDocs.retireSchoolDocument(1, 2, 4, { expected_row_version: 1, change_reason: "Superseded" })],
+  ["downloadSchoolDocument", () => schoolDocs.downloadSchoolDocument(1, 2, 4, 9)],
   ["getGovOptions", () => gov.getGovOptions(1)],
   ["getRegister", () => gov.getRegister(1, "2026-12-01")],
   ["listBodies", () => gov.listBodies(1, "ACTIVE")],

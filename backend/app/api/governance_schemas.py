@@ -12,6 +12,10 @@ class InstitutionalIdentifierCreateIn(BaseModel):
 
     identifier_type: str = Field(min_length=1, max_length=24)
     identifier_value: str = Field(min_length=1, max_length=120)
+    sensitivity: str | None = Field(
+        default=None, max_length=12,
+        description="OTHER_INSTITUTIONAL only: PUBLIC or SENSITIVE. Left out, the value is treated as sensitive.",
+    )
     issuing_authority: str = Field(min_length=1, max_length=160)
     jurisdiction: str | None = Field(default=None, max_length=80)
     effective_from: date
@@ -42,7 +46,9 @@ class InstitutionalIdentifierOut(BaseModel):
     scope_type: str
     school_id: int | None = None
     identifier_type: str
-    identifier_value: str
+    identifier_value: str = Field(description="Sensitive types are masked unless the caller manages or verifies.")
+    value_masked: bool = False
+    sensitivity: str | None = None
     issuing_authority: str
     jurisdiction: str | None = None
     verification_status: str

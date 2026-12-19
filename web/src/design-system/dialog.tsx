@@ -4,6 +4,42 @@ import { useEffect, useId, useRef, type FormEvent, type ReactNode } from "react"
 
 import { Button } from "./button";
 
+/** The sections and page content around a control, read while it is still on the page. */
+function landmarksAround(node: HTMLElement | null) {
+  const around: HTMLElement[] = [];
+  for (let at = node?.parentElement; at; at = at.parentElement) {
+    if (at.matches("section, main")) around.push(at);
+  }
+  return around;
+}
+
+/**
+ * Give the focus back to whatever opened the dialog. A confirmed action can take that control away
+ * (a removed row, an "Activate" that no longer applies), at once or after a reload; the focus then
+ * goes to the nearest section or the page content that is still there, never to nowhere.
+ */
+function returnFocus(opener: HTMLElement | null, around: HTMLElement[]) {
+  if (!opener) return;
+  const rescue = () => {
+    if (opener.isConnected) return false;
+    if (document.activeElement === null || document.activeElement === document.body) {
+      const target = around.find((node) => node.isConnected) ?? document.querySelector("main");
+      if (target) {
+        if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+        target.focus();
+      }
+    }
+    return true;
+  };
+  opener.focus();
+  if (rescue()) return;
+  const watch = new MutationObserver(() => {
+    if (rescue()) watch.disconnect();
+  });
+  watch.observe(document.body, { childList: true, subtree: true });
+  setTimeout(() => watch.disconnect(), 10_000); // long enough for the reload that follows an action
+}
+
 /** A native modal dialog: focus is trapped and Escape closes it. One size for all. */
 export function Dialog({
   title,
@@ -20,10 +56,11 @@ export function Dialog({
   useEffect(() => {
     const dialog = ref.current;
     const opener = document.activeElement as HTMLElement | null;
+    const around = landmarksAround(opener);
     if (dialog && !dialog.open) dialog.showModal();
     return () => {
       dialog?.close();
-      opener?.focus?.();
+      returnFocus(opener, around);
     };
   }, []);
 

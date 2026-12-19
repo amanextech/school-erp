@@ -73,6 +73,7 @@ TENANT_SUBJECTS = frozenset(
         "institutional_document",
         "institutional_document_version",
         "institutional_document_link",
+        "compliance_requirement",
         "institutional_branding_profile",
         "numbering_scheme",
         "numbering_allocation",

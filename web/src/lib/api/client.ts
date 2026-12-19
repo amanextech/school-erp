@@ -44,7 +44,7 @@ export interface Page<T> {
   offset: number;
 }
 
-type Method = "GET" | "POST" | "PATCH";
+type Method = "GET" | "POST" | "PUT" | "PATCH";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 

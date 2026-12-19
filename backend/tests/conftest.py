@@ -217,6 +217,7 @@ ORGANIZATION_TABLES = (
     "policy_acceptance",
     "legal_document_version",
     "institutional_document_link",
+    "compliance_requirement",
     "institutional_document_validity",
     "institutional_branding_profile",
     "institutional_document_version",
@@ -313,6 +314,8 @@ def _empty_organization_tables(engine: Engine) -> None:
             connection.execute(text("UPDATE academic_capacity_plan SET supersedes_plan_id = NULL"))
         if "institutional_document" in present:
             connection.execute(text("UPDATE institutional_document SET current_version_id = NULL"))
+        if "compliance_requirement" in present:
+            connection.execute(text("UPDATE compliance_requirement SET supersedes_id = NULL"))
         if "school_affiliation" in present:
             connection.execute(text("UPDATE school_affiliation SET superseded_by_id = NULL"))
         columns = "SHOW COLUMNS FROM emergency_suspension LIKE 'release_review_id'"

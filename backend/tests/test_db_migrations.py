@@ -169,7 +169,7 @@ EVERYTHING = (
     | SCHOOL_FOUNDATION_026_TO_034
     | {"platform_operator_invitation", "platform_operator_invitation_role", "alembic_version"}
     | {"authorization_clock"}
-    | {"organization_legal_profile", "institutional_document_validity"}
+    | {"organization_legal_profile", "institutional_document_validity", "compliance_requirement"}
     | STUDENT_FOUNDATION
 )
 BACKEND = Path(__file__).resolve().parents[1]

@@ -27,6 +27,9 @@ from app.api.operations_schemas import (
     DocumentListOut,
     DocumentOut,
     DocumentRetireIn,
+    DocumentUpdateIn,
+    EvidenceRemoveIn,
+    ResponsibleOfficerListOut,
     DocumentVerifyIn,
     DocumentVersionOut,
     NumberingPreviewOut,
@@ -96,6 +99,31 @@ def _ctx(session: Session, auth_session: AuthSession, organization_id: int, acti
 # ── SCH-029: Private Institutional Documents & Compliance Register ──────────────────────────
 
 
+def _documents_out(session: Session, organization_id: int, rows) -> list[DocumentOut]:
+    """Documents with the responsible officer's name."""
+    names = doc_service.officer_names(
+        session, organization_id, {d.responsible_membership_id for d in rows if d.responsible_membership_id}
+    )
+    out = []
+    for row in rows:
+        dto = DocumentOut.model_validate(row)
+        dto.responsible_officer_name = names.get(row.responsible_membership_id)
+        out.append(dto)
+    return out
+
+
+def _document_out(session: Session, organization_id: int, row) -> DocumentOut:
+    return _documents_out(session, organization_id, [row])[0]
+
+
+def _detail_out(session: Session, organization_id: int, detail) -> DocumentDetailOut:
+    return DocumentDetailOut(
+        document=_document_out(session, organization_id, detail["doc"]),
+        renewal_state=detail["renewal_state"],
+        versions=[DocumentVersionOut.model_validate(v) for v in detail["versions"]],
+    )
+
+
 @router.get("/documents", response_model=DocumentListOut)
 def list_documents(
     organization_id: int,
@@ -109,10 +137,11 @@ def list_documents(
     rows = doc_service.list_school_documents(
         session, ctx, organization_id, school_id, category=category, status=status_filter
     )
+    documents = _documents_out(session, organization_id, [r["doc"] for r in rows])
     return DocumentListOut(
         items=[
-            DocumentItemOut(document=DocumentOut.model_validate(r["doc"]), renewal_state=r["renewal_state"])
-            for r in rows
+            DocumentItemOut(document=document, renewal_state=r["renewal_state"])
+            for document, r in zip(documents, rows)
         ]
     )
 
@@ -169,11 +198,47 @@ def upload_document(
             change_reason=change_reason,
         )
         detail = doc_service.get_school_document_detail(session, ctx, organization_id, school_id, doc.id)
-        return DocumentDetailOut(
-            document=DocumentOut.model_validate(detail["doc"]),
-            renewal_state=detail["renewal_state"],
-            versions=[DocumentVersionOut.model_validate(v) for v in detail["versions"]],
+        return _detail_out(session, organization_id, detail)
+
+
+@router.get("/documents/responsible-officers", response_model=ResponsibleOfficerListOut)
+def list_responsible_officers(
+    organization_id: int,
+    school_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> ResponsibleOfficerListOut:
+    ctx = _ctx(session, auth_session, organization_id, "document.manage")
+    return ResponsibleOfficerListOut(
+        items=doc_service.list_responsible_officers(session, ctx, organization_id, school_id)
+    )
+
+
+@router.patch("/documents/{document_id}", response_model=DocumentDetailOut)
+def update_document(
+    organization_id: int,
+    school_id: int,
+    document_id: int,
+    payload: DocumentUpdateIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> DocumentDetailOut:
+    ctx = _ctx(session, auth_session, organization_id, "document.manage")
+    changes = payload.model_dump(exclude_unset=True, exclude={"expected_row_version", "change_reason"})
+    with service_transaction(session):
+        doc_service.update_school_document(
+            session,
+            ctx,
+            organization_id,
+            school_id,
+            document_id,
+            expected_row_version=payload.expected_row_version,
+            change_reason=payload.change_reason,
+            changes=changes,
         )
+        # Reading the record back needs document.view, which a manager holds.
+        detail = doc_service.get_school_document_detail(session, ctx, organization_id, school_id, document_id)
+        return _detail_out(session, organization_id, detail)
 
 
 @router.get("/documents/{document_id}", response_model=DocumentDetailOut)
@@ -186,11 +251,7 @@ def get_document_detail(
 ) -> DocumentDetailOut:
     ctx = _ctx(session, auth_session, organization_id, "document.view")
     detail = doc_service.get_school_document_detail(session, ctx, organization_id, school_id, document_id)
-    return DocumentDetailOut(
-        document=DocumentOut.model_validate(detail["doc"]),
-        renewal_state=detail["renewal_state"],
-        versions=[DocumentVersionOut.model_validate(v) for v in detail["versions"]],
-    )
+    return _detail_out(session, organization_id, detail)
 
 
 @router.post(
@@ -229,11 +290,7 @@ def upload_document_version(
             renewal_due_on=renewal_due_on,
         )
         detail = doc_service.get_school_document_detail(session, ctx, organization_id, school_id, document_id)
-        return DocumentDetailOut(
-            document=DocumentOut.model_validate(detail["doc"]),
-            renewal_state=detail["renewal_state"],
-            versions=[DocumentVersionOut.model_validate(v) for v in detail["versions"]],
-        )
+        return _detail_out(session, organization_id, detail)
 
 
 @router.post("/documents/{document_id}/verify", response_model=DocumentOut)
@@ -257,7 +314,7 @@ def verify_document(
             verification_status=payload.verification_status,
             verification_notes=payload.verification_notes,
         )
-        return DocumentOut.model_validate(row)
+        return _document_out(session, organization_id, row)
 
 
 @router.post("/documents/{document_id}/retire", response_model=DocumentOut)
@@ -280,7 +337,7 @@ def retire_document(
             expected_row_version=payload.expected_row_version,
             change_reason=payload.change_reason,
         )
-        return DocumentOut.model_validate(row)
+        return _document_out(session, organization_id, row)
 
 
 @router.get("/documents/{document_id}/download")
@@ -315,6 +372,7 @@ def list_affiliation_documents(
     organization_id: int,
     school_id: int,
     affiliation_id: int,
+    include_removed: bool = Query(default=False),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> DocumentLinkListOut:
@@ -326,8 +384,27 @@ def list_affiliation_documents(
         school_id,
         resource_kind="SCHOOL_AFFILIATION",
         affiliation_id=affiliation_id,
+        include_removed=include_removed,
     )
-    return DocumentLinkListOut(items=items)
+    return DocumentLinkListOut(items=doc_service.describe_links(session, ctx, organization_id, school_id, items))
+
+
+@router.post("/affiliations/{affiliation_id}/documents/{link_id}/remove", response_model=DocumentLinkOut)
+def remove_affiliation_document(
+    organization_id: int,
+    school_id: int,
+    affiliation_id: int,
+    link_id: int,
+    payload: EvidenceRemoveIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> DocumentLinkOut:
+    ctx = _ctx(session, auth_session, organization_id, "school_regulatory.manage")
+    with service_transaction(session):
+        row = doc_service.unlink_affiliation_document(
+            session, ctx, organization_id, school_id, affiliation_id, link_id, reason=payload.reason
+        )
+        return DocumentLinkOut.model_validate(row)
 
 
 @router.post(
