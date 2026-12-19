@@ -1,31 +1,74 @@
-# Parallel Workstreams — Acer and ASUS (PAR-003)
+# Parallel Workstreams — Main and Student on Acer (INT-12)
 
-**Status:** operating procedure established by `PAR-003` (17 December 2026) under the Product Owner's Controlled Development Autonomy. Scope: database and backend only. Product decisions in this file are those recorded in the PAR-003 assignment; nothing here is a new product decision.
+**Status:** current operating procedure from 19 December 2026 (Product Owner decisions, `INT-12`). It replaces the Acer/ASUS procedure of `PAR-003`, which remains in Git history. Operating rules: [`AGENTS.md`](../AGENTS.md#parallel-development-on-acer--product-owner-decision-19-december-2026-int-12).
 
 ## 1. Model
 
-| | Acer (primary integration authority) | ASUS (Student Foundation) |
+| | Main | Student |
 |---|---|---|
-| Work | School Foundation, shared work, **all of `web/`** | Student Foundation database and backend (STU-001–STU-029) |
-| Git | `main` and Acer's branches | `feature/student-foundation`, worktree `D:\School-ERP-Student` |
-| Migration identifiers | `0036`, `0037`, … ascending | `0999`, `0998`, … descending |
-| Persistent database | Acer's own `school_erp_dev` | ASUS's own `school_erp_dev` |
+| Directory | `D:\School-ERP\Main` | `D:\School-ERP\Student` |
+| Git | `main` | `feature/student-foundation` (linked worktree) |
+| Account and IDE | Personal Claude account, Claude IDE | Second Claude account, Antigravity IDE |
+| Work | Trust and School Foundation, Platform Administration, shared infrastructure, academic and institutional structures | Student identity and admission, guardians, enrollment, lifecycle, registers, reporting and governance, backend and frontend |
+| Migration identifiers | `0043`, `0044`, … ascending | `0988`, `0987`, … descending |
+| Web / API / database port | 3000 / 8000 / 3310 | 3001 / 8001 / 3311 |
+| Browser address | `http://localhost:3000` | `http://127.0.0.1:3001` |
 
-Common origin: Git `397de05`, Alembic `0035`. The two persistent databases are independent local instances.
+The School Foundation activity split recorded after `INT-07` (some `SCH` activities assigned to ASUS) is superseded: School Foundation belongs to Main.
 
-## 2. Exchange mechanisms
+`D:\School-ERP` also holds `Backups\`, `Verification-Evidence\` and `POC\PQC\`. None of them is inside a Git working directory.
 
-- **Source code:** Git only (feature branch → GitHub → Acer-led integration). Nothing merges to `main` from ASUS.
-- **Databases:** never copied between machines during parallel development. Schema changes travel as Alembic revisions in Git and are applied to each machine's database by the controlled procedure (disposable rehearsal first; persistent activation per accepted batch with Product Owner approval, `MIG-01`–`MIG-05`).
-- **Development Session Manager (DSM) 1.0.3 must not be used to synchronise diverged sessions.** It transfers one development lineage (code, database, environment) from one machine to another; a `PULL`/`PUSH`/full-session restore would overwrite the receiving machine's active workstream and database. DSM was used once for the baseline transfer and is not repeated. DSM compatibility with merged histories is a separate, later work item; DSM scripts were not modified by PAR-003.
+## 2. Databases
+
+| | Authoritative | Main sandbox | Student sandbox |
+|---|---|---|---|
+| Database | `school_erp_dev` | `school_erp_main_sandbox` | `school_erp_student_sandbox` |
+| Container | `school-erp-mariadb` | `school-erp-verify-sandbox-main` | `school-erp-verify-sandbox-student` |
+| Address | `127.0.0.1:3306` | `127.0.0.1:3310` | `127.0.0.1:3311` |
+| Secrets and settings | `%LOCALAPPDATA%\SchoolERP` | `%USERPROFILE%\.school-erp\sandboxes\main` | `…\sandboxes\student` |
+| Lifecycle | Persistent | On demand, recreatable | On demand, recreatable |
+| Data | Integrated development data | Synthetic only | Synthetic only |
+
+All three run MariaDB 11.8.10. Port 3307 is taken by another MySQL server on this machine. Sandboxes are never a source of truth, and data is never copied into them from the authoritative database. Automated tests still create their own throwaway databases (`infrastructure/verify-environment.ps1`).
+
+### Start and stop
+
+Run from the workstream's directory:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File infrastructure\sandbox.ps1 start
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File infrastructure\sandbox.ps1 stop
+```
+
+Other actions: `status`, `up` (database only), `run <command>` (any backend command against the sandbox, for example `run alembic revision --rev-id 0043 -m "..."`), and `reset -Force`. `start` creates, provisions, migrates and seeds on first use; `up` applies new migrations later. The synthetic sign-in details are written to `test-login.txt` in the sandbox's settings folder. Until this script is committed and merged into the Student branch, run Main's copy with `-Workstream Student`.
+
+### What keeps them apart
+
+- Separate servers, volumes, networks and generated passwords: a sandbox account is refused by the other two servers.
+- The script discards every inherited `SCHOOL_ERP_*` variable and refuses unless host, port, database name and the container's published port all match its own sandbox.
+- Sandboxes are classed `disposable_verification`, so the existing guards apply; test tooling already refuses port 3306 and the persistent database names, and persistent migration needs the approval variables.
+- Each sandbox has its own temporary directory (and so its own document storage), logs and authorization-clock witness.
+- Cookies ignore ports, so Main is used at `localhost` and Student at `127.0.0.1`. Keep the authoritative application in a separate browser profile when it is running.
+
+This is separation between tools, not between Windows users: both IDEs run as the same user and could read the authoritative settings files. The rule that they must not is part of `AGENTS.md`.
+
+The browser-test environment (`infrastructure/e2e-environment.ps1`, ports 3323/8011/3011) and the mock previews in `.claude/launch.json` (8099/3200/3210) have fixed ports: only one workstream can run each at a time.
+
+### Authoritative database
+
+Its container, volume and settings are unchanged by `INT-12`. Manage it with `docker start` / `docker stop school-erp-mariadb`; do not recreate it. Activation needs the Product Owner's approval, a restore-verified backup and the steps used in `INT-11`: provision, `alembic upgrade head`, provision again, `alembic check`. Never `alembic downgrade`.
 
 ## 3. Migration numbering and graph rules
 
 Alembic runs migrations by `down_revision` links, never by number. Numbers only identify the owner:
 
 - `0001`–`0035`: historical, activated, never edited. Tests that mean a historical revision name it explicitly (for example `upgrade "0035"`).
-- `0036`–`0899`: Acer. `0900`–`0999`: ASUS. Chain: `0999` ← `0035`, `0998` ← `0999`, `0997` ← `0998`, …
-- A workstream revision may depend only on the baseline or its own history. A Student revision depending on an Acer revision (or the reverse) before integration is an **invalid graph**.
+- `0036`–`0899`: Main, ascending; the next is `0043`. `0900`–`0999`: Student, descending; the next is `0988`. The code and graph messages still call these ranges `acer` and `asus`; the names mean Main and Student.
+- A revision may depend on the integrated history (up to `0042`, or a later merge revision) and on its own range. Depending directly on the other range's unintegrated revision is an **invalid graph**.
+- There is one approved head for `school_erp_dev`. If both workstreams add revisions on the same head, a reviewed merge revision (numbered in the Main range) reconciles them; activated history is never rewritten.
 
 `backend/app/db/migration_graph.py` classifies the graph (read-only):
 
@@ -35,7 +78,7 @@ Alembic runs migrations by `down_revision` links, never by number. Numbers only 
 | `parallel` | exactly one head per workstream, both descending from `0035` — legitimate only on an integration branch before the merge revision | `upgrade head` is refused by Alembic and by `single_head()` (ambiguous target); name revisions explicitly or `upgrade heads` on a **disposable** database only |
 | `invalid` | two heads in one workstream, a head not descending from `0035`, an identifier outside both ranges, a cross-workstream dependency | refused everywhere |
 
-**Persistent databases:** `migrations/env.py` refuses to migrate a persistent database from a graph that is not `single`, even if `heads` is named explicitly and all persistent-approval variables are set. Parallel heads are never applied to a persistent database until a reviewed merge revision exists. `upgrade head` was **not** globally changed to `upgrade heads`.
+**Persistent database:** `migrations/env.py` refuses to migrate a persistent database from a graph that is not `single`, even if `heads` is named explicitly and all persistent-approval variables are set. Parallel heads are never applied to a persistent database until a reviewed merge revision exists. `upgrade head` is not changed to `upgrade heads`.
 
 **Tests:** `HEAD` in `tests/test_db_migrations.py` is now computed from the graph (single head required), so adding migrations does not require editing that constant. Historical assertions that mean `0035` (the `0035` rehearsal/downgrade-refusal tests, `BASELINE`) are unchanged. `tests/test_migration_graph.py` covers the four required cases: historical lineage, current workstream head, legitimate parallel heads, invalid heads.
 
@@ -60,53 +103,10 @@ Read-only (`SELECT version_num FROM alembic_version` with the application accoun
   `cd backend; uv run --frozen python -c "import json; from app.main import app; print(json.dumps(app.openapi(), indent=1, sort_keys=True))" > ../web/tests/contract/openapi.json`
   and records the change with the Student API documentation. No backend-only artifact is introduced.
 
-## 7. Shared-file registry (integration expectations)
+## 7. Shared files and synchronization
 
-PAR-003 added **no** Student tables, models, permissions or endpoints. These files are shared and will each receive one Student contribution; each contribution is a separate, clearly delimited block to keep integration conflicts trivial:
+These files receive contributions from both workstreams; keep each contribution in its own delimited block and agree structural changes first: `backend/migrations/env.py`, `backend/app/main.py`, `backend/app/authz/permissions.py`, `backend/tests/test_db_privileges.py`, `backend/tests/test_db_migrations.py`, `backend/tests/test_org_boundaries.py`, `infrastructure/ci-backend-shards.json` (every new test file must be listed once), and `web/tests/contract/openapi.json` (regenerated in the branch that changes the API). Student table grants go in `infrastructure/grants/student.ps1`.
 
-| Shared file | Student contribution | Note |
-|---|---|---|
-| `backend/migrations/env.py` | one `from app.students... import models` line per module, in its own comment block after the existing imports | Acer also appends imports |
-| `backend/app/main.py` | `include_router` lines in a separate block after the existing ones | Acer also appends |
-| `backend/app/authz/permissions.py` (`CATALOGUE`) | Student permission codes in one delimited block | each also needs a seeding migration; `test_fresh_schema_install_then_repeat` compares `len(ALL)` with the seeded count |
-| `backend/tests/test_db_privileges.py` | expectations for Student tables | |
-| `backend/tests/test_db_migrations.py` | `EVERYTHING` set (table names) | grows per migration on both workstreams → textual conflict at integration is expected and trivial |
-| `backend/tests/test_org_boundaries.py` | tenancy/boundary assertions for new tables | |
-| `docs/completed-work/PROJECT-STATUS.md`, `MILESTONE-REGISTER.md`, `docs/FOUNDATION-API-REFERENCE.md` | milestone records | not updated by PAR-003 to avoid cross-workstream edits; reconciled at integration |
-
-## 8. Future integration (not performed)
-
-1. Review both migration histories, shared schema, seed data and shared application code.
-2. Resolve conflicts; add one reviewed Alembic **merge revision** (`down_revision = (<acer head>, <asus head>)`).
-3. Rehearse on disposable databases from both branch tips (Acer-tip → merged, ASUS-tip → merged); a syntactically valid merge does not prove semantic schema compatibility.
-4. Validate backups, regenerate the OpenAPI snapshot (§6), re-run provisioning grants.
-5. Product Owner approval before any persistent activation.
-
-Known items for that policy: any Student test that asserts the exact table set or permission count will need reconciliation with Acer's additions; DSM needs a merged-history design before reuse.
-
-## 9. Student Foundation contribution (STU-IMPL-001)
-
-The shared-file contributions listed in §7 now exist for the first Student batch (migrations `0999`–`0997`, ten permissions, eight tables). Details and the full changed-file table are in [`STUDENT-FOUNDATION-001.md`](STUDENT-FOUNDATION-001.md). Nothing is activated persistently.
-
-## 10. Student lifecycle contribution (STU-IMPL-006)
-
-Candidate migration `0991` (eight tables, `TRANSFER` record origin, fourteen permissions, one router) extends the §7 shared files in the same delimited-block style. Details: [`STUDENT-FOUNDATION-001.md`](STUDENT-FOUNDATION-001.md). It is unactivated; it must precede any merge revision design that includes the Student chain.
-
-## 11. Student governance contribution (STU-IMPL-007)
-
-Candidate migration `0990` (ten tables, `IMPORT` record origin, fifteen permissions, one router, contact masking in the existing related-person responses) extends the §7 shared files in the same delimited-block style. Details: [`STUDENT-FOUNDATION-001.md`](STUDENT-FOUNDATION-001.md). It is unactivated and revises `0991`; Acer must regenerate `web/tests/contract/openapi.json` (35 new routes, multipart upload, masked contact fields).
-
-## 12. After integration (INT-07; takes effect when the integrated baseline is accepted)
-
-| Owner | School Foundation activities |
-|---|---|
-| Acer | `SCH-025`, `SCH-026`, `SCH-027`, `SCH-031`, `SCH-032`, `SCH-034`, `SCH-035` |
-| ASUS | `SCH-014`, `SCH-015`, `SCH-020`, `SCH-021`, `SCH-022`, `SCH-028`, `SCH-029`, `SCH-030` |
-| Shared, last | `SCH-033` |
-
-- Both workstreams start from the accepted integrated head (`0042`). Acer keeps ascending identifiers
-  (`0043`, …) and ASUS descending ones (`0988`, …). Two revisions built on the same head need a reviewed merge
-  revision before either reaches a persistent database.
-- Both Claude accounts work on the Acer machine (Product Owner, 18 December 2026); "Acer" and "ASUS" above name
-  workstreams, not machines, and the integrated environment is not synchronized to ASUS.
-- Shared files (§7) are still coordinated; no new Frontend activity starts before acceptance.
+- Student takes approved Main changes with `git merge main` in the Student directory, when the Product Owner authorizes it.
+- Student work reaches `main` through a reviewed merge at a checkpoint, with a merge revision if both added migrations, rehearsed on a disposable database first.
+- DSM must not be used to synchronise these workstreams, and its scripts still refer to the old paths.

@@ -25,7 +25,7 @@ For current implementation, verification, and blocker status, see [docs/complete
 | ADR-007 | APPROVED | Web MVP first; mobile Android/iOS apps later. | Responsive web approvals are in scope. Native apps are deferred. |
 | ADR-008 | APPROVED | English UI, Unicode student/guardian/school data (English/Gujarati/Hindi). | Forms, storage, search and documents must handle Unicode. |
 | ADR-009 | APPROVED | FastAPI/Python backend; Next.js/React/TypeScript frontend; Docker MariaDB locally; uv and pnpm lockfiles. | Preserve established technology baseline unless approved. |
-| ADR-010 | APPROVED | Single Git repo, no worktrees, controlled feature branches; `main` for approved integrated code. | Agents never commit/push/merge without explicit authorization. |
+| ADR-010 | APPROVED | Single Git repo, controlled feature branches; `main` for approved integrated code. No worktrees except the `Main`/`Student` pair (`INT-12`). | Agents never commit/push/merge without explicit authorization. |
 | ADR-011 | APPROVED | Fast CI and Full CI on GitHub Actions; verify via Windows PowerShell CLI; no automatic production deployment. | Maintain checks, caching and explicit release gate. |
 | ADR-012 | APPROVED | Synthetic 3-school/3,000-student pilot environment. | Strict production/test data isolation. |
 | ADR-013 | APPROVED | Regulatory changes apply to institutions within the regulation's actual scope, not automatically all customers. | Separate central product capability releases from institution-level effective policy configuration. |
@@ -766,11 +766,11 @@ Authorised by the Product Owner sending the `SCH-FE-013-R1` assignment.
 - Unresolved ambiguity is rejected. The oldest rule is never silently selected.
 - Today the oldest rule is the last fallback. A separate implementation assignment is required before Student Foundation acceptance.
 
-## Development directories after integration acceptance (19 December 2026, APPROVED, not yet performed)
+## Development directories after integration acceptance (19 December 2026, APPROVED; configured by `INT-12`)
 
 | Directory | Repository role | Branch | Claude account |
 |---|---|---|---|
 | `D:\School-ERP\Main` | Primary repository | `main` | Personal |
 | `D:\School-ERP\Student` | Linked worktree | Dedicated feature branch | Second |
 
-Both start from the accepted integrated baseline. There are no `Workstream-A` or `Workstream-B` directories, and no further ASUS synchronization. No directory is moved during `INT-09`.
+Both start from the accepted integrated baseline. There are no `Workstream-A` or `Workstream-B` directories, and no further ASUS synchronization. No directory is moved during `INT-09`. `INT-12` adds one MariaDB sandbox per workstream beside the authoritative database ([PARALLEL-WORKSTREAMS.md](PARALLEL-WORKSTREAMS.md)).

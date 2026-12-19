@@ -8,7 +8,31 @@
 >
 > **Governance update — 10 December 2026.** The Product Owner has designated `main` as the integration branch for the current Authentication, Trust and implemented School Foundation checkpoint. This is a limited exception to the normal feature-branch workflow, **not** blanket authorization for agents to execute Git operations. GIT-RECON-001 and GIT-FINAL-FIX-001 have completed; commit/push, hosted CI qualification and production release remain separately gated. This document reflects the supplied agent reports; no live repository, database or Git state was changed when preparing this revision.
 
-**Authority:** Approved product requirements and governance for the `D:\School-ERP` repository. Applies to **Antigravity**, **Claude**, and any other coding agent. Read at the start of **every assignment**, including documentation-only work. This is a living document; changes require Product Owner approval.
+**Authority:** Approved product requirements and governance for the School ERP repository (`D:\School-ERP\Main` and its `Student` worktree). Applies to **Antigravity**, **Claude**, and any other coding agent. Read at the start of **every assignment**, including documentation-only work. This is a living document; changes require Product Owner approval.
+
+## Parallel development on Acer — Product Owner decision, 19 December 2026 (`INT-12`)
+
+This section governs where any older text in this file differs. Setup, ports and commands: [`docs/PARALLEL-WORKSTREAMS.md`](docs/PARALLEL-WORKSTREAMS.md).
+
+| Directory | Branch | Account and IDE | Owns |
+|---|---|---|---|
+| `D:\School-ERP\Main` (primary repository) | `main` | Personal Claude account, Claude IDE | Trust and School Foundation, Platform Administration, shared foundations |
+| `D:\School-ERP\Student` (linked worktree) | `feature/student-foundation` | Second Claude account, Antigravity IDE | Student Foundation, database to frontend |
+
+1. Both Claude accounts develop only on Acer. There is no ASUS synchronization.
+2. Main works directly on `main`; Student works on `feature/student-foundation`. No other branch or worktree is added for either.
+3. Each account works only in its own directory and never edits the other's.
+4. Routine development and testing use the workstream sandbox (`infrastructure/sandbox.ps1`) or a throwaway database, never `school_erp_dev`.
+5. Activating anything on `school_erp_dev` is done once, centrally, with the Product Owner's specific approval.
+6. Activated migrations are never edited.
+7. Changes to authentication, authorization, shared academic structures, database privileges or cross-module contracts are agreed before they are made.
+8. Student work reaches `main` at meaningful checkpoints; Student takes approved `main` changes regularly.
+9. Shared governance documents are edited in Main; Student records its work in the Student module records and takes the shared documents from `main`.
+10. One Excel tracker: the Product Owner edits only the copy in Main. No other copy is maintained.
+11. Full CI is for major application milestones. Recovery CI stays separate.
+12. Long runs stay non-blocking and show live progress (testing policy, point 10).
+
+For these two workstreams this replaces the Antigravity (database and backend) and Claude Code (frontend) split recorded below: both accounts are Claude Code, and each covers its own module from database to frontend. ChatGPT and Product Owner roles are unchanged.
 
 ## Required reading, in order
 1. This root `AGENTS.md`.
@@ -48,7 +72,7 @@ Work delivered under `GOV-001`, `GOV-002`, and `PLATFORM-BACKEND-003-R1` stays v
 
 **Foundation scope and sequence (`PRODUCT-SCOPE-REVISION-001`, 15 December 2026).** The Foundation MVP has 54 activities: 19 Trust Foundation and 35 School Foundation ([`docs/PRODUCT-SCOPE.md`](docs/PRODUCT-SCOPE.md#foundation-mvp-scope--revised-15-december-2026-product-scope-revision-001)). School Foundation is completed and accepted before expanded Trust Foundation work. School and Trust feature assignments do not alternate. Frontend is a consolidated pass after Database and Backend acceptance ([`docs/IMPLEMENTATION-ROADMAP.md`](docs/IMPLEMENTATION-ROADMAP.md#foundation-development-sequence--revised-15-december-2026-product-scope-revision-001)). Shared infrastructure is implemented once, but each business activity keeps its own acceptance.
 
-**Migration activation (`MIG-01`–`MIG-05`, 15 December 2026).** Persistent migrations are activated per accepted milestone, not per assignment. School Foundation candidates (`0029` onward) stay unactivated on `school_erp_dev` (at `0028`) until the expanded School Foundation Database and Backend milestone is accepted. Never run the application against a persistent database at an incompatible revision. Never rewrite an activated migration.
+**Migration activation (`MIG-01`–`MIG-05`, 15 December 2026).** Persistent migrations are activated per accepted milestone, not per assignment, with Product Owner approval. `school_erp_dev` is at `0042` (`INT-11`, 19 December 2026). Never run the application against a persistent database at an incompatible revision. Never rewrite an activated migration.
 
 **Documentation ownership during `PRODUCT-SCOPE-REVISION-001` (Product Owner, 15 December 2026).** Claude Code is the only authorized editor of project documentation while this restriction is active. Antigravity must not read or modify project documentation, and no agent may be instructed to make overlapping documentation updates. Implementation reports go to the Technical Architect and Product Owner, and Claude Code reconciles them into the permanent records. The Product Owner lifts this restriction.
 
@@ -92,8 +116,7 @@ Work delivered under `GOV-001`, `GOV-002`, and `PLATFORM-BACKEND-003-R1` stays v
 - **Architecture approval boundary:** Checkpoint 003 architecture approval does not authorize application development, database migrations, infrastructure deployment or production changes.
 
 ## Repository / Git governance — Product Owner decision, 10 December 2026
-- **Repository:** One repository at `D:\School-ERP`, with no worktrees.
-- **Approved change, not yet performed (19 December 2026):** after integration acceptance, `D:\School-ERP\Main` holds the primary repository on `main` and `D:\School-ERP\Student` is a linked worktree on a dedicated feature branch ([`docs/ARCHITECTURE-DECISIONS.md`](docs/ARCHITECTURE-DECISIONS.md)). The no-worktrees rule is superseded for that pair only.
+- **Repository:** One repository, held in `D:\School-ERP\Main`, with exactly one linked worktree, `D:\School-ERP\Student` (`INT-12`). Backups, evidence and proof-of-concept folders sit beside them, outside Git. The earlier no-worktrees rule is superseded for this pair only.
 - **Foundation checkpoint on `main` (approved target branch):** The existing Authentication Framework, Trust Foundation, implemented School Foundation (organization/school/campus and shared platform capabilities), shared frontend design system, related backend/frontend tests, database migrations through `0020`, environment-safety infrastructure and approved/consolidated project documentation are to be integrated directly into `main`. The root-level `School_ERP_MVP_Activity_Tracker.xlsx` is deliberately retained and approved for Git tracking (it replaced `School_ERP_MVP_Activity_Tracker_Scope_Aligned.xlsx` as the authoritative tracker; Product Owner, GIT-CHECKPOINT-002, 10 December 2026). It must not be excluded or moved merely because it is an Excel workbook.
 - **Temporary branch-rule exception:** For this foundation integration only, the normal `feature/*` branch requirement is waived. The current work may remain on `main`; agents must not create or switch branches as an assumed prerequisite. This permits a Product Owner-authorized direct-to-`main` checkpoint, **not** unrestricted Git changes.
 - **Future business-module branches:** Once the verified foundation baseline is established on `main`, Admissions shall be developed on `feature/admissions`, Student Management on `feature/students`, and Student Fee Management on `feature/fees`, each originating from the accepted foundation baseline. Their eventual integration into `main` requires appropriate checks and explicit Product Owner approval. Branches are planned, not claimed to exist.
