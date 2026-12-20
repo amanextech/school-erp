@@ -805,8 +805,12 @@ def update_school(
         if "school_code" in structure:
             access.require("school.administer", school_id)
         if "status" in structure:
-            # DEC-SCH-001: activation and deactivation need organization-level authority.
-            access.require("school.administer")
+            # DEC-SCH-001 / RBAC-007: School activation/deactivation is Trust-level governance.
+            if not (
+                access.allows("school_lifecycle.manage")
+                or access.allows("school.administer")
+            ):
+                raise AccessDenied("Not permitted: school_lifecycle.manage.")
         _check_version(record, expected_row_version)
         if record.status != ACTIVE and structure.get("status") != ACTIVE:
             raise Conflict("Inactive schools cannot be modified until reactivated.")
@@ -844,10 +848,12 @@ def transition_school_lifecycle(
         ):
             record = None
         record = _found(record, School)
-        # DEC-SCH-001: activation and deactivation need organization-level authority. No school
-        # is named, so a School-scoped permission never satisfies it, and a School workspace
-        # holds no organization-wide permissions at all.
-        access.require("school.administer")
+        # DEC-SCH-001 / RBAC-007: activation and deactivation need organization-level authority.
+        if not (
+            access.allows("school_lifecycle.manage")
+            or access.allows("school.administer")
+        ):
+            raise AccessDenied("Not permitted: school_lifecycle.manage.")
         _require_active(organization)
         _check_version(record, expected_row_version)
         if record.status == clean_status:

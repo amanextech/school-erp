@@ -52,6 +52,8 @@ from app.authz.models import (
     Role,
     RoleAssignment,
     RolePermission,
+    RoleTemplate,
+    RoleTemplatePermission,
     UserAccount,
 )
 from app.authz.permissions import ALL, RESERVED_GOVERNANCE, SCHOOL_APPLICABLE, SUPER_ADMIN_ROLE_CODE
@@ -247,6 +249,8 @@ def create_system_role(session: Session, organization_id: int) -> Role:
         for i in ids.values()
     )
     return role
+
+
 
 
 def _role_codes(session: Session, organization_id: int, role_id: int) -> set[str]:
@@ -523,7 +527,11 @@ def remove_school_staff(
     """Revoke a member's active role assignments at one school without touching other schools."""
     _user_context(context)
     with _change(session, context) as (organization, access):
-        access.require("membership.manage", school_id)
+        if not (
+            access.allows("membership.remove_school", school_id)
+            or access.allows("membership.manage", school_id)
+        ):
+            raise AccessDenied("Not permitted: membership.remove_school.")
         access.require("role.assign", school_id)
         if organization.status != ACTIVE:
             raise Conflict("The organization is not active.")
@@ -590,12 +598,21 @@ def create_role(
     permissions: Iterable[str],
     scope: ScopeType = ScopeType.TENANT,
     school_id: int | None = None,
+    description: str | None = None,
+    template_code: str | None = None,
+    source_template_version: int | None = None,
+    source_role_id: int | None = None,
 ) -> Role:
     _user_context(context)
     if not isinstance(scope, ScopeType) or (scope is ScopeType.SCHOOL) != (school_id is not None):
         raise InvalidInput("SCHOOL role requires school_id; TENANT role takes none.")
     role_code = code_value(role_code, "role_code", 64)
     display_name = text_value(display_name, "display_name", 120)
+    clean_desc = (
+        text_value(description, "description", 500)
+        if description is not None and description.strip()
+        else None
+    )
     codes = _codes(permissions)
     with _change(session, context) as (organization, access):
         if scope is ScopeType.SCHOOL:
@@ -615,8 +632,12 @@ def create_role(
             organization_id=organization.id,
             role_code=role_code,
             display_name=display_name,
+            description=clean_desc,
             scope_type=scope.value,
             school_id=school_id,
+            template_code=template_code,
+            source_template_version=source_template_version,
+            source_role_id=source_role_id,
             created_by_user_id=context.actor_user_id,
         )
         session.add(role)
@@ -639,6 +660,8 @@ def create_role(
             changes={"role_code": role_code, "display_name": display_name, "permissions": codes},
         )
     return role
+
+
 
 
 def _not_own_role(session: Session, context: AuthContext, role: Role) -> None:
@@ -674,6 +697,8 @@ def _editable_role(session: Session, organization_id: int, role_id: int, expecte
         raise Conflict("The administrator role is protected and cannot be changed.")
     _check_version(role, expected)
     return role
+
+
 
 
 @authority_operation
@@ -722,6 +747,8 @@ def update_role(
     return role
 
 
+
+
 @authority_operation
 @guarded("role.update")
 def update_role_bundle(
@@ -731,13 +758,16 @@ def update_role_bundle(
     role_id: int,
     expected_row_version: int,
     display_name: str | None = None,
+    description: str | None = None,
     status: str | None = None,
     permissions: Iterable[str] | None = None,
 ) -> Role:
-    """Atomically update a role's permissions, display_name, and/or status in one transaction."""
+    """Atomically update a role's permissions, display_name, description, and/or status."""
     _user_context(context)
     if display_name is not None:
         display_name = text_value(display_name, "display_name", 120)
+    if description is not None:
+        description = text_value(description, "description", 500) if description.strip() else None
     if status not in (None, ACTIVE, INACTIVE):
         raise InvalidInput("status must be ACTIVE or INACTIVE.")
     wanted_perms = _codes(permissions) if permissions is not None else None
@@ -748,6 +778,7 @@ def update_role_bundle(
         if not access.allows("role.manage", role.school_id):
             raise AccessDenied("Not permitted: role.manage.")
 
+        perms_changed = False
         if wanted_perms is not None:
             current = _role_codes(session, organization.id, role.id)
             _require_governing_permission_grantable(session, context, wanted_perms - current)
@@ -794,6 +825,7 @@ def update_role_bundle(
                         )
                     )
             if wanted_perms != current:
+                perms_changed = True
                 tenant_event(
                     session,
                     context,
@@ -802,7 +834,7 @@ def update_role_bundle(
                     changes={"permissions": {"from": sorted(current), "to": sorted(wanted_perms)}},
                 )
 
-        wanted_meta = {"display_name": display_name, "status": status}
+        wanted_meta = {"display_name": display_name, "description": description, "status": status}
         wanted_meta = {name: value for name, value in wanted_meta.items() if value is not None}
         changes = changes_between(role, wanted_meta)
         if "status" in changes:
@@ -822,9 +854,16 @@ def update_role_bundle(
                 _durably(session, context, effective_codes | {"role.manage"}, role.school_id)
         for name, value in wanted_meta.items():
             setattr(role, name, value)
+        # Advance updated_at (and therefore row_version via SQLAlchemy version_id_col) on
+        # effective permission-only changes so concurrent stale writes are refused (RBAC-008).
+        # Genuine no-ops do NOT advance row_version.
+        if perms_changed and not changes:
+            role.updated_at = session.scalar(select(UTC_NOW))
         if changes:
             tenant_event(session, context, "role.updated", role, changes=changes)
     return role
+
+
 
 
 @authority_operation
@@ -901,6 +940,8 @@ def set_role_permissions(
                 changes={"added": wanted - current, "removed": current - wanted},
             )
     return role
+
+
 
 
 def _has_school_assignments(session: Session, role: Role) -> bool:
@@ -1136,3 +1177,339 @@ def revoke_assignment(
             changes={"membership_id": assignment.membership_id, "role_id": assignment.role_id},
         )
     return assignment
+
+
+# --- Role Templates, Copying & Impact Preview (RBAC-006 / RBAC-009 / RBAC-010) ---
+
+
+def _template_permission_codes(session: Session, template_id: int) -> frozenset[str]:
+    return frozenset(
+        session.scalars(
+            select(Permission.code)
+            .join(
+                RoleTemplatePermission,
+                RoleTemplatePermission.permission_id == Permission.id,
+            )
+            .where(RoleTemplatePermission.template_id == template_id)
+        ).all()
+    )
+
+
+def list_role_templates(
+    session: Session,
+    context: AuthContext,
+    *,
+    scope_type: str | None = None,
+    school_id: int | None = None,
+) -> list[dict]:
+    """List active product-provided role templates visible to an authorized role viewer."""
+    _user_context(context)
+    access = resolve(session, context)
+    if not access.allows("role.view", school_id):
+        raise AccessDenied("Not permitted: role.view.")
+    stmt = select(RoleTemplate).where(RoleTemplate.status == ACTIVE)
+    if school_id is not None:
+        stmt = stmt.where(RoleTemplate.scope_type == ScopeType.SCHOOL.value)
+    elif scope_type is not None:
+        if scope_type not in (ScopeType.TENANT.value, ScopeType.SCHOOL.value):
+            raise InvalidInput("scope_type must be TENANT or SCHOOL.")
+        stmt = stmt.where(RoleTemplate.scope_type == scope_type)
+    templates = list(session.scalars(stmt.order_by(RoleTemplate.scope_type, RoleTemplate.template_code)))
+    return [
+        {
+            "template_code": t.template_code,
+            "display_name": t.display_name,
+            "description": t.description,
+            "scope_type": t.scope_type,
+            "version": t.version,
+            "status": t.status,
+            "is_product_template": bool(t.is_product_template),
+            "permissions": sorted(_template_permission_codes(session, t.id)),
+        }
+        for t in templates
+    ]
+
+
+def get_role_template(
+    session: Session,
+    context: AuthContext,
+    template_code: str,
+    *,
+    school_id: int | None = None,
+) -> dict:
+    """Retrieve a single product-provided role template."""
+    _user_context(context)
+    access = resolve(session, context)
+    if not access.allows("role.view", school_id):
+        raise AccessDenied("Not permitted: role.view.")
+    tmpl = session.scalar(
+        select(RoleTemplate).where(
+            RoleTemplate.template_code == template_code,
+            RoleTemplate.status == ACTIVE,
+        )
+    )
+    if tmpl is None or (school_id is not None and tmpl.scope_type != ScopeType.SCHOOL.value):
+        raise NotFound("RoleTemplate not found.")
+    return {
+        "template_code": tmpl.template_code,
+        "display_name": tmpl.display_name,
+        "description": tmpl.description,
+        "scope_type": tmpl.scope_type,
+        "version": tmpl.version,
+        "status": tmpl.status,
+        "is_product_template": bool(tmpl.is_product_template),
+        "permissions": sorted(_template_permission_codes(session, tmpl.id)),
+    }
+
+
+@authority_operation
+@guarded("role.copy_from_template")
+def copy_role_from_template(
+    session: Session,
+    context: AuthContext,
+    *,
+    template_code: str,
+    role_code: str,
+    display_name: str,
+    description: str | None = None,
+    scope: ScopeType = ScopeType.SCHOOL,
+    school_id: int | None = None,
+    override_permissions: Iterable[str] | None = None,
+) -> Role:
+    """Create an independent custom role copied from an active product role template."""
+    _user_context(context)
+    if not isinstance(scope, ScopeType) or (scope is ScopeType.SCHOOL) != (school_id is not None):
+        raise InvalidInput("SCHOOL role requires school_id; TENANT role takes none.")
+    role_code = code_value(role_code, "role_code", 64)
+    display_name = text_value(display_name, "display_name", 120)
+    clean_desc = (
+        text_value(description, "description", 500)
+        if description is not None and description.strip()
+        else None
+    )
+    with _change(session, context) as (organization, access):
+        if scope is ScopeType.SCHOOL:
+            access.require("role.manage", school_id)
+            if _owned(session, School, organization.id, school_id).status != ACTIVE:
+                raise Conflict("The school is not active.")
+        else:
+            access.require("role.manage")
+        if organization.status != ACTIVE:
+            raise Conflict("The organization is not active.")
+        tmpl = session.scalar(
+            select(RoleTemplate).where(
+                RoleTemplate.template_code == template_code,
+                RoleTemplate.status == ACTIVE,
+            )
+        )
+        if tmpl is None:
+            raise NotFound("RoleTemplate not found.")
+        if scope is ScopeType.SCHOOL and tmpl.scope_type != ScopeType.SCHOOL.value:
+            raise Conflict("Cannot copy a TENANT template into a SCHOOL-owned role.")
+        codes = (
+            _codes(override_permissions)
+            if override_permissions is not None
+            else _template_permission_codes(session, tmpl.id)
+        )
+        if scope is ScopeType.SCHOOL and (codes - SCHOOL_APPLICABLE):
+            raise Conflict("School-owned roles may only contain school-applicable permissions.")
+        _require_governing_permission_grantable(session, context, codes)
+        _within_ceiling(access, codes, school_id)
+        _durably(session, context, codes | {"role.manage"}, school_id)
+        role = Role(
+            organization_id=organization.id,
+            role_code=role_code,
+            display_name=display_name,
+            description=clean_desc if clean_desc is not None else tmpl.description,
+            scope_type=scope.value,
+            school_id=school_id,
+            template_code=tmpl.template_code,
+            source_template_version=tmpl.version,
+            created_by_user_id=context.actor_user_id,
+        )
+        session.add(role)
+        session.flush()
+        ids = _permission_ids(session, codes)
+        session.add_all(
+            RolePermission(
+                organization_id=organization.id,
+                role_id=role.id,
+                permission_id=i,
+                created_by_user_id=context.actor_user_id,
+            )
+            for i in ids.values()
+        )
+        tenant_event(
+            session,
+            context,
+            "role.copied_from_template",
+            role,
+            changes={
+                "template_code": tmpl.template_code,
+                "source_template_version": tmpl.version,
+                "role_code": role_code,
+                "scope_type": scope.value,
+                "school_id": school_id,
+                "permissions": sorted(codes),
+            },
+        )
+    return role
+
+
+@authority_operation
+@guarded("role.copy")
+def copy_existing_role(
+    session: Session,
+    context: AuthContext,
+    *,
+    source_role_id: int,
+    role_code: str,
+    display_name: str,
+    description: str | None = None,
+    scope: ScopeType = ScopeType.SCHOOL,
+    school_id: int | None = None,
+) -> Role:
+    """Create an independent custom role copied from a permitted existing role."""
+    _user_context(context)
+    if not isinstance(scope, ScopeType) or (scope is ScopeType.SCHOOL) != (school_id is not None):
+        raise InvalidInput("SCHOOL role requires school_id; TENANT role takes none.")
+    role_code = code_value(role_code, "role_code", 64)
+    display_name = text_value(display_name, "display_name", 120)
+    clean_desc = (
+        text_value(description, "description", 500)
+        if description is not None and description.strip()
+        else None
+    )
+    with _change(session, context) as (organization, access):
+        if scope is ScopeType.SCHOOL:
+            access.require("role.manage", school_id)
+            if _owned(session, School, organization.id, school_id).status != ACTIVE:
+                raise Conflict("The school is not active.")
+        else:
+            access.require("role.manage")
+        if organization.status != ACTIVE:
+            raise Conflict("The organization is not active.")
+        source = _owned(session, Role, organization.id, source_role_id)
+        if source.is_system_role:
+            raise Conflict("Protected system roles cannot be copied directly.")
+        if source.scope_type == ScopeType.SCHOOL.value and (
+            scope is not ScopeType.SCHOOL or school_id != source.school_id
+        ):
+            if not access.allows("role.manage"):
+                raise NotFound("Role not found.")
+        codes = frozenset(_role_codes(session, organization.id, source.id))
+        if scope is ScopeType.SCHOOL and (codes - SCHOOL_APPLICABLE):
+            raise Conflict("Source role contains organization-wide permissions invalid for SCHOOL scope.")
+        _require_governing_permission_grantable(session, context, codes)
+        _within_ceiling(access, codes, school_id)
+        _durably(session, context, codes | {"role.manage"}, school_id)
+        role = Role(
+            organization_id=organization.id,
+            role_code=role_code,
+            display_name=display_name,
+            description=clean_desc if clean_desc is not None else source.description,
+            scope_type=scope.value,
+            school_id=school_id,
+            template_code=source.template_code,
+            source_template_version=source.source_template_version,
+            source_role_id=source.id,
+            created_by_user_id=context.actor_user_id,
+        )
+        session.add(role)
+        session.flush()
+        ids = _permission_ids(session, codes)
+        session.add_all(
+            RolePermission(
+                organization_id=organization.id,
+                role_id=role.id,
+                permission_id=i,
+                created_by_user_id=context.actor_user_id,
+            )
+            for i in ids.values()
+        )
+        tenant_event(
+            session,
+            context,
+            "role.copied",
+            role,
+            changes={
+                "source_role_id": source.id,
+                "role_code": role_code,
+                "scope_type": scope.value,
+                "school_id": school_id,
+                "permissions": sorted(codes),
+            },
+        )
+    return role
+
+
+def preview_role_change_impact(
+    session: Session,
+    context: AuthContext,
+    *,
+    role_id: int,
+    proposed_permissions: Iterable[str] | None = None,
+    proposed_status: str | None = None,
+    school_id: int | None = None,
+) -> dict:
+    """Strictly read-only impact preview of modifying a shared role's permissions or status."""
+    _user_context(context)
+    access = resolve(session, context)
+    if not access.allows("role.view", school_id):
+        raise AccessDenied("Not permitted: role.view.")
+    role = _owned(session, Role, context.organization_id, role_id)
+    if not access.allows("role.view"):
+        if role.scope_type != ScopeType.SCHOOL.value or (
+            school_id is not None and role.school_id != school_id
+        ) or not access.allows("role.view", role.school_id):
+            raise NotFound("Role not found.")
+    elif school_id is not None and role.scope_type == ScopeType.SCHOOL.value and role.school_id != school_id:
+        raise NotFound("Role not found.")
+    current = frozenset(_role_codes(session, context.organization_id, role.id))
+    wanted = _codes(proposed_permissions) if proposed_permissions is not None else current
+    added = sorted(wanted - current)
+    removed = sorted(current - wanted)
+
+    active_assignments = list(
+        session.scalars(
+            select(RoleAssignment).where(
+                RoleAssignment.organization_id == context.organization_id,
+                RoleAssignment.role_id == role.id,
+                RoleAssignment.status == ACTIVE,
+            )
+        ).all()
+    )
+    affected_schools = sorted({a.school_id for a in active_assignments if a.school_id is not None})
+    has_tenant_assignments = any(a.scope_type == ScopeType.TENANT.value for a in active_assignments)
+    has_governing = any(a.is_governing_principal for a in active_assignments)
+
+    issues: list[str] = []
+    if role.is_system_role:
+        issues.append("PROTECTED_SYSTEM_ROLE: System roles cannot be modified through ordinary management.")
+    if (wanted - SCHOOL_APPLICABLE) and (
+        role.scope_type == ScopeType.SCHOOL.value or bool(affected_schools)
+    ):
+        issues.append(
+            f"OUT_OF_SCOPE_PERMISSIONS: {sorted(wanted - SCHOOL_APPLICABLE)} cannot be held on school-scoped roles/assignments."
+        )
+    if (removed or proposed_status == INACTIVE) and has_governing and not access.allows("school_principal.manage"):
+        issues.append("GOVERNING_PRINCIPAL_PROTECTED: Removing permissions or deactivating requires school_principal.manage.")
+    if proposed_status not in (None, ACTIVE, INACTIVE):
+        issues.append("INVALID_STATUS: Status must be ACTIVE or INACTIVE.")
+
+    return {
+        "role_id": role.id,
+        "role_code": role.role_code,
+        "current_row_version": role.row_version,
+        "current_status": role.status,
+        "proposed_status": proposed_status or role.status,
+        "current_permissions": sorted(current),
+        "added_permissions": added,
+        "removed_permissions": removed,
+        "affected_assignment_count": len(active_assignments),
+        "affected_school_ids": affected_schools,
+        "has_tenant_assignments": has_tenant_assignments,
+        "has_governing_principal_assignment": has_governing,
+        "prohibited_or_protected_issues": issues,
+        "can_apply": len(issues) == 0,
+    }

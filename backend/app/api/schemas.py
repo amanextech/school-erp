@@ -412,6 +412,7 @@ class RoleCreateIn(BaseModel):
 
     role_code: str
     display_name: str
+    description: str | None = None
     permissions: list[str]
     scope_type: Literal["TENANT", "SCHOOL"] = "TENANT"
     school_id: int | None = Field(default=None, ge=1)
@@ -422,6 +423,7 @@ class RoleUpdateIn(BaseModel):
 
     expected_row_version: int = Field(ge=1)
     display_name: str | None = None
+    description: str | None = None
     status: str | None = None
     permissions: list[str] | None = None
 
@@ -431,11 +433,15 @@ class RoleOut(BaseModel):
     organization_id: int
     role_code: str
     display_name: str
+    description: str | None = None
     is_system_role: bool
     scope_type: str = "TENANT"
     school_id: int | None = None
     status: str
     template_code: str | None = None
+    source_template_version: int | None = None
+    source_role_id: int | None = None
+    active_assignment_count: int | None = None
     permissions: list[str]
     created_at: datetime
     updated_at: datetime
@@ -447,6 +453,68 @@ class RoleListOut(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class RoleTemplateOut(BaseModel):
+    template_code: str
+    display_name: str
+    description: str
+    scope_type: str
+    version: int
+    status: str
+    is_product_template: bool
+    permissions: list[str]
+
+
+class RoleTemplateListOut(BaseModel):
+    items: list[RoleTemplateOut]
+    total: int
+
+
+class RoleTemplateCopyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role_code: str
+    display_name: str
+    description: str | None = None
+    scope_type: Literal["TENANT", "SCHOOL"] = "SCHOOL"
+    school_id: int | None = Field(default=None, ge=1)
+    permissions: list[str] | None = None
+
+
+class RoleCopyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role_code: str
+    display_name: str
+    description: str | None = None
+    scope_type: Literal["TENANT", "SCHOOL"] = "SCHOOL"
+    school_id: int | None = Field(default=None, ge=1)
+
+
+class RoleImpactPreviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    permissions: list[str] | None = None
+    status: str | None = None
+    school_id: int | None = Field(default=None, ge=1)
+
+
+class RoleImpactPreviewOut(BaseModel):
+    role_id: int
+    role_code: str
+    current_row_version: int
+    current_status: str
+    proposed_status: str
+    current_permissions: list[str]
+    added_permissions: list[str]
+    removed_permissions: list[str]
+    affected_assignment_count: int
+    affected_school_ids: list[int]
+    has_tenant_assignments: bool
+    has_governing_principal_assignment: bool
+    prohibited_or_protected_issues: list[str]
+    can_apply: bool
 
 
 class RoleAssignmentCreateIn(BaseModel):

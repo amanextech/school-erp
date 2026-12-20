@@ -49,9 +49,15 @@ from app.api.schemas import (
     RoleAssignmentListOut,
     RoleAssignmentOut,
     RoleAssignmentRevokeIn,
+    RoleCopyIn,
     RoleCreateIn,
+    RoleImpactPreviewIn,
+    RoleImpactPreviewOut,
     RoleListOut,
     RoleOut,
+    RoleTemplateCopyIn,
+    RoleTemplateListOut,
+    RoleTemplateOut,
     RoleUpdateIn,
     SchoolCampusAssignmentCancelIn,
     SchoolCampusAssignmentCreateIn,
@@ -623,6 +629,7 @@ def create_role(
         organization_id=organization_id,
         role_code=payload.role_code,
         display_name=payload.display_name,
+        description=payload.description,
         permissions=payload.permissions,
         scope_type=ScopeType(payload.scope_type),
         school_id=payload.school_id,
@@ -646,11 +653,135 @@ def update_role(
         role_id=role_id,
         expected_row_version=payload.expected_row_version,
         display_name=payload.display_name,
+        description=payload.description,
         status=payload.status,
         permissions=payload.permissions,
         correlation_id=str(uuid.uuid4()),
     )
     return RoleOut(**item)
+
+
+@router.get("/{organization_id}/role-templates", response_model=RoleTemplateListOut)
+def list_role_templates_endpoint(
+    organization_id: int,
+    scope_type: str | None = Query(default=None),
+    school_id: int | None = Query(default=None, ge=1),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> RoleTemplateListOut:
+    items = role_service.list_role_templates_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        scope_type=scope_type,
+        school_id=school_id,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return RoleTemplateListOut(
+        items=[RoleTemplateOut(**item) for item in items],
+        total=len(items),
+    )
+
+
+@router.get(
+    "/{organization_id}/role-templates/{template_code}",
+    response_model=RoleTemplateOut,
+)
+def get_role_template_endpoint(
+    organization_id: int,
+    template_code: str,
+    school_id: int | None = Query(default=None, ge=1),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> RoleTemplateOut:
+    item = role_service.get_role_template_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        template_code,
+        school_id=school_id,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return RoleTemplateOut(**item)
+
+
+@router.post(
+    "/{organization_id}/role-templates/{template_code}/copy",
+    response_model=RoleOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def copy_role_from_template_endpoint(
+    organization_id: int,
+    template_code: str,
+    payload: RoleTemplateCopyIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> RoleOut:
+    item = role_service.copy_role_from_template_for_user(
+        authority_session,
+        actor_user_id=auth_session.user_id,
+        organization_id=organization_id,
+        template_code=template_code,
+        role_code=payload.role_code,
+        display_name=payload.display_name,
+        description=payload.description,
+        scope_type=ScopeType(payload.scope_type),
+        school_id=payload.school_id,
+        permissions=payload.permissions,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return RoleOut(**item)
+
+
+@router.post(
+    "/{organization_id}/roles/{role_id}/copy",
+    response_model=RoleOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def copy_existing_role_endpoint(
+    organization_id: int,
+    role_id: int,
+    payload: RoleCopyIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> RoleOut:
+    item = role_service.copy_existing_role_for_user(
+        authority_session,
+        actor_user_id=auth_session.user_id,
+        organization_id=organization_id,
+        source_role_id=role_id,
+        role_code=payload.role_code,
+        display_name=payload.display_name,
+        description=payload.description,
+        scope_type=ScopeType(payload.scope_type),
+        school_id=payload.school_id,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return RoleOut(**item)
+
+
+@router.post(
+    "/{organization_id}/roles/{role_id}/impact-preview",
+    response_model=RoleImpactPreviewOut,
+)
+def preview_role_change_impact_endpoint(
+    organization_id: int,
+    role_id: int,
+    payload: RoleImpactPreviewIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> RoleImpactPreviewOut:
+    item = role_service.preview_role_change_impact_for_user(
+        session,
+        auth_session.user_id,
+        organization_id,
+        role_id,
+        permissions=payload.permissions,
+        status=payload.status,
+        school_id=payload.school_id,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return RoleImpactPreviewOut(**item)
 
 
 @router.get("/{organization_id}/role-assignments", response_model=RoleAssignmentListOut)

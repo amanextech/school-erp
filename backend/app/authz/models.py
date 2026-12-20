@@ -19,7 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.mysql import TINYINT
+from sqlalchemy.dialects.mysql import INTEGER, TINYINT
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -133,6 +133,11 @@ class Role(Tracked, Base):
             ["school.organization_id", "school.id"],
             name="fk_role_school",
         ),
+        ForeignKeyConstraint(
+            ["organization_id", "source_role_id"],
+            ["role.organization_id", "role.id"],
+            name="fk_role_source_role",
+        ),
         CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="status"),
         CheckConstraint("is_system_role = 0 OR status = 'ACTIVE'", name="system_active"),
         CheckConstraint(
@@ -151,6 +156,7 @@ class Role(Tracked, Base):
     organization_id: Mapped[int] = mapped_column(ID, ForeignKey("organization.id"))
     role_code: Mapped[str] = mapped_column(String(64))
     display_name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(String(500))
     is_system_role: Mapped[bool] = mapped_column(Boolean(create_constraint=False), default=False)
     scope_type: Mapped[str] = mapped_column(
         STATUS, default="TENANT", server_default=text("'TENANT'")
@@ -158,7 +164,52 @@ class Role(Tracked, Base):
     school_id: Mapped[int | None] = mapped_column(ID)
     status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
     template_code: Mapped[str | None] = mapped_column(String(64))
+    source_template_version: Mapped[int | None] = mapped_column(INTEGER(unsigned=True))
+    source_role_id: Mapped[int | None] = mapped_column(ID)
     created_by_user_id: Mapped[int | None] = _creator()
+
+
+class RoleTemplate(Tracked, Base):
+    """Product-provided, read-only role template that institutions copy into custom roles."""
+
+    __tablename__ = "role_template"
+    __table_args__ = (
+        UniqueConstraint("template_code", name="uq_role_template_code"),
+        CheckConstraint("scope_type IN ('TENANT', 'SCHOOL')", name="scope"),
+        CheckConstraint("status IN ('ACTIVE', 'RETIRED')", name="status"),
+        CheckConstraint("version >= 1", name="version"),
+        CheckConstraint(
+            "CHAR_LENGTH(TRIM(template_code)) > 0 AND CHAR_LENGTH(TRIM(display_name)) > 0"
+            " AND CHAR_LENGTH(TRIM(description)) > 0",
+            name="not_blank",
+        ),
+        TABLE_OPTIONS,
+    )
+
+    template_code: Mapped[str] = mapped_column(
+        String(64, collation="utf8mb4_nopad_bin")
+    )
+    display_name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(String(500))
+    scope_type: Mapped[str] = mapped_column(STATUS)
+    version: Mapped[int] = mapped_column(INTEGER(unsigned=True), default=1)
+    status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
+    is_product_template: Mapped[bool] = mapped_column(
+        Boolean(create_constraint=False), default=True, server_default=text("1")
+    )
+
+
+class RoleTemplatePermission(Created, Base):
+    """Permission mapping belonging to a product-provided role template."""
+
+    __tablename__ = "role_template_permission"
+    __table_args__ = (
+        UniqueConstraint("template_id", "permission_id", name="uq_role_template_perm"),
+        TABLE_OPTIONS,
+    )
+
+    template_id: Mapped[int] = mapped_column(ID, ForeignKey("role_template.id"))
+    permission_id: Mapped[int] = mapped_column(ID, ForeignKey("permission.id"))
 
 
 class RolePermission(Tracked, Base):

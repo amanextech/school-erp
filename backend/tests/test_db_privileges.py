@@ -411,7 +411,7 @@ AUTHORITY_WRITES = {
         | COMMON,
     ),
     "organization_membership": ("*", {"membership_status", "revoked_at"} | COMMON),
-    "role": ("*", {"display_name", "status"} | COMMON),
+    "role": ("*", {"display_name", "description", "status"} | COMMON),
     "role_permission": ("*", {"grant_status"} | COMMON),
     "role_assignment": ("*", {"status"} | COMMON),
     "campus_administrator": ("*", {"status", "revoked_at"} | COMMON),

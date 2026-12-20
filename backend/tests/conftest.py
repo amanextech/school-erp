@@ -346,7 +346,7 @@ def _empty_organization_tables(engine: Engine) -> None:
         for table in ORGANIZATION_TABLES:
             if table in present:
                 # Self-referencing history tables: newest first, so no row outlives its referrer.
-                order = " ORDER BY id DESC" if table in ("general_register_entry", "student_identifier", "student_subject_enrollment", "student_government_identifier") else ""
+                order = " ORDER BY id DESC" if table in ("general_register_entry", "student_identifier", "student_subject_enrollment", "student_government_identifier", "role") else ""
                 connection.execute(text(f"DELETE FROM {table}{order}"))
 
 

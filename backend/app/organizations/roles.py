@@ -44,17 +44,25 @@ def _require_tenant_user(
     )
 
 
-def _role_payload(role: Role, permissions: list[str]) -> dict[str, Any]:
+def _role_payload(
+    role: Role,
+    permissions: list[str],
+    active_assignment_count: int | None = None,
+) -> dict[str, Any]:
     return {
         "id": role.id,
         "organization_id": role.organization_id,
         "role_code": role.role_code,
         "display_name": role.display_name,
+        "description": role.description,
         "is_system_role": role.is_system_role,
         "scope_type": role.scope_type,
         "school_id": role.school_id,
         "status": role.status,
         "template_code": role.template_code,
+        "source_template_version": role.source_template_version,
+        "source_role_id": role.source_role_id,
+        "active_assignment_count": active_assignment_count,
         "permissions": sorted(permissions),
         "created_at": role.created_at,
         "updated_at": role.updated_at,
@@ -224,6 +232,163 @@ def get_role_for_user(
     return _role_payload(role, codes)
 
 
+def list_role_templates_for_user(
+    session: Session,
+    user_id: int,
+    organization_id: int,
+    *,
+    scope_type: str | None = None,
+    school_id: int | None = None,
+    correlation_id: str | None = None,
+) -> list[dict[str, Any]]:
+    ctx = _require_tenant_user(
+        session,
+        user_id,
+        organization_id,
+        action_code="role_template.list",
+        correlation_id=correlation_id,
+    )
+    with session.begin():
+        return authz_service.list_role_templates(
+            session, ctx, scope_type=scope_type, school_id=school_id
+        )
+
+
+def get_role_template_for_user(
+    session: Session,
+    user_id: int,
+    organization_id: int,
+    template_code: str,
+    *,
+    school_id: int | None = None,
+    correlation_id: str | None = None,
+) -> dict[str, Any]:
+    ctx = _require_tenant_user(
+        session,
+        user_id,
+        organization_id,
+        action_code="role_template.get",
+        correlation_id=correlation_id,
+    )
+    with session.begin():
+        return authz_service.get_role_template(
+            session, ctx, template_code, school_id=school_id
+        )
+
+
+@authority_operation
+def copy_role_from_template_for_user(
+    session: Session,
+    *,
+    actor_user_id: int,
+    organization_id: int,
+    template_code: str,
+    role_code: str,
+    display_name: str,
+    description: str | None = None,
+    scope_type: ScopeType = ScopeType.SCHOOL,
+    school_id: int | None = None,
+    permissions: list[str] | None = None,
+    correlation_id: str | None = None,
+) -> dict[str, Any]:
+    ctx = _require_tenant_user(
+        session,
+        actor_user_id,
+        organization_id,
+        action_code="role.copy_from_template",
+        correlation_id=correlation_id,
+    )
+    created = authz_service.copy_role_from_template(
+        session,
+        ctx,
+        template_code=template_code,
+        role_code=role_code,
+        display_name=display_name,
+        description=description,
+        scope=scope_type,
+        school_id=school_id,
+        override_permissions=permissions,
+    )
+    return get_role_for_user(
+        session,
+        actor_user_id,
+        organization_id,
+        created.id,
+        school_id=school_id,
+        correlation_id=correlation_id,
+    )
+
+
+@authority_operation
+def copy_existing_role_for_user(
+    session: Session,
+    *,
+    actor_user_id: int,
+    organization_id: int,
+    source_role_id: int,
+    role_code: str,
+    display_name: str,
+    description: str | None = None,
+    scope_type: ScopeType = ScopeType.SCHOOL,
+    school_id: int | None = None,
+    correlation_id: str | None = None,
+) -> dict[str, Any]:
+    ctx = _require_tenant_user(
+        session,
+        actor_user_id,
+        organization_id,
+        action_code="role.copy",
+        correlation_id=correlation_id,
+    )
+    created = authz_service.copy_existing_role(
+        session,
+        ctx,
+        source_role_id=source_role_id,
+        role_code=role_code,
+        display_name=display_name,
+        description=description,
+        scope=scope_type,
+        school_id=school_id,
+    )
+    return get_role_for_user(
+        session,
+        actor_user_id,
+        organization_id,
+        created.id,
+        school_id=school_id,
+        correlation_id=correlation_id,
+    )
+
+
+def preview_role_change_impact_for_user(
+    session: Session,
+    user_id: int,
+    organization_id: int,
+    role_id: int,
+    *,
+    permissions: list[str] | None = None,
+    status: str | None = None,
+    school_id: int | None = None,
+    correlation_id: str | None = None,
+) -> dict[str, Any]:
+    ctx = _require_tenant_user(
+        session,
+        user_id,
+        organization_id,
+        action_code="role.impact_preview",
+        correlation_id=correlation_id,
+    )
+    with session.begin():
+        return authz_service.preview_role_change_impact(
+            session,
+            ctx,
+            role_id=role_id,
+            proposed_permissions=permissions,
+            proposed_status=status,
+            school_id=school_id,
+        )
+
+
 @authority_operation
 def create_role_for_user(
     session: Session,
@@ -233,6 +398,7 @@ def create_role_for_user(
     role_code: str,
     display_name: str,
     permissions: list[str],
+    description: str | None = None,
     scope_type: ScopeType = ScopeType.TENANT,
     school_id: int | None = None,
     correlation_id: str | None = None,
@@ -250,6 +416,7 @@ def create_role_for_user(
         ctx,
         role_code=role_code,
         display_name=display_name,
+        description=description,
         permissions=permissions,
         scope=scope_type,
         school_id=school_id,
@@ -273,19 +440,22 @@ def update_role_for_user(
     role_id: int,
     expected_row_version: int,
     display_name: str | None = None,
+    description: str | None = None,
     status: str | None = None,
     permissions: list[str] | None = None,
     correlation_id: str | None = None,
 ) -> dict[str, Any]:
-    """Update a custom role's display_name, status, and/or permissions."""
+    """Update a custom role's display_name, description, status, and/or permissions."""
     if (
         not isinstance(expected_row_version, int)
         or isinstance(expected_row_version, bool)
         or expected_row_version < 1
     ):
         raise InvalidInput("expected_row_version must be a positive integer.")
-    if display_name is None and status is None and permissions is None:
-        raise InvalidInput("At least one field (display_name, status, permissions) is required.")
+    if display_name is None and description is None and status is None and permissions is None:
+        raise InvalidInput(
+            "At least one field (display_name, description, status, permissions) is required."
+        )
     ctx = _require_tenant_user(
         session,
         actor_user_id,
@@ -299,6 +469,7 @@ def update_role_for_user(
         role_id=role_id,
         expected_row_version=expected_row_version,
         display_name=display_name,
+        description=description,
         status=status,
         permissions=permissions,
     )
