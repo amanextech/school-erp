@@ -1,18 +1,16 @@
-"""Read-only analysis of the Alembic revision graph (PAR-003).
+"""Read-only analysis of the Alembic revision graph (PAR-003, revised by LAPTOP-SWITCH-001).
 
-Two development workstreams work from the common baseline ``0035`` and each owns an
-identifier range:
+**Current convention (from 20 December 2026):** development is single-stream on ``main``.
+Every new revision, whatever its module, takes the next four-digit number, starting at
+``0044``, and its only parent is the number before it (``0044`` follows ``0043``). A
+gap, a branch, a merge revision or a new descending identifier is refused.
 
-* Acer (School Foundation and shared work): ``0036`` .. ``0899``, ascending.
-* ASUS (Student Foundation): ``0999`` .. ``0900``, descending.
+**Historical revisions** are activated and never edited. From the baseline ``0035``,
+two parallel workstreams used ``0036``-``0043`` (ascending) and ``0999``-``0989``
+(descending, Student Foundation), joined by the merge revision ``0042``. Those
+identifiers keep the rules they were written under.
 
-Until the workstreams are integrated the two histories may be separate Alembic heads.
-That is expected and is not corruption; a head that descends from neither workstream
-is. Execution order is always decided by ``down_revision`` links. The identifier
-ranges are only an ownership convention, used here to tell the workstreams apart and
-to refuse a revision that depends on another workstream's history before integration.
-History joined by a merge revision is shared: later revisions of either workstream may build on it.
-
+Execution order is always decided by ``down_revision`` links, never by the number.
 Nothing here connects to a database or changes anything.
 """
 
@@ -28,23 +26,28 @@ from alembic.script import Script, ScriptDirectory
 BASELINE = "0035"
 """The common baseline both workstreams originate from (Git 397de05, Alembic 0035)."""
 
+HISTORICAL_ASCENDING = range(36, 44)  # 0036..0043
+HISTORICAL_DESCENDING = range(989, 1000)  # 0989..0999
+FIRST_SEQUENTIAL = 44
+"""Every new revision is numbered from here, one after the other."""
+
 MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
 
 _NUMBERED = re.compile(r"^\d{4}$")
-_ACER = range(36, 900)
-_ASUS = range(900, 1000)
+_SEQUENTIAL = range(FIRST_SEQUENTIAL, 900)  # 0900-0988 stay retired
 
 
 class Workstream(StrEnum):
     BASELINE = "baseline"
     ACER = "acer"
     ASUS = "asus"
+    SEQUENTIAL = "sequential"  # 0044 onwards: the only convention for new revisions
     UNCLASSIFIED = "unclassified"
 
 
 class HeadState(StrEnum):
     SINGLE = "single"  # one head: the normal state of a branch, and after integration
-    PARALLEL = "parallel"  # exactly one head per workstream, both descending from 0035
+    PARALLEL = "parallel"  # historical only: one head per former workstream
     INVALID = "invalid"
 
 
@@ -65,20 +68,22 @@ def _baseline_lineage(script: ScriptDirectory) -> set[str]:
 
 
 def workstream_of(revision: str, script: ScriptDirectory) -> Workstream:
-    """Which workstream owns ``revision`` (by its identifier, never by its order)."""
+    """Which convention ``revision`` belongs to (by its identifier, never by its order)."""
     if revision in _baseline_lineage(script):
         return Workstream.BASELINE
     return workstream_by_identifier(revision)
 
 
 def workstream_by_identifier(revision: str) -> Workstream:
-    """The ownership convention alone, for a revision that is not in the graph."""
+    """The identifier convention alone, for a revision that may not be in the graph."""
     if _NUMBERED.match(revision):
         number = int(revision)
-        if number in _ACER:
+        if number in HISTORICAL_ASCENDING:
             return Workstream.ACER
-        if number in _ASUS:
+        if number in HISTORICAL_DESCENDING:
             return Workstream.ASUS
+        if number in _SEQUENTIAL:
+            return Workstream.SEQUENTIAL
     return Workstream.UNCLASSIFIED
 
 
@@ -135,6 +140,14 @@ def analyze_heads(script: ScriptDirectory | None = None) -> HeadAnalysis:
         if owner is Workstream.BASELINE:
             continue
         parents = _parents(rev)
+        if owner is Workstream.SEQUENTIAL:
+            previous = f"{int(rev.revision) - 1:04d}"
+            if parents != (previous,):
+                problems.append(
+                    f"revision {rev.revision} must follow {previous} alone, "
+                    f"not {', '.join(parents) or 'nothing'}"
+                )
+            continue
         if len(parents) > 1:
             continue  # a merge revision legitimately joins workstreams
         for parent in parents:

@@ -127,6 +127,48 @@ def test_invalid_graphs_are_detected(tmp_path: Path, revisions, fragment: str) -
         single_head(script)
 
 
+# --- The single sequential convention for new revisions (0044 onwards) ---
+
+
+def _current_graph(tmp_path: Path, *revisions: tuple[str, str | tuple[str, ...]]) -> Path:
+    """A copy of the real history up to 0043 plus synthetic revisions."""
+    scripts = _graph(tmp_path)
+    for source in (BACKEND / "migrations" / "versions").glob("[0-9]*.py"):
+        if source.name[:4] <= "0043" or source.name[:4] >= "0989":
+            shutil.copy(source, scripts / "versions" / source.name)
+    for revision, down in revisions:
+        (scripts / "versions" / f"{revision}_synthetic.py").write_text(
+            f"revision = {revision!r}\ndown_revision = {down!r}\n"
+            "def upgrade():\n    pass\n\ndef downgrade():\n    pass\n",
+            encoding="utf-8",
+        )
+    return scripts
+
+
+def test_sequential_revisions_follow_the_integrated_history(tmp_path: Path) -> None:
+    script = _script(_current_graph(tmp_path, ("0044", "0043"), ("0045", "0044")))
+    analysis = analyze_heads(script)
+    assert analysis.state is HeadState.SINGLE, analysis.describe()
+    assert single_head(script) == "0045"
+    assert workstream_of("0044", script) is Workstream.SEQUENTIAL
+
+
+@pytest.mark.parametrize(
+    ("revisions", "fragment"),
+    [
+        ((("0045", "0043"),), "0045 must follow 0044 alone"),  # a skipped number
+        ((("0044", "0042"),), "0044 must follow 0043 alone"),  # a branch
+        ((("0044", "0043"), ("0045", "0043")), "0045 must follow 0044 alone"),
+        ((("0044", ("0043", "0989")),), "0044 must follow 0043 alone"),  # a merge
+        ((("0988", "0043"),), "outside every workstream range"),  # new descending number
+    ],
+)
+def test_new_revisions_outside_the_sequence_are_refused(tmp_path: Path, revisions, fragment: str) -> None:
+    analysis = analyze_heads(_script(_current_graph(tmp_path, *revisions)))
+    assert analysis.state is HeadState.INVALID, analysis.describe()
+    assert fragment in " ".join(analysis.problems)
+
+
 # --- Schema preflight: classification only, no database ---
 
 
@@ -138,9 +180,9 @@ def test_preflight_classifies_a_database_against_this_checkout() -> None:
     behind = classify(["0034"], script)
     assert behind.compatibility is Compatibility.BEHIND
     assert "0034" in behind.message
-    foreign = classify(["0899"], script)  # a revision from another workstream's history
+    foreign = classify(["0899"], script)  # a revision this checkout does not have yet
     assert foreign.compatibility is Compatibility.FOREIGN
-    assert "Acer" in foreign.message and "not corruption" in foreign.message
+    assert "sequential" in foreign.message and "not corruption" in foreign.message
     assert classify(["0034", head], script).compatibility is Compatibility.FOREIGN
 
 
@@ -149,7 +191,7 @@ def test_preflight_follows_the_graph_when_a_workstream_adds_revisions(tmp_path: 
     assert classify(["0998"], script).compatibility is Compatibility.CURRENT
     assert classify(["0999"], script).compatibility is Compatibility.BEHIND
     assert classify([BASELINE], script).compatibility is Compatibility.BEHIND
-    # Acer's later revision is foreign here, whatever its number: it is not in this graph.
+    # A later revision is foreign here, whatever its number: it is not in this graph.
     other = classify(["0037"], script)
     assert other.compatibility is Compatibility.FOREIGN
 

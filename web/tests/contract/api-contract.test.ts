@@ -17,6 +17,8 @@ import * as requirements from "@/lib/api/compliance-requirements";
 import * as tpl from "@/lib/api/trust-templates";
 import * as brand from "@/lib/api/trust-branding";
 import * as campuses from "@/lib/api/campuses";
+import * as reg from "@/lib/api/student-registers";
+import * as stu from "@/lib/api/students";
 import * as assignments from "@/lib/api/campus-assignments";
 import * as legalEntity from "@/lib/api/legal-entity";
 import * as api from "@/lib/api/organizations";
@@ -46,6 +48,67 @@ const scope = { scope_type: "TENANT" as const, school_id: null };
 const requirementBody = { name: "N", category: "FIRE_SAFETY", designation: "MANDATORY", verification_required: true, effective_from: "2026-04-01", change_reason: "R" };
 
 const CALLS: [string, () => Promise<unknown>][] = [
+  // STU-FE-001: Student identity, search, details, documents, duplicates, guardians and emergency contacts.
+  ["createStudent", () => stu.createStudent(1, 2, { full_name: "Asha Rao", date_of_birth: "2015-06-01", duplicate_acknowledgement_reason: "Different child" })],
+  ["checkDuplicates", () => stu.checkDuplicates(1, 2, { full_name: "Asha Rao", date_of_birth: null })],
+  ["searchStudents", () => stu.searchStudents(1, 2, { q: "Asha", admission_no: "A1", gr_no: "G1", record_status: "ACTIVE", academic_year_id: 3, class_id: 4, section_id: 5, stream_id: 6, campus_id: 7, sort: "name" }, 25, 0)],
+  ["getStudent", () => stu.getStudent(1, 2, 8)],
+  ["updatePersonalDetails", () => stu.updatePersonalDetails(1, 2, 8, { expected_row_version: 1, gender: "F", contact_phone: "9", contact_email: "a@example.test", address: { city: "Pune" } })],
+  ["getSensitiveDetails", () => stu.getSensitiveDetails(1, 2, 8)],
+  ["updateSensitiveDetails", () => stu.updateSensitiveDetails(1, 2, 8, { expected_row_version: 1, blood_group: "O+", special_needs_note: null })],
+  ["listIdentityVersions", () => stu.listIdentityVersions(1, 2, 8)],
+  ["correctIdentity", () => stu.correctIdentity(1, 2, 8, { expected_version_number: 1, reason: "Typo", full_name: "Asha Rao", given_name: null, family_name: null, preferred_name: null, date_of_birth: null })],
+  ["scanForDuplicates", () => stu.scanForDuplicates(1, 2, 8)],
+  ["listDuplicateCases", () => stu.listDuplicateCases(1, 2, "OPEN", 25, 0)],
+  ["decideDuplicateCase", () => stu.decideDuplicateCase(1, 2, 9, { expected_row_version: 1, outcome: "NOT_DUPLICATE", reason: "Different people" })],
+  ["listStudentDocuments", () => stu.listDocuments(1, 2, 8)],
+  ["getStudentDocument", () => stu.getDocument(1, 2, 8, 4)],
+  ["uploadStudentDocument", () => stu.uploadDocument(1, 2, 8, { category: "OTHER", title: "Scan", change_reason: "Initial upload", file: new File(["x"], "a.pdf", { type: "application/pdf" }) })],
+  ["uploadStudentDocumentVersion", () => stu.uploadDocumentVersion(1, 2, 8, 4, { file: new File(["x"], "a.pdf", { type: "application/pdf" }), change_reason: "Rescan", expected_row_version: 1 })],
+  ["downloadStudentDocument", () => stu.downloadDocument(1, 2, 8, 4, 2)],
+  ["verifyStudentDocument", () => stu.verifyDocument(1, 2, 8, 4, { expected_row_version: 1, verification_status: "INTERNALLY_REVIEWED" })],
+  ["retireStudentDocument", () => stu.retireDocument(1, 2, 8, 4, { expected_row_version: 1 })],
+  ["getStudentRegistries", () => reg.getRegistries(1, 2)],
+  ["listNumberingSchemes", () => reg.listNumberingSchemes(1, 2, "ADMISSION_NO")],
+  ["createNumberingScheme", () => reg.createNumberingScheme(1, 2, { scheme_code: "ADM", reference_type: "ADMISSION_NO", prefix: "A", suffix: "", padding_width: 4, start_number: 1, format_pattern: "{PREFIX}{SEQ}", reset_policy: "NEVER", effective_from: "2026-04-01", effective_to: null })],
+  ["activateNumberingScheme", () => reg.activateNumberingScheme(1, 2, 3, 1)],
+  ["retireNumberingScheme", () => reg.retireNumberingScheme(1, 2, 3, 1, "2027-03-31")],
+  ["previewNumberingScheme", () => reg.previewNumberingScheme(1, 2, 3, "2026-12-19")],
+  ["listStudentIdentifiers", () => reg.listIdentifiers(1, 2, 8, true)],
+  ["allocateStudentIdentifier", () => reg.allocateIdentifier(1, 2, 8, "GR_NO")],
+  ["issueManualStudentIdentifier", () => reg.issueManualIdentifier(1, 2, 8, { registry: "ADMISSION_NO", value: "OLD-1", reason: "Old register" })],
+  ["correctStudentIdentifier", () => reg.correctIdentifier(1, 2, 8, 4, { expected_row_version: 1, new_value: "OLD-2", reason: "Typo" })],
+  ["listRegisterEntries", () => reg.listRegisterEntries(1, 2, 8)],
+  ["establishRegisterEntry", () => reg.establishRegisterEntry(1, 2, 8)],
+  ["finalizeRegisterEntry", () => reg.finalizeRegisterEntry(1, 2, 8, 4, 1)],
+  ["runRegisterReport", () => reg.runRegisterReport(1, 2, { status: "ACTIVE", limit: 50, offset: 0 })],
+  ["exportRegisterReport", () => reg.exportRegisterReport(1, 2, { status: "ACTIVE" })],
+  ["getRegisterPolicies", () => reg.getRegisterPolicies(1, 2, true)],
+  ["setRegisterPolicy", () => reg.setRegisterPolicy(1, 2, { readmission_gr_rule: "CASE_BY_CASE", basis_reference: "Trust resolution 4" })],
+  ["evaluateReadmission", () => reg.evaluateReadmission(1, 2, 8)],
+  ["listReadmissionDecisions", () => reg.listReadmissionDecisions(1, 2, 8)],
+  ["decideReadmission", () => reg.decideReadmission(1, 2, 8, { previous_entry_id: 4, decision: "REUSE_PREVIOUS", reason: "Same child", basis_reference: "Trust resolution 4" })],
+  ["listStudentImports", () => reg.listImports(1, 2, 50, 0)],
+  ["uploadStudentImport", () => reg.uploadImport(1, 2, { file: new File(["full_name\nAsha"], "s.csv", { type: "text/csv" }), dateFormat: "ISO", excludedColumns: [] })],
+  ["getStudentImport", () => reg.getImport(1, 2, 9)],
+  ["listStudentImportRows", () => reg.listImportRows(1, 2, 9, { outcome: "VALID", limit: 100, offset: 0 })],
+  ["decideStudentImportRow", () => reg.decideImportRow(1, 2, 9, 3, { decision: "SKIP", reason: "Not needed" })],
+  ["executeStudentImport", () => reg.executeImport(1, 2, 9)],
+  ["cancelStudentImport", () => reg.cancelImport(1, 2, 9)],
+  ["createRelatedPerson", () => stu.createRelatedPerson(1, 2, { full_name: "Mira Rao", mobile_number: "9", email: null, alternate_number: null, address: null })],
+  ["searchRelatedPersons", () => stu.searchRelatedPersons(1, 2, "Mira", 10, 0)],
+  ["getRelatedPerson", () => stu.getRelatedPerson(1, 2, 5)],
+  ["updateRelatedPerson", () => stu.updateRelatedPerson(1, 2, 5, { expected_row_version: 1, full_name: "Mira Rao", mobile_number: "9", email: null, alternate_number: null, address: null, status: "ACTIVE" })],
+  ["listGuardians", () => stu.listGuardians(1, 2, 8)],
+  ["addGuardian", () => stu.addGuardian(1, 2, 8, { person_id: 5, relationship_type: "MOTHER", is_primary: true, started_on: null })],
+  ["updateGuardian", () => stu.updateGuardian(1, 2, 8, 6, { expected_row_version: 1, relationship_type: "FATHER", started_on: null })],
+  ["verifyGuardian", () => stu.verifyGuardian(1, 2, 8, 6, { expected_row_version: 1, outcome: "VERIFIED", evidence_document_id: null })],
+  ["setPrimaryGuardian", () => stu.setPrimaryGuardian(1, 2, 8, 6, { expected_row_version: 1, primary: true })],
+  ["endGuardian", () => stu.endGuardian(1, 2, 8, 6, { expected_row_version: 1, ended_on: null })],
+  ["listEmergencyContacts", () => stu.listEmergencyContacts(1, 2, 8)],
+  ["addEmergencyContact", () => stu.addEmergencyContact(1, 2, 8, { person_id: 5, relationship_label: "Aunt", priority: 1, is_authorized_pickup: false, started_on: null })],
+  ["updateEmergencyContact", () => stu.updateEmergencyContact(1, 2, 8, 7, { expected_row_version: 1, relationship_label: "Aunt", priority: 2, is_authorized_pickup: true })],
+  ["endEmergencyContact", () => stu.endEmergencyContact(1, 2, 8, 7, { expected_row_version: 1, ended_on: null })],
   // SCH-010 / SCH-011: academic boards, templates, years and calendars.
   ["listBoards (academics)", () => academics.listBoards(1, 2)],
   ["listTemplateVersions (academics)", () => academics.listTemplateVersions(1, 2, 3)],

@@ -1,5 +1,7 @@
 # VEENAKSHARA — Current Project Handover & Continuation Guide
 
+> **`LAPTOP-SWITCH-001` (20 December 2026):** parallel development is discontinued; work on `main` only, one laptop at a time, new migrations from `0044`. Procedure: [PARALLEL-WORKSTREAMS.md](PARALLEL-WORKSTREAMS.md). Statements below about two workstreams or Antigravity/Claude directory ownership are history.
+
 > **Update, 19 December 2026:** `school_erp_dev` is at `0043` (`MIG-SCH-0043-001`, 19 December 2026): 139 tables, 4 triggers, 124 permissions, 824 application and 244 authority write grants, no `DELETE`. Activated from commit `e03f6a7`. Technical completion only: Product Owner acceptance and production readiness are not claimed. Statements below about earlier revisions are history.
 
 **Prepared:** 2026-12-17, reconciled by `PRE-COMMIT-DOCUMENTATION-RECONCILIATION-0041` (`0029`–`0041` activated on `school_erp_dev`; School Foundation and Trust Foundation (`TRUST-015`–`TRUST-019`) Database and Backend milestones closed for development scope, risks retained; **not production ready**)

@@ -45,9 +45,9 @@ password file does not change the password stored in an existing database.
 
 Never run `docker compose down -v` or delete the volume to fix a problem.
 
-## Workstream sandboxes
+## Development sandbox
 
-Day-to-day development uses `infrastructure/sandbox.ps1`, one isolated database per workstream ([PARALLEL-WORKSTREAMS.md](../docs/PARALLEL-WORKSTREAMS.md)). The sections below about `school-erp-mariadb` describe the authoritative database.
+Day-to-day development uses `infrastructure/sandbox.ps1`, an isolated database with synthetic data ([development workflow](../docs/PARALLEL-WORKSTREAMS.md)). The sections below about `school-erp-mariadb` describe the authoritative database.
 
 ## Migrate
 

@@ -11,8 +11,8 @@ Outcome (exit code):
   2 BEHIND      the database is on this checkout's history, before its head. Upgrade is
                 needed (``--allow-behind`` accepts it, exit 0).
   3 FOREIGN     the database records a revision this checkout does not contain, for
-                example the other workstream's. Expected during parallel development;
-                it is not corruption. Do not run this checkout against that database.
+                example because this checkout is older than the database. It is not
+                corruption. Do not run this checkout against that database.
   4 UNVERSIONED the database has no recorded revision.
   5 GRAPH       this checkout's own revision graph is invalid or ambiguous.
 """
@@ -101,9 +101,9 @@ def classify(
         return PreflightResult(
             Compatibility.FOREIGN, recorded, analysis.heads,
             f"The database records revision(s) {unknown} that this checkout does not "
-            f"contain (looks like: {', '.join(owners)}). This is expected while parallel "
-            "workstreams are separate; it is not corruption. Use the database that "
-            "matches this branch, or integrate first.",
+            f"contain (looks like: {', '.join(owners)}). This checkout is probably older "
+            "than the database; it is not corruption. Update to the latest main before "
+            "running it against this database.",
         )
     if recorded == (head,):
         return PreflightResult(Compatibility.CURRENT, recorded, analysis.heads, f"At head {head}.")
@@ -124,12 +124,13 @@ def classify(
 
 
 def _owner_hint(revision: str) -> str:
-    """A name for the workstream an unknown revision identifier belongs to by convention."""
+    """A name for the convention an unknown revision identifier belongs to by convention."""
     # An unknown revision is not in the graph, so only the identifier convention applies.
     owner = workstream_by_identifier(revision)
     return {
-        Workstream.ACER: "Acer workstream (0036-0899)",
-        Workstream.ASUS: "ASUS Student workstream (0900-0999)",
+        Workstream.ACER: "a historical revision (0036-0043)",
+        Workstream.ASUS: "a historical Student revision (0989-0999)",
+        Workstream.SEQUENTIAL: "a sequential revision (0044 onwards)",
     }.get(owner, "an unrecognised history")
 
 

@@ -209,6 +209,8 @@ The same workflow appears in root [`AGENTS.md`](../AGENTS.md):
 
 **Status: APPROVED by the Product Owner** (decision `MIG-01`, [ARCHITECTURE-DECISIONS.md](ARCHITECTURE-DECISIONS.md#product-scope-revision-001-supplement--milestone-based-persistent-migration-activation-15-december-2026)). It supersedes the earlier practice of activating each assignment's migration on `school_erp_dev` once that assignment was complete (for example `SCHOOL-FOUNDATION-004-R2`). Activations performed under the earlier practice stay valid.
 
+**Numbering (`LAPTOP-SWITCH-001`, 20 December 2026):** new revisions take the next sequential identifier from `0044`, each following the previous number alone ([PARALLEL-WORKSTREAMS.md §3](PARALLEL-WORKSTREAMS.md#3-migration-numbering-and-graph-rules)). Historical revisions are not renumbered or edited.
+
 ### 6A.1 Four separate stages
 
 | Stage | Meaning | Who and when |

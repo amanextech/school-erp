@@ -1,5 +1,7 @@
 # Student Foundation — STU-IMPL-001 (STU-001, STU-002, STU-024)
 
+> `LAPTOP-SWITCH-001` (20 December 2026): the separate Student workstream has ended; further Student work is on `main`. The workstream and branch notes below are history.
+
 **Status:** implemented and verified on disposable infrastructure; **not activated** on any persistent database; **not accepted** (Product Owner and Technical Architect acceptance pending).
 **Workstream:** ASUS (database and backend). Branch `feature/student-foundation`, baseline `714d60f`. Migrations `0999 → 0998 → 0997`, descending from the activated baseline `0035`.
 **Scope boundary:** guardians, emergency contacts (STU-003, STU-027), religion, social category, government identifiers and mandatory MFA are deliberately **not** part of this batch. No `web/` or OpenAPI snapshot change.
@@ -424,3 +426,23 @@ See the STU-IMPL-008 completion report for exact results. No full backend regres
 
 ## Unresolved policy and regulatory dependencies (reported, not invented)
 Which government identifiers a school or Trust must collect and in what format (the institution configures types; none are built in); the statutory or board reporting formats each mapping must satisfy and their effective dates; whether identifier values must be encrypted at rest; who may approve a mapping (currently one `student_regulatory.manage` holder, with the basis reference recorded); retention of identifier history; whether an XLSX export is wanted.
+
+## STU-FE-001 — Student Management frontend (19 December 2026, Student workstream)
+Scope: STU-001, STU-002, STU-003, STU-007, STU-024, STU-027 in one consolidated frontend pass. No backend, migration or OpenAPI change; no Git write.
+
+- **Routes** (under `/trusts/[trustId]/schools/[schoolId]/students`): list, `new`, `duplicates`, `[studentId]` (tabs: Overview, Personal details, Guardians, Emergency contacts, Documents, Identity and corrections). School navigation gains "Students" (`student.view`).
+- **Code:** `web/src/components/students/*`, `web/src/lib/api/students.ts` (33 typed operations), route pages, `school-nav.ts`. One small shared change: `request()` in `web/src/lib/api/client.ts` gains an opt-in `nullable` option, because the sensitive-details endpoint answers JSON `null` before a record exists. Guardian and contact lists request `include_history=true` (ended rows are hidden otherwise); a relationship is "current" only when `is_current` and `status === "ACTIVE"` (a relationship ended today is still date-current).
+- **Behaviour:** list filters live in the URL; registration screens for duplicates first, a 409 fallback is handled, and acknowledging candidates needs `student_duplicate.review` and a reason; duplicate cases are decided with a reason and never merge; sensitive details load only on request (audited); contact details follow server masking; document download needs `student_document.download` separately from view; nothing protected is stored in browser storage.
+- **Contract coverage:** uncovered baseline 284 → 251 (33 Student operations now called in `api-contract.test.ts`).
+- **Evidence (disposable stack only):** tsc clean; ESLint clean on changed files; Vitest `students.test.tsx` 27/27, with contract, design-system and dashboard-workspaces suites 426/426; Playwright `students.spec.ts` 6/6 (desktop, with tablet/mobile and keyboard journey); regression `workspaces.spec.ts` 12/12. No full suites were run.
+- **Finding for coordination (not changed here):** `DEFAULT_PRINCIPAL_PERMISSIONS` contains no student permissions; student permissions are seeded to the tenant super administrator only, so a school-level Principal role cannot see Students until a role-template decision is made.
+
+## STU-FE-002 — Registration, numbering and imports frontend (19 December 2026, Student workstream)
+Scope: STU-004, STU-005, STU-008, STU-018, STU-019 in one frontend pass. No backend, migration or OpenAPI change; no Git write.
+
+- **Routes** (under `/trusts/[trustId]/schools/[schoolId]/students`): `numbering`, `register`, `imports`, `imports/[jobId]`; the student profile gains a "Numbers and register" tab (admission and GR numbers, history, General Register entry, readmission gate) and shows both numbers on the Overview. Entry links sit in the Students list header, each gated by its permission.
+- **Code:** `web/src/lib/api/student-registers.ts` (27 operations), `web/src/components/students/{student-numbering,student-numbers,general-register,student-imports}.tsx`. One more small shared change: `client.ts` accepts `PUT` (the register-policy operation).
+- **Server behaviour the UI follows:** formats are the existing school numbering schemes (`numbering.view`/`numbering.manage`); a scheme that has issued numbers can only be ended from a later date; GR numbers are issued only after the register entry exists; Finalize needs a recorded exit; the school-wide register is the REGISTER report (`student_report.view` + `student.view`, export `student_report.export`); import row values are not returned after preview, so rows show file row numbers, outcomes and reasons; an upload of the same file returns the earlier job (shown via `?replayed=1`); a file with an `admission_number` column needs `student_identifier.correct` at upload and at execute; a decision to create from a possible duplicate needs `student_duplicate.review`.
+- **Not built (reported):** column mapping other than matching headings plus an exclude list; setting the school GR rule (`PUT student-register-policy`) has a client but no screen (the decision gate covers the CASE_BY_CASE path); recording a register exit belongs to STU-FE-004.
+- **Contract coverage:** uncovered baseline 251 → 224 (27 operations).
+- **Evidence (disposable stack only):** tsc and ESLint clean; Vitest `student-registers.test.tsx` 20/20; `tests/components` + `tests/contract` 881/881; Playwright `student-registers.spec.ts` 9/9; STU-FE-001 `students.spec.ts` regression 6/6.

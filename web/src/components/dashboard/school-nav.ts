@@ -23,6 +23,7 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
   const canViewStaff = hasPerm("membership.view");
   const canViewRoles = hasPerm("role.view");
   const canViewAcademic = hasPerm("academic.view");
+  const canViewStudents = hasPerm("student.view");
 
   const canViewRegulatory = hasPerm("school_regulatory.view");
   const canViewDocuments = hasPerm("document.view");
@@ -38,7 +39,8 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
   const isRegulatory = inSection("regulatory-profile");
   const isAffiliations = inSection("affiliations");
   const isDocuments = inSection("documents");
-  const isSchools = (pathname === `${base}/schools` || pathname.startsWith(`${base}/schools/`)) && !isCampuses && !isTemplates && !isAcademic && !isRegulatory && !isAffiliations && !isDocuments;
+  const isStudents = pathname.startsWith(`${base}/schools/`) && pathname.includes("/students");
+  const isSchools = (pathname === `${base}/schools` || pathname.startsWith(`${base}/schools/`)) && !isCampuses && !isTemplates && !isAcademic && !isRegulatory && !isAffiliations && !isDocuments && !isStudents;
   const isStaff = pathname.startsWith(`${base}/staff`);
   const isRoles = pathname.startsWith(`${base}/roles`);
   const isAssignments = pathname.startsWith(`${base}/assignments`);
@@ -93,6 +95,9 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
           : []),
         ...(canViewAcademic
           ? [{ href: `${base}/schools/${primarySchoolId}/academic-setup`, label: "Academic Setup", icon: "legal" as const, tone: "brown" as const, current: isAcademic }]
+          : []),
+        ...(canViewStudents
+          ? [{ href: `${base}/schools/${primarySchoolId}/students`, label: "Students", icon: "account" as const, tone: "teal" as const, current: isStudents }]
           : []),
       ],
     },

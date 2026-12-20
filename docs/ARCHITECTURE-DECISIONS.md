@@ -775,6 +775,19 @@ Authorised by the Product Owner sending the `SCH-FE-013-R1` assignment.
 
 Both start from the accepted integrated baseline. There are no `Workstream-A` or `Workstream-B` directories, and no further ASUS synchronization. No directory is moved during `INT-09`. `INT-12` adds one MariaDB sandbox per workstream beside the authoritative database ([PARALLEL-WORKSTREAMS.md](PARALLEL-WORKSTREAMS.md)).
 
+## LAPTOP-SWITCH-001 — single-stream development (20 December 2026, APPROVED by the Product Owner)
+
+Supersedes "Development directories after integration acceptance" (`INT-12`) above and the identifier ranges of `PAR-003`.
+
+1. Parallel development is discontinued. Active development happens on one laptop at a time, on `main`.
+2. One authoritative persistent development database; testing uses disposable, isolated databases.
+3. All new migrations follow one sequence from `0044`, regardless of module, each with the previous number as its only parent.
+4. Historical migrations, including `0999`-`0989`, are preserved unchanged.
+5. The Student branch and worktree are preserved for now.
+6. The authoritative Excel tracker stays outside Git.
+
+Enforcement: `backend/app/db/migration_graph.py`. Procedure: [PARALLEL-WORKSTREAMS.md](PARALLEL-WORKSTREAMS.md).
+
 ## DEC-COMP-001 to DEC-COMP-006 — School compliance closure (19 December 2026, APPROVED by the Product Owner; `SCH-FE-021-022-029-R1`)
 
 1. **`DEC-COMP-001` Metadata correction:** authorized users correct School document details, with a mandatory reason, optimistic concurrency and an audit of old and new values. Files, versions and scan results are never changed.
