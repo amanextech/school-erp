@@ -17,10 +17,11 @@ from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_residual_002_governance_documents import _actor
 from tests.test_residual_003_remediation import SCHOOL_PERMS, Env, iso
+from tests.test_sch027_history_integrity import institutional_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
-TODAY = date.today()
+TODAY = institutional_today()
 WEEK = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 ADMINISTER = SCHOOL_PERMS + ("school.administer",)
 
@@ -295,9 +296,9 @@ def test_a_campus_pattern_follows_the_campus_through_reassignment(sessions: Sess
     assert gap.status_code == 409  # not assigned on that date: nothing is guessed
     # The School-wide pattern is unaffected by the gap.
     assert h.resolve(day(30))["working_pattern_id"] == base["id"]
-    # Behaviour recorded for Product Owner confirmation (L-6): an open-ended Campus pattern applies
-    # again once the same Campus is reassigned to the School.
-    assert h.resolve(day(45), campus_id=campus)["working_pattern_id"] == mine["id"]
+    # L-6, Product Owner decision (SCH-FE-027-R1): reassignment does not bring the earlier pattern back;
+    # the School-wide pattern applies until the new assignment has its own.
+    assert h.resolve(day(45), campus_id=campus)["working_pattern_id"] == base["id"]
     # A pattern cannot be written for a Campus the School does not hold on those dates.
     h.pattern("GAP", day(25), day(35), campus_id=campus, status=409)
 

@@ -6493,6 +6493,20 @@
       "title": "Considered",
       "type": "array"
      },
+     "evaluated_metrics": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Evaluated Metrics"
+     },
      "governing_rule": {
       "anyOf": [
        {
@@ -29822,6 +29836,46 @@
    },
    "SchoolShiftOut": {
     "properties": {
+     "assignment_ends_on": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Assignment Ends On"
+     },
+     "assignment_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Assignment Id"
+     },
+     "assignment_state": {
+      "anyOf": [
+       {
+        "enum": [
+         "CURRENT",
+         "UPCOMING",
+         "ENDED",
+         "NONE"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Assignment State"
+     },
      "campus_id": {
       "anyOf": [
        {
@@ -29906,6 +29960,11 @@
      "status": {
       "title": "Status",
       "type": "string"
+     },
+     "superseded_by_reassignment": {
+      "default": false,
+      "title": "Superseded By Reassignment",
+      "type": "boolean"
      }
     },
     "required": [
@@ -35904,6 +35963,46 @@
       ],
       "title": "Anchor Date"
      },
+     "assignment_ends_on": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Assignment Ends On"
+     },
+     "assignment_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Assignment Id"
+     },
+     "assignment_state": {
+      "anyOf": [
+       {
+        "enum": [
+         "CURRENT",
+         "UPCOMING",
+         "ENDED",
+         "NONE"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Assignment State"
+     },
      "campus_id": {
       "anyOf": [
        {
@@ -35984,6 +36083,11 @@
      "status": {
       "title": "Status",
       "type": "string"
+     },
+     "superseded_by_reassignment": {
+      "default": false,
+      "title": "Superseded By Reassignment",
+      "type": "boolean"
      },
      "week_of_month_rules_json": {
       "anyOf": [
@@ -47985,6 +48089,23 @@
         }
        ],
        "title": "As Of"
+      }
+     },
+     {
+      "in": "query",
+      "name": "planned_capacity",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 0,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Planned Capacity"
       }
      },
      {

@@ -438,6 +438,7 @@ Permissions: `school_regulatory.view` / `manage` / `verify`, `committee.view` / 
 - `GET`, `POST` `S/affiliations`; per record `activate`, `renew`, `verify`, `retire`
 - `GET`, `POST` `S/committees`, `PATCH` a committee; `GET`, `POST` `S/committee-people`
 - `GET`, `POST` `S/committees/{body_id}/appointments`; `POST` `.../end`
+- Frontend notes (`SCH-FE-028-030`): `GET` `S/committee-people` omits contact details and notes unless the caller holds `committee.manage`; an appointment has no edit, cancel or document-removal operation; `supporting_doc_ref` is refused; `INSTITUTIONAL_MEMBER` requires `membership_id` of a member with a role in the School.
 
 **Frontend consumption (`SCH-FE-021-022-029`, 19 December 2026).** The `22` regulatory profile, identifier, affiliation, affiliation evidence and School document operations are used by the School Compliance screens. Contract limits: no operation removes an evidence link, corrects document metadata, configures document requirements or delivers reminders; School documents have no options read, so categories and upload rules (PDF, PNG, JPEG or plain text, `5 MiB`) are repeated in `web/src/lib/api/school-documents.ts` and must change with the Backend; identifier values are returned unmasked.
 
@@ -472,9 +473,17 @@ Permissions: `document.view` / `manage` / `verify` / `download`, `branding.view`
 - `GET`, `POST` `S/documents`, `GET` one; `POST` `versions`, `verify`, `retire`; `GET` `download`
 - `GET`, `POST` documents linked to `S/affiliations/{id}` and `S/committees/{body_id}/appointments/{id}`
 - `GET`, `POST` `S/branding-profiles`; `activate`, `retire`
+- Frontend notes (`SCH-FE-028-030`): a School branding profile has no update or delete; effective values come from `GET S/branding/effective`; activation over an overlapping version is refused unless `replace_active` is set and the new start is not in the past; a version that has taken effect cannot be retired; a logo must be an `ACTIVE` `BRAND_LOGO` document of the same School with a PNG or JPEG version that passes the scan gate (`422`).
+- Frontend notes (`SCH-FE-025-035-026`): facility, building and floor codes are fixed once recorded; `facility_type` is a free capital-letter code; association and capacity-plan dates differ (`effective_to` exclusive for associations, inclusive for plans); capacity submit, approve and reject are called by the Frontend since the `BG-1` correction (`RISK-SF-012`): rule choice is by workflow through the shared resolver, a request records `policy_rule_id`, and its `payload_json` carries the plan in words (School, year, configuration, class, stream, section, Campus, period, proposed and previous approved seats).
 - `GET`, `POST` `S/numbering-schemes`; `activate`, `retire`; `GET` `preview`
 
 ### Extended academic configuration (`SCH-023`, `024`, `027`)
+
+Frontend use (`SCH-027`, 20 December 2026): all twelve `working-patterns` and `shifts` operations and `working-day-resolution` (with `campus_id`) are called from the Working patterns and Shifts tabs of Academic setup. Pattern writes need `academic_calendar.manage`, shift writes `academic.manage`, historical records also `school.administer`. `effective_to` is exclusive. No contract change.
+
+Campus applicability (`SCH-FE-027-R1`, `DEC-SCH-027`): a Campus pattern resolves only inside the School–Campus assignment it was set up under. Activating or re-targeting a draft written before that assignment was recorded answers `409`. The overlap check on activation compares Campus patterns of the same assignment only. `GET working-patterns` adds, per item: `assignment_state` (`CURRENT`, `UPCOMING`, `ENDED`, `NONE`; `null` for School-wide), `assignment_ends_on` (exclusive or `null`) and `superseded_by_reassignment`. These three are derived for the list; other pattern responses return their defaults. No operation added or removed.
+
+Campus shifts (`SCH-FE-027-R2`) follow the same rule in resolution, activation (`409` for a draft of an earlier assignment), update and the overlap check between revisions of one code. `GET shifts` returns the same derived fields, and both lists also return `assignment_id` (the assignment a Campus record belongs to; `null` otherwise). Year rollover reports `EARLIER_CAMPUS_ASSIGNMENT` in `skipped_associations` for a year-specific Campus pattern left from an earlier assignment, and does not count such shifts in `reusable_active_shifts`. No operation added or removed.
 Permissions: `academic.view` / `manage`, `academic_calendar.manage`.
 - `S/teaching-mediums` (`GET`, `POST`, `PATCH`); `S/academic-configs/{config_id}/medium-assignments` (`GET`, `POST`, `retire`); `GET` `.../effective-mediums`
 - `S/subjects` (`GET`, `POST`, `PATCH`); under a configuration, `curriculum-offerings` and `subject-groups` (`GET`, `POST`, `PATCH`, `retire`; group `items` add and retire)

@@ -519,6 +519,7 @@ export interface WorkingDay {
   resolution_source: string;
   from_historical_record: boolean;
   operating_windows: {
+    campus_id?: number | null;
     shift_code: string;
     name: string;
     start_time_local: string;
@@ -527,8 +528,8 @@ export interface WorkingDay {
 }
 
 /** SCH-019: the server's read-only working-day answer for a School-local date. */
-export const getWorkingDay = (id: number, schoolId: number, targetDate: string) =>
+export const getWorkingDay = (id: number, schoolId: number, targetDate: string, campusId?: number | null) =>
   request<WorkingDay>(
     "GET",
-    `${org(id)}/schools/${schoolId}/working-day-resolution?target_date=${encodeURIComponent(targetDate)}`,
+    `${org(id)}/schools/${schoolId}/working-day-resolution?target_date=${encodeURIComponent(targetDate)}${campusId ? `&campus_id=${campusId}` : ""}`,
   );

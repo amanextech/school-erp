@@ -129,7 +129,7 @@ function YearCalendar({ organizationId, schoolId, canManage, yearId }: Props & {
             </Section>
             <Section
               title="Calendar entries"
-              description="Holidays, vacations, events and working-day exceptions. Weekly working days and shifts are not set here."
+              description="Holidays, vacations, events and working-day exceptions. Weekly working days are set under Working patterns, and hours under Shifts."
               actions={writable ? <Button variant="primary" onClick={() => setEntry("new")}>Add calendar entry</Button> : undefined}
             >
               <ResourceView resource={entries.resource} onRetry={entries.retry} label="Loading calendar entries">

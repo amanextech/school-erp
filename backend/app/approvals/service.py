@@ -71,18 +71,121 @@ def canonical_discriminator(value: object, field: str) -> str:
     return clean
 
 
+SUPPORTED_THRESHOLD_METRICS = frozenset({"planned_capacity"})
+SUPPORTED_THRESHOLD_OPERATORS = frozenset({"GT", "GTE", "LT", "LTE", "BETWEEN"})
+
+
+def validate_threshold_spec(
+    threshold_json: dict[str, Any] | None,
+    *,
+    target_kind: str,
+    action_code: str,
+) -> dict[str, Any] | None:
+    """Validate a typed approval threshold spec (SCH-014-EXT-001).
+
+    Only strict numeric comparisons on approved metrics are accepted; arbitrary expressions are refused.
+    """
+    if threshold_json is None:
+        return None
+    if (target_kind.upper(), action_code.upper()) != ("CAPACITY_PLAN", "APPROVE"):
+        raise InvalidInput(
+            "Threshold-based approval routing is supported only for CAPACITY_PLAN / APPROVE."
+        )
+    if not isinstance(threshold_json, dict):
+        raise InvalidInput("threshold_json must be a JSON object.")
+    allowed_keys = {"metric", "operator", "value", "upper_value"}
+    unknown = set(threshold_json.keys()) - allowed_keys
+    if unknown:
+        raise InvalidInput(f"Unsupported threshold_json keys: {', '.join(sorted(unknown))}.")
+    metric = threshold_json.get("metric")
+    operator = threshold_json.get("operator")
+    value = threshold_json.get("value")
+    upper_value = threshold_json.get("upper_value")
+    if metric not in SUPPORTED_THRESHOLD_METRICS:
+        raise InvalidInput(
+            f"Unsupported threshold metric {metric!r}; supported: {', '.join(sorted(SUPPORTED_THRESHOLD_METRICS))}."
+        )
+    if operator not in SUPPORTED_THRESHOLD_OPERATORS:
+        raise InvalidInput(
+            f"Unsupported threshold operator {operator!r}; supported: {', '.join(sorted(SUPPORTED_THRESHOLD_OPERATORS))}."
+        )
+    if type(value) is not int or value < 0:
+        raise InvalidInput("Threshold value must be a non-negative integer.")
+    if operator == "LT" and value == 0:
+        raise InvalidInput("Threshold value for LT must be >= 1.")
+    if operator == "BETWEEN":
+        if type(upper_value) is not int or upper_value < value:
+            raise InvalidInput("BETWEEN threshold requires integer upper_value >= value.")
+        return {"metric": metric, "operator": operator, "value": value, "upper_value": upper_value}
+    if upper_value is not None:
+        raise InvalidInput("upper_value is only allowed when operator is BETWEEN.")
+    return {"metric": metric, "operator": operator, "value": value}
+
+
+def _threshold_interval(spec: dict[str, Any]) -> tuple[int, int | None]:
+    """Convert a validated threshold spec into an inclusive integer interval [lo, hi] (None = +inf)."""
+    op = spec["operator"]
+    v = spec["value"]
+    if op == "GT":
+        return (v + 1, None)
+    if op == "GTE":
+        return (v, None)
+    if op == "LT":
+        return (0, v - 1)
+    if op == "LTE":
+        return (0, v)
+    return (v, spec["upper_value"])
+
+
+def _thresholds_overlap(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    if a["metric"] != b["metric"]:
+        return False
+    lo_a, hi_a = _threshold_interval(a)
+    lo_b, hi_b = _threshold_interval(b)
+    if hi_a is not None and hi_a < lo_b:
+        return False
+    if hi_b is not None and hi_b < lo_a:
+        return False
+    return True
+
+
+def _evaluate_threshold(spec: dict[str, Any], metric_value: int) -> bool:
+    op = spec["operator"]
+    v = spec["value"]
+    if op == "GT":
+        return metric_value > v
+    if op == "GTE":
+        return metric_value >= v
+    if op == "LT":
+        return metric_value < v
+    if op == "LTE":
+        return metric_value <= v
+    return v <= metric_value <= spec["upper_value"]
+
+
 def assert_rule_supported(rule: ApprovalPolicyRule) -> None:
     """F-16 use-time guard: a persisted rule with unsupported configuration never operates.
 
-    Multi-step, delegation and threshold routing are not implemented; a rule carrying them (for
-    example written before write-time refusal existed) is refused rather than silently treated as a
-    single-step rule. The pinned approve permission is re-checked at use (F-03).
+    Multi-step and delegation routing are not implemented; a rule carrying them is refused rather
+    than silently treated as a single-step rule. Threshold routing is allowed only when it matches
+    the strict typed schema. The pinned approve permission is re-checked at use (F-03).
     """
-    if rule.required_steps != 1 or rule.allow_delegation or rule.threshold_json is not None:
+    if rule.required_steps != 1 or rule.allow_delegation:
         raise Conflict(
-            "The governing approval rule uses unsupported multi-step, delegation or threshold "
+            "The governing approval rule uses unsupported multi-step or delegation "
             "configuration and cannot be applied; retire or replace it."
         )
+    if rule.threshold_json is not None:
+        try:
+            validate_threshold_spec(
+                rule.threshold_json,
+                target_kind=rule.target_kind,
+                action_code=rule.action_code,
+            )
+        except InvalidInput as err:
+            raise Conflict(
+                f"The governing approval rule uses an invalid threshold configuration: {err}"
+            ) from err
     pinned = PINNED_APPROVE_PERMISSIONS.get((rule.target_kind.upper(), rule.action_code.upper()))
     if pinned is not None and rule.approve_permission != pinned:
         raise Conflict("The governing approval rule does not require the protected approval permission.")
@@ -112,26 +215,28 @@ class RuleResolution:
     tier: str | None
     as_of: date
     considered: tuple[tuple[ApprovalPolicyRule, str], ...]  # strongest first
+    evaluated_metrics: dict[str, int] | None = None
 
 
 def resolve_governing_rule(
     session: Session,
     organization_id: int,
     *,
-    rule_code: str,
+    rule_code: str | None,
     target_kind: str,
     action_code: str,
     scope: ScopeType,
     school_id: int | None,
     as_of: date | None = None,
+    metrics: dict[str, int] | None = None,
 ) -> RuleResolution:
     """Deterministically choose the one configured rule that governs a request (004-D-04).
 
     Only ACTIVE rules in effect on ``as_of`` (the School's local date by default) are candidates:
     Trust rules, and the School's own rules for a School request. A mandatory Trust rule beats any
     School rule, so a School can never bypass, weaken or disable it; a School rule beats an
-    ordinary Trust rule (a permitted override). Past requests are never re-resolved: a request
-    keeps the permission and rule recorded when it was made.
+    ordinary Trust rule (a permitted override). Within a tier, a matching typed threshold rule
+    beats an unconditioned fallback rule. Past requests are never re-resolved.
     """
     from app.policies.service import _resolve_local_today
 
@@ -139,7 +244,7 @@ def resolve_governing_rule(
     rows = session.scalars(
         select(ApprovalPolicyRule).where(
             ApprovalPolicyRule.organization_id == organization_id,
-            ApprovalPolicyRule.rule_code == rule_code,
+            *([ApprovalPolicyRule.rule_code == rule_code] if rule_code is not None else []),
             ApprovalPolicyRule.target_kind == target_kind,
             ApprovalPolicyRule.action_code == action_code,
             ApprovalPolicyRule.status == "ACTIVE",
@@ -161,8 +266,51 @@ def resolve_governing_rule(
     )
     considered = tuple((r, rule_tier(r)) for r in ranked)
     if not ranked:
-        return RuleResolution(None, None, on, considered)
-    return RuleResolution(ranked[0], rule_tier(ranked[0]), on, considered)
+        return RuleResolution(None, None, on, considered, evaluated_metrics=metrics)
+
+    # Evaluate tier by tier (MANDATORY_TRUST -> SCHOOL -> TRUST).
+    for tier_name in (TIER_MANDATORY_TRUST, TIER_SCHOOL, TIER_TRUST):
+        tier_rules = [r for r in ranked if rule_tier(r) == tier_name]
+        if not tier_rules:
+            continue
+        threshold_rules = [r for r in tier_rules if r.threshold_json is not None]
+        fallback_rules = [r for r in tier_rules if r.threshold_json is None]
+        if threshold_rules:
+            matched: list[ApprovalPolicyRule] = []
+            for tr in threshold_rules:
+                spec = validate_threshold_spec(
+                    tr.threshold_json, target_kind=tr.target_kind, action_code=tr.action_code
+                )
+                assert spec is not None
+                metric_name = spec["metric"]
+                if metrics is None or metric_name not in metrics:
+                    raise Conflict(
+                        f"Approval rule '{tr.rule_code}' requires metric '{metric_name}' for evaluation."
+                    )
+                val = metrics[metric_name]
+                if type(val) is not int or val < 0:
+                    raise Conflict(f"Metric '{metric_name}' must be a non-negative integer.")
+                if _evaluate_threshold(spec, val):
+                    matched.append(tr)
+            if len(matched) > 1:
+                raise Conflict(
+                    "More than one threshold approval rule of the same strength matches this value; "
+                    "retire or adjust overlapping rules."
+                )
+            if len(matched) == 1:
+                return RuleResolution(matched[0], tier_name, on, considered, evaluated_metrics=metrics)
+            if len(fallback_rules) > 1:
+                raise Conflict(
+                    "More than one fallback approval rule of the same strength is in force; "
+                    "retire or re-date the extra rule."
+                )
+            if len(fallback_rules) == 1:
+                return RuleResolution(fallback_rules[0], tier_name, on, considered, evaluated_metrics=metrics)
+            # No threshold or fallback matched at this tier; check next tier.
+            continue
+        return RuleResolution(fallback_rules[0], tier_name, on, considered, evaluated_metrics=metrics)
+
+    return RuleResolution(None, None, on, considered, evaluated_metrics=metrics)
 
 
 @guarded("approval.request.create")
@@ -795,6 +943,8 @@ def _refuse_mandatory_override(
     effective_from: date,
     effective_to: date | None,
     lock: bool = False,
+    target_kind: str | None = None,
+    action_code: str | None = None,
 ) -> None:
     """A School may not write a rule where a mandatory Trust rule governs the same request type.
 
@@ -804,10 +954,20 @@ def _refuse_mandatory_override(
     """
     if scope != ScopeType.SCHOOL.value:
         return
+    # Most request types are identified by their rule code, so different codes are different
+    # workflows. A workflow resolved by target and action alone (the pinned ones, such as capacity
+    # plan approval) is one workflow whatever a rule is called, so a mandatory Trust rule for it
+    # blocks a School rule of any code.
+    by_workflow = (target_kind or "", action_code or "") in PINNED_APPROVE_PERMISSIONS
+    same_workflow = (
+        and_(ApprovalPolicyRule.target_kind == target_kind, ApprovalPolicyRule.action_code == action_code)
+        if by_workflow
+        else None
+    )
     stmt = select(ApprovalPolicyRule).where(
         ApprovalPolicyRule.organization_id == organization_id,
         ApprovalPolicyRule.scope_type == ScopeType.TENANT.value,
-        ApprovalPolicyRule.rule_code == rule_code,
+        ApprovalPolicyRule.rule_code == rule_code if same_workflow is None else or_(ApprovalPolicyRule.rule_code == rule_code, same_workflow),
         ApprovalPolicyRule.is_mandatory.is_(True),
         ApprovalPolicyRule.status == "ACTIVE",
     )
@@ -866,6 +1026,7 @@ def explain_approval_rule(
     action_code: str,
     school_id: int | None = None,
     as_of: date | None = None,
+    metrics: dict[str, int] | None = None,
 ) -> RuleResolution:
     """Read-only preview of which configured rule would govern a request, and what it displaces."""
     context = _tenant_user(context)
@@ -890,12 +1051,13 @@ def explain_approval_rule(
     return resolve_governing_rule(
         session,
         context.organization_id,
-        rule_code=clean_code,
+        rule_code=None if clean_code == "*" else clean_code,
         target_kind=clean_kind,
         action_code=clean_action,
         scope=scope,
         school_id=school_id,
         as_of=as_of,
+        metrics=metrics,
     )
 
 
@@ -944,8 +1106,9 @@ def create_approval_policy_rule(
         raise InvalidInput("Multi-step approval workflows (required_steps > 1) are not supported in this release.")
     if allow_delegation:
         raise InvalidInput("Approval delegation (allow_delegation=true) is not supported in this release.")
-    if threshold_json is not None:
-        raise InvalidInput("Threshold-based approval routing (threshold_json) is not supported in this release.")
+    threshold_json = validate_threshold_spec(
+        threshold_json, target_kind=clean_kind, action_code=clean_action
+    )
     if validity_hours < 1 or validity_hours > 720:
         raise InvalidInput("validity_hours must be between 1 and 720.")
     if effective_to is not None and effective_to <= effective_from:
@@ -973,6 +1136,8 @@ def create_approval_policy_rule(
             rule_code=clean_rule_code,
             effective_from=effective_from,
             effective_to=effective_to,
+            target_kind=clean_kind,
+            action_code=clean_action,
         )
 
         row = ApprovalPolicyRule(
@@ -1069,8 +1234,12 @@ def activate_approval_policy_rule(
         pinned = PINNED_APPROVE_PERMISSIONS.get((row.target_kind.upper(), row.action_code.upper()))
         if pinned is not None and row.approve_permission != pinned:
             raise AccessDenied(f"{row.target_kind} {row.action_code} rules must require {pinned}.")
-        if row.required_steps != 1 or row.allow_delegation or row.threshold_json is not None:
-            raise InvalidInput("Unsupported multi-step, delegation, or threshold approval policy configuration cannot be activated.")
+        if row.required_steps != 1 or row.allow_delegation:
+            raise InvalidInput("Unsupported multi-step or delegation approval policy configuration cannot be activated.")
+        if row.threshold_json is not None:
+            validate_threshold_spec(
+                row.threshold_json, target_kind=row.target_kind, action_code=row.action_code
+            )
 
         peers = session.scalars(
             select(ApprovalPolicyRule)
@@ -1078,15 +1247,23 @@ def activate_approval_policy_rule(
                 ApprovalPolicyRule.organization_id == context.organization_id,
                 ApprovalPolicyRule.scope_type == row.scope_type,
                 ApprovalPolicyRule.school_id == row.school_id,
-                ApprovalPolicyRule.rule_code == row.rule_code,
+                ApprovalPolicyRule.target_kind == row.target_kind,
+                ApprovalPolicyRule.action_code == row.action_code,
                 ApprovalPolicyRule.status == "ACTIVE",
                 ApprovalPolicyRule.id != row.id,
             )
             .with_for_update()
         ).all()
         for peer in peers:
-            if _rule_overlaps(peer.effective_from, peer.effective_to, row.effective_from, row.effective_to):
+            if not _rule_overlaps(peer.effective_from, peer.effective_to, row.effective_from, row.effective_to):
+                continue
+            if peer.rule_code == row.rule_code:
                 raise Conflict("An active approval policy rule already covers an overlapping period at this scope.")
+            if row.threshold_json is not None and peer.threshold_json is not None:
+                if _thresholds_overlap(row.threshold_json, peer.threshold_json):
+                    raise Conflict(
+                        "An active threshold approval rule already covers an overlapping value range at this scope."
+                    )
         _refuse_mandatory_override(
             session,
             context.organization_id,
@@ -1095,6 +1272,8 @@ def activate_approval_policy_rule(
             effective_from=row.effective_from,
             effective_to=row.effective_to,
             lock=True,
+            target_kind=row.target_kind,
+            action_code=row.action_code,
         )
         # A mandatory Trust rule displaces overlapping School rules without deleting or rewriting
         # them: they stay as recorded and are simply never chosen while it is in force.

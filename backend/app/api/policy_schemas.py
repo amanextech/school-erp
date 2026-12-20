@@ -213,3 +213,4 @@ class ApprovalRuleResolutionOut(BaseModel):
     governing_tier: str | None = None
     governing_rule: ApprovalPolicyRuleOut | None = None
     considered: list[ApprovalRuleCandidateOut]
+    evaluated_metrics: dict[str, int] | None = None

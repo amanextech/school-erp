@@ -9,11 +9,14 @@ import { useAccess } from "@/lib/session";
 import { useTrust } from "../trusts/trust-shell";
 import { AcademicBoards, AcademicTemplates } from "./boards";
 import { AcademicCalendar } from "./calendar";
+import { CapacityPlans } from "./capacity-plans";
 import { Curriculum } from "./curriculum";
+import { LocationAssociations } from "./location-associations";
 import { AcademicDepartments } from "./departments";
 import { TeachingMediums } from "./mediums";
 import { AcademicProgression } from "./progression";
 import { AcademicStructure } from "./structure";
+import { SchoolShifts, WorkingPatterns } from "./working-time";
 import { SubjectMaster } from "./subjects";
 import { AcademicYears } from "./years";
 
@@ -26,8 +29,12 @@ const TABS = [
   { id: "mediums" as const, label: "Teaching mediums" },
   { id: "subjects" as const, label: "Subjects" },
   { id: "curriculum" as const, label: "Curriculum" },
+  { id: "locations" as const, label: "Campus and facilities" },
+  { id: "capacity" as const, label: "Capacity planning" },
   { id: "years" as const, label: "Academic years" },
   { id: "calendar" as const, label: "Academic calendars" },
+  { id: "patterns" as const, label: "Working patterns" },
+  { id: "shifts" as const, label: "Shifts" },
 ];
 
 export function AcademicSetup({ schoolId: propSchoolId }: { schoolId?: number } = {}) {
@@ -79,6 +86,14 @@ function SchoolSetup({ schoolId }: { schoolId: number }) {
         {tab === "curriculum" && (
           <Curriculum {...props} canManage={canManage} configId={configId} onSelectConfig={setConfigId} onOpenStructure={() => setTab("structure")} />
         )}
+        {tab === "locations" && (
+          <LocationAssociations {...props} canManage={canManage} configId={configId} onSelectConfig={setConfigId} />
+        )}
+        {tab === "capacity" && (
+          <CapacityPlans {...props} canManage={canManage} canApprove={can("academic_capacity.approve", schoolId)} />
+        )}
+        {tab === "patterns" && <WorkingPatterns {...props} canManage={canCalendar} canRecordHistory={can("school.administer", schoolId)} />}
+        {tab === "shifts" && <SchoolShifts {...props} canManage={canManage} canRecordHistory={can("school.administer", schoolId)} />}
         {tab === "departments" && <AcademicDepartments {...props} canManage={canManage} />}
         {tab === "years" && (
           <AcademicYears

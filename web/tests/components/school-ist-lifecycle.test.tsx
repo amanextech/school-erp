@@ -124,6 +124,20 @@ describe("School registration (SCH-002)", () => {
   });
 });
 
+describe("School Profile navigation into Student Management", () => {
+  it("links to the School's students for someone who can view students", async () => {
+    mount(<SchoolProfile schoolId={5} />, ["school.view", "student.view"]);
+    const link = await screen.findByRole("link", { name: "Open Student Management" });
+    expect(link.getAttribute("href")).toMatch(/\/schools\/5\/students$/);
+  });
+
+  it("offers no Students link without the student view permission", async () => {
+    mount(<SchoolProfile schoolId={5} />, ["school.view"]);
+    await screen.findByText(/School profile under/);
+    expect(screen.queryByRole("link", { name: "Open Student Management" })).toBeNull();
+  });
+});
+
 describe("School lifecycle (SCH-004)", () => {
   it("deactivates with a reason and the record version, once", async () => {
     mount(<SchoolProfile schoolId={5} />, ["school.view", "school.administer"]);

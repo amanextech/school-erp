@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -334,6 +334,12 @@ class WorkingPatternOut(BaseModel):
     is_historical: bool = False
     historical_reason: str | None = None
     row_version: int
+    # Campus records only, derived on read (L-6): where the record stands against the Campus assignment it
+    # was set up under. NONE: that assignment was cancelled or never held the record's first day.
+    assignment_id: int | None = None
+    assignment_state: Literal["CURRENT", "UPCOMING", "ENDED", "NONE"] | None = None
+    assignment_ends_on: date | None = None
+    superseded_by_reassignment: bool = False
 
 
 class WorkingPatternListOut(BaseModel):
@@ -399,6 +405,12 @@ class SchoolShiftOut(BaseModel):
     is_historical: bool = False
     historical_reason: str | None = None
     row_version: int
+    # Campus records only, derived on read (L-6): where the record stands against the Campus assignment it
+    # was set up under. NONE: that assignment was cancelled or never held the record's first day.
+    assignment_id: int | None = None
+    assignment_state: Literal["CURRENT", "UPCOMING", "ENDED", "NONE"] | None = None
+    assignment_ends_on: date | None = None
+    superseded_by_reassignment: bool = False
 
 
 class SchoolShiftListOut(BaseModel):

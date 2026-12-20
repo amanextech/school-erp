@@ -13,6 +13,8 @@ import { useSchoolCompliance } from "./compliance-common";
 import { documentCategory } from "./document-rules";
 
 const ROLES = ["EVIDENCE", "CERTIFICATE", "RENEWAL_PROOF", "AUTHORIZATION", "OTHER"];
+/** Roles for a committee appointment: the letter that made it, and any authorization behind it. */
+export const APPOINTMENT_ROLES = ["APPOINTMENT_LETTER", "AUTHORIZATION", "EVIDENCE", "OTHER"];
 
 /**
  * Choose one of this School's active documents, and a version of it, to attach to a
@@ -23,7 +25,11 @@ export function EvidencePicker<T>({
   attach,
   onDone,
   onClose,
+  roles = ROLES,
+  intro = "Evidence comes from this School’s compliance documents. It can be removed later, with a reason; the history is kept.",
 }: {
+  roles?: string[];
+  intro?: string;
   attach: (choice: { document_id: number; document_version_id: number | null; link_role: string }) => Promise<ApiResult<T>>;
   onDone: () => void;
   onClose: () => void;
@@ -31,7 +37,7 @@ export function EvidencePicker<T>({
   const { orgId, schoolId } = useSchoolCompliance();
   const [documentId, setDocumentId] = useState("");
   const [versionId, setVersionId] = useState("");
-  const [role, setRole] = useState(ROLES[0]);
+  const [role, setRole] = useState(roles[0]);
   const [error, setError] = useState<string>();
   const { pending, failure, run } = useAction();
   const documents = useResource(
@@ -56,9 +62,7 @@ export function EvidencePicker<T>({
 
   return (
     <FormDialog title="Attach evidence" submitLabel="Attach document" pending={pending} onSubmit={() => void submit()} onClose={onClose}>
-      <p className="text-sm text-secondary">
-        Evidence comes from this School’s compliance documents. It can be removed later, with a reason; the history is kept.
-      </p>
+      <p className="text-sm text-secondary">{intro}</p>
       <FormField label="Document" error={error}>
         {(props) => (
           <Select
@@ -99,7 +103,7 @@ export function EvidencePicker<T>({
         <FormField label="Role of the document">
           {(props) => (
             <Select {...props} value={role} onChange={(e) => setRole(e.target.value)}>
-              {ROLES.map((r) => (
+              {roles.map((r) => (
                 <option key={r} value={r}>{humanize(r)}</option>
               ))}
             </Select>

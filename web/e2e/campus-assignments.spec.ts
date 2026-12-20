@@ -11,6 +11,10 @@ let trustId = 0;
 let alphaId = 0;
 let betaId = 0;
 
+/** A date next year in India, so "scheduled" stays in the future whenever the journey runs. */
+const NEXT_YEAR = Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 4)) + 1;
+const later = (monthDay: string) => `${NEXT_YEAR}-${monthDay}`;
+
 async function login(page: Page, who: string) {
   await signIn(page, who, PW);
   await expectSignedIn(page);
@@ -71,7 +75,7 @@ test.describe("SCH-FE-008-009-016 campus assignments", () => {
 
     // Reassign a campus the School used before: a new scheduled row; the earlier history is untouched.
     await dialog(page).getByLabel("Campus").selectOption({ label: "Beta Campus (BETA)" });
-    await dialog(page).getByLabel("Starts on").fill("2027-01-01");
+    await dialog(page).getByLabel("Starts on").fill(later("01-01"));
     await dialog(page).getByRole("button", { name: "Assign campus" }).click();
     await expect(dialog(page)).toHaveCount(0);
     await expect(page.getByText("Campus assigned.").first()).toBeVisible();
@@ -88,7 +92,7 @@ test.describe("SCH-FE-008-009-016 campus assignments", () => {
     await scheduled.getByRole("button", { name: /^End assignment Beta Campus/ }).click();
     await dialog(page).getByRole("button", { name: "End assignment" }).click();
     await expect(dialog(page).getByText("Enter the end date.")).toBeVisible();
-    await dialog(page).getByLabel("End date").fill("2027-06-30");
+    await dialog(page).getByLabel("End date").fill(later("06-30"));
     await dialog(page).getByRole("button", { name: "End assignment" }).click();
     await expect(page.getByText("Assignment ended.").first()).toBeVisible();
     await scheduled.getByRole("button", { name: /^Cancel assignment Beta Campus/ }).click();
@@ -117,7 +121,7 @@ test.describe("SCH-FE-008-009-016 campus assignments", () => {
     await page.getByRole("button", { name: "Add new campus" }).click();
     await dialog(page).getByLabel("Campus name").fill("Annex Campus");
     await dialog(page).getByLabel(/Campus code/).fill("ANNEX");
-    await dialog(page).getByLabel(/^Assignment starts on/).fill("2027-02-01");
+    await dialog(page).getByLabel(/^Assignment starts on/).fill(later("02-01"));
     await dialog(page).getByRole("button", { name: "Create and assign" }).click();
     await expect(page.getByText("Campus created and assigned.").first()).toBeVisible();
     await tab(page, /^Scheduled/).click();
@@ -146,7 +150,7 @@ test.describe("SCH-FE-008-009-016 campus assignments", () => {
     const options = await dialog(page).getByLabel("Campus").locator("option").allTextContents();
     if (options.some((o) => o.includes("Beta Campus"))) {
       await dialog(page).getByLabel("Campus").selectOption({ label: "Beta Campus (BETA)" });
-      await dialog(page).getByLabel("Starts on").fill("2027-05-01");
+      await dialog(page).getByLabel("Starts on").fill(later("05-01"));
       await dialog(page).getByRole("button", { name: "Assign campus" }).click();
       await expect(dialog(page).getByRole("alert")).toBeVisible();
     }
@@ -167,7 +171,7 @@ test.describe("SCH-FE-008-009-016 campus assignments", () => {
     await login(page, "cmp.viewer");
     await openRegisterAssignments(page);
     await expect(page.getByRole("button", { name: /Assign campus|^End assignment|^Cancel assignment/ })).toHaveCount(0);
-    const refused = await apiFromPage(page, "POST", `/api/v1/organizations/${trustId}/schools/${alphaId}/campus-assignments`, { campus_id: 1, starts_on: "2027-01-01" });
+    const refused = await apiFromPage(page, "POST", `/api/v1/organizations/${trustId}/schools/${alphaId}/campus-assignments`, { campus_id: 1, starts_on: later("01-01") });
     expect(refused.status).toBe(403);
     await page.context().clearCookies();
 
@@ -181,8 +185,8 @@ test.describe("SCH-FE-008-009-016 campus assignments", () => {
     const otherTrust = me.memberships[0].organization_id;
     for (const [method, url, body] of [
       ["GET", `/api/v1/organizations/${trustId}/campus-assignments`, undefined],
-      ["POST", `/api/v1/organizations/${trustId}/schools/${alphaId}/campus-assignments`, { campus_id: 1, starts_on: "2027-01-01" }],
-      ["POST", `/api/v1/organizations/${otherTrust}/schools/${alphaId}/campus-assignments`, { campus_id: 1, starts_on: "2027-01-01" }],
+      ["POST", `/api/v1/organizations/${trustId}/schools/${alphaId}/campus-assignments`, { campus_id: 1, starts_on: later("01-01") }],
+      ["POST", `/api/v1/organizations/${otherTrust}/schools/${alphaId}/campus-assignments`, { campus_id: 1, starts_on: later("01-01") }],
     ] as [string, string, unknown][]) {
       const r = await apiFromPage(page, method, url, body);
       expect([403, 404, 409], `${method} ${url}`).toContain(r.status);

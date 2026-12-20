@@ -262,7 +262,7 @@ test.describe("SCH-FE-010-011 academic setup", () => {
     await login(page, "ist.principala");
     await page.goto(`/trusts/${trustId}/schools/${alphaId}/academic-setup`);
     await page.getByRole("tab", { name: "Academic boards" }).focus();
-    for (let i = 0; i < 8; i += 1) await page.keyboard.press("ArrowRight");
+    for (let i = 0; i < 10; i += 1) await page.keyboard.press("ArrowRight");
     await expect(page.getByRole("tab", { name: "Academic years" })).toHaveAttribute("aria-selected", "true");
     for (const name of ["Academic boards", "Academic templates", "Academic years", "Academic calendars"]) {
       await tab(page, name);

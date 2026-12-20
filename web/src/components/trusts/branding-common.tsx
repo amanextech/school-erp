@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { LoadingState } from "@/design-system";
 import { Badge } from "@/design-system";
 import type { ApiResult } from "@/lib/api/client";
-import type { BrandingProfile, LogoImage } from "@/lib/api/trust-branding";
+import type { LogoImage } from "@/lib/api/trust-branding";
 
 import { dayLabel } from "./legal-common";
 
@@ -24,7 +24,7 @@ export const typeName = (media: string) => ({ "image/png": "PNG", "image/jpeg": 
  */
 export type VersionState = "IN_EFFECT" | "SCHEDULED" | "ENDED" | "DRAFT" | "RETIRED";
 
-export function versionState(p: BrandingProfile, inEffectId: number | null, asOf: string | null): VersionState {
+export function versionState(p: { id: number; status: string; effective_from: string }, inEffectId: number | null, asOf: string | null): VersionState {
   if (p.status === "DRAFT") return "DRAFT";
   if (p.status === "RETIRED") return "RETIRED";
   if (p.id === inEffectId) return "IN_EFFECT";
@@ -46,7 +46,7 @@ export function StateBadge({ state }: { state: VersionState }) {
   return <Badge tone={STATE[state].tone}>{STATE[state].label}</Badge>;
 }
 
-export const period = (p: Pick<BrandingProfile, "effective_from" | "effective_to">) =>
+export const period = (p: { effective_from: string; effective_to: string | null }) =>
   `${dayLabel(p.effective_from)} to ${p.effective_to ? dayLabel(p.effective_to) : "no end date"}`;
 
 /** A colour chip with its code written beside it, so the colour is never the only signal. */

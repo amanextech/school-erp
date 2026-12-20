@@ -71,6 +71,10 @@ Read-only. It never migrates or repairs. Exit codes: `0` CURRENT, `2` BEHIND, `3
 `web/tests/contract/openapi.json` is a generated snapshot used by `web/tests/contract/api-contract.test.ts`. Regenerate it in the change that alters the API:
 `cd backend; uv run --frozen python -c "import json; from app.main import app; print(json.dumps(app.openapi(), indent=1, sort_keys=True))" > ../web/tests/contract/openapi.json`
 
-`web/tests/contract/uncovered-operations.json` lists published operations with no frontend client yet: **202** at this consolidation. Entries are removed when a client is added.
+`web/tests/contract/uncovered-operations.json` lists published operations with no frontend client yet: **202** at this consolidation, **188** after `SCH-FE-028-030`, **163** after `SCH-FE-025-035-026`, **160** after `SCH-FE-026-BG1` (579 published operations). Entries are removed when a client is added.
 
 Every new test file must be listed once in `infrastructure/ci-backend-shards.json`.
+
+## Long runs: bounded execution and monitoring (updated 20 December 2026)
+
+Start long runs with `infrastructure/bounded-run.ps1` and inspect them with `-Status <runId>`. Background commands, parallel isolated test shards, waiting and completion monitoring are allowed (superseding the revoked `EXECUTION-CONTROL-003` prohibition), with reasonable deadlines, accurate progress reporting, stall detection, owned-process cancellation and cleanup after success, failure or timeout. The rule is in [AGENTS.md](../AGENTS.md), testing efficiency policy, point 11.

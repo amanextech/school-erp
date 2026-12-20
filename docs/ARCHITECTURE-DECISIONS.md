@@ -807,3 +807,45 @@ Enforcement: `backend/app/db/migration_graph.py`. Procedure: [PARALLEL-WORKSTREA
 12. `document_requirement.manage` is granted by default to the Trust Super Administrator only, with no hardcoded role restriction.
 
 No role-based access redesign is implied.
+
+## DEV-RBAC-001 — QA Principal development access, Tier A granted and Tier B deferred (20 December 2026, APPROVED by the Product Owner)
+
+For the Product Owner's functional acceptance, the development account `qa.principal` receives the 88 School-applicable permissions of Tier A (academic, Campus, branding, committees, numbering, policy, regulatory, documents and Student Management), through the existing audited role-management operation on the custom role *School Administrator*. `qa.trustee` is unchanged (all 124 permissions). Seven permissions are explicitly deferred:
+
+| Permission | Deferred authority |
+|---|---|
+| `academic_capacity.approve` | Capacity approval |
+| `approval_policy.manage` | Approval policy administration |
+| `role.manage` | Role customization |
+| `membership.manage` | Membership administration |
+| `school.administer` | Elevated School administration |
+| `student_government_id.reveal` | Unmasked government identifiers |
+| `student_privacy.approve` | Student privacy-request approval |
+
+These restrictions are **temporary development-account decisions** for the QA Principal (`qa.principal`, custom role *School Administrator*, role id 2). They are **not permanent product-wide role definitions** and do not say what a School Administrator or Principal should hold in production. All seven permissions must be explicitly reconsidered during the comprehensive RBAC initiative.
+
+Applied and verified on 20 December 2026 (`FE-ACCESS-001-R1`): 9 to 97 permissions, none of the seven.
+
+Scope and isolation are unchanged: the role stays School-scoped to *VEENAKSHARA QA School*; no Trust-only or Platform permission is granted; default role bundles and production definitions are untouched. Detail, counts and rollback: [DEV-ACCOUNT-ACCESS-PROPOSAL-2026-12-20.md](DEV-ACCOUNT-ACCESS-PROPOSAL-2026-12-20.md).
+
+## DEC-SCH-027 — Working patterns, shifts and Campus reassignment (20 December 2026, APPROVED by the Product Owner; `SCH-FE-027-R1`)
+
+1. **Reassignment (L-6).** A Campus working pattern applies only inside the School–Campus assignment it was set up under. A later assignment is a new period: the earlier pattern does not come back, and reusing the arrangement needs explicit configuration.
+2. **Fallback.** Where no Campus pattern is eligible, the School-wide pattern applies, then the School's default working days.
+3. **Shift overlap.** Shifts with different shift codes may cover the same hours.
+4. **Overnight shifts** are deferred from the initial product scope.
+5. **Past records.** The permissions for recording and voiding historical records are unchanged until the RBAC initiative.
+
+**How decision 1 is implemented (no schema change).** Derived on read. A pattern's assignment is the active one of its Campus that holds the pattern's `effective_from` and was recorded no later than the pattern (`created_at`). It applies only to dates inside that assignment. Nothing stored is edited, so past dates resolve as before. Consequences:
+
+- Back-to-back assignments are separate periods.
+- An assignment cancelled and recorded again, including to correct a data-entry error, needs its working patterns configured again.
+- A draft written before the assignment it now falls in was recorded is refused (`409`); it is withdrawn and created again.
+
+**Extension — Campus shifts and assignment recreation (20 December 2026, APPROVED by the Product Owner; `SCH-FE-027-R2`).** Decision 1 applies to Campus shifts exactly as to Campus working patterns: neither carries into a later assignment, and recreating an assignment, even to correct a mistake, needs both configured again. Administrators are warned before ending or cancelling an assignment. School-wide records are unaffected and the existing fallbacks are unchanged.
+
+- List responses of working patterns and shifts add `assignment_id`, `assignment_state`, `assignment_ends_on` and `superseded_by_reassignment`, all derived on read.
+- Year rollover does not copy a Campus pattern, or count a Campus shift as reusable, unless that record's own assignment covers the destination.
+- Readiness counts only records that apply today.
+
+The Technical Architect approved (20 December 2026) both the rollover correction above and showing the assignment warning without counts to a caller who cannot read the School's academic setup.

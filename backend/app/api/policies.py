@@ -368,10 +368,12 @@ def resolve_approval_policy_rule(
     action_code: str = Query(min_length=1, max_length=64),
     school_id: int | None = Query(default=None),
     as_of: date | None = Query(default=None),
+    planned_capacity: int | None = Query(default=None, ge=0),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> ApprovalRuleResolutionOut:
     ctx = _ctx(session, auth_session, organization_id, "policy.view")
+    metrics = {"planned_capacity": planned_capacity} if planned_capacity is not None else None
     result = approvals_service.explain_approval_rule(
         session,
         ctx,
@@ -380,6 +382,7 @@ def resolve_approval_policy_rule(
         action_code=action_code,
         school_id=school_id,
         as_of=as_of,
+        metrics=metrics,
     )
     return ApprovalRuleResolutionOut(
         as_of=result.as_of,
@@ -389,6 +392,7 @@ def resolve_approval_policy_rule(
             ApprovalRuleCandidateOut(tier=tier, rule=ApprovalPolicyRuleOut.model_validate(rule))
             for rule, tier in result.considered
         ],
+        evaluated_metrics=result.evaluated_metrics,
     )
 
 

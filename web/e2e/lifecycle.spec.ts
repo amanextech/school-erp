@@ -97,7 +97,7 @@ test.describe("RISK-010 page state through workspace initialization", () => {
     await expect(page.getByTestId("school-shell")).toBeVisible();
     await page.getByRole("link", { name: "My account" }).first().click();
     await page.getByRole("link", { name: "Password and security" }).click();
-    await field(page, "Current password").fill("typed in Alpha");
+    await field(page, "Current password").filter({ visible: true }).fill("typed in Alpha");
     await page.getByRole("combobox", { name: /switch workspace/i }).selectOption({ label: "Workspace School Beta — Workspace Trust One" });
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByRole("combobox", { name: /switch workspace/i }).locator("option:checked")).toHaveText("Workspace School Beta — Workspace Trust One");

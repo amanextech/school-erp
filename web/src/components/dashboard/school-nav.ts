@@ -27,6 +27,11 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
 
   const canViewRegulatory = hasPerm("school_regulatory.view");
   const canViewDocuments = hasPerm("document.view");
+  const canViewCommittees = hasPerm("committee.view");
+  const canViewBranding = hasPerm("branding.view");
+  const canViewPolicies = hasPerm("policy.view");
+  const canViewNumbering = hasPerm("numbering.view");
+  const canViewBulkData = canViewAcademic || canViewCampuses;
 
   const base = `/trusts/${orgId}`;
   const schoolProfileHref = `${base}/schools/${primarySchoolId}`;
@@ -39,8 +44,15 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
   const isRegulatory = inSection("regulatory-profile");
   const isAffiliations = inSection("affiliations");
   const isDocuments = inSection("documents");
+  const isCommittees = inSection("committees");
+  const isBranding = inSection("branding");
+  const isSettings = inSection("settings");
+  const isNumbering = inSection("numbering");
+  const isBulkData = inSection("bulk-data");
+  const isRollover = inSection("academic-rollover");
+  const isReadiness = inSection("readiness");
   const isStudents = pathname.startsWith(`${base}/schools/`) && pathname.includes("/students");
-  const isSchools = (pathname === `${base}/schools` || pathname.startsWith(`${base}/schools/`)) && !isCampuses && !isTemplates && !isAcademic && !isRegulatory && !isAffiliations && !isDocuments && !isStudents;
+  const isSchools = (pathname === `${base}/schools` || pathname.startsWith(`${base}/schools/`)) && !isCampuses && !isTemplates && !isAcademic && !isRegulatory && !isAffiliations && !isDocuments && !isCommittees && !isBranding && !isSettings && !isNumbering && !isBulkData && !isRollover && !isReadiness && !isStudents;
   const isStaff = pathname.startsWith(`${base}/staff`);
   const isRoles = pathname.startsWith(`${base}/roles`);
   const isAssignments = pathname.startsWith(`${base}/assignments`);
@@ -87,6 +99,9 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
         ...(canViewSchools
           ? [{ href: schoolProfileHref, label: "School Profile", icon: "schools" as const, tone: "blue" as const, current: isSchools }]
           : []),
+        ...(canViewSchools
+          ? [{ href: `${base}/schools/${primarySchoolId}/readiness`, label: "Setup Readiness", icon: "checklist" as const, tone: "green" as const, current: isReadiness }]
+          : []),
         ...(canViewCampuses
           ? [{ href: campusesHref, label: "Campuses", icon: "pin" as const, tone: "purple" as const, current: isCampuses }]
           : []),
@@ -96,8 +111,17 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
         ...(canViewAcademic
           ? [{ href: `${base}/schools/${primarySchoolId}/academic-setup`, label: "Academic Setup", icon: "legal" as const, tone: "brown" as const, current: isAcademic }]
           : []),
+        ...(canViewAcademic
+          ? [{ href: `${base}/schools/${primarySchoolId}/academic-rollover`, label: "Academic Rollover", icon: "checklist" as const, tone: "orange" as const, current: isRollover }]
+          : []),
+        ...(canViewBulkData
+          ? [{ href: `${base}/schools/${primarySchoolId}/bulk-data`, label: "Bulk Master Data", icon: "checklist" as const, tone: "cyan" as const, current: isBulkData }]
+          : []),
         ...(canViewStudents
           ? [{ href: `${base}/schools/${primarySchoolId}/students`, label: "Students", icon: "account" as const, tone: "teal" as const, current: isStudents }]
+          : []),
+        ...(canViewBranding
+          ? [{ href: `${base}/schools/${primarySchoolId}/branding`, label: "School Branding", icon: "overview" as const, tone: "purple" as const, current: isBranding }]
           : []),
       ],
     },
@@ -106,8 +130,16 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
     {
       heading: "GOVERNANCE",
       items: [
+        ...(canViewCommittees
+          ? [{ href: `${base}/schools/${primarySchoolId}/committees`, label: "Committees", icon: "operators" as const, tone: "teal" as const, current: isCommittees }]
+          : []),
         { href: `${base}/approvals`, label: "Approvals", icon: "check", tone: "green", current: isApprovals },
-        { label: "School Settings", icon: "settings", tone: "purple", statusLabel: "Planned" },
+        ...(canViewPolicies
+          ? [{ href: `${base}/schools/${primarySchoolId}/settings`, label: "School Settings", icon: "settings" as const, tone: "purple" as const, current: isSettings }]
+          : []),
+        ...(canViewNumbering
+          ? [{ href: `${base}/schools/${primarySchoolId}/numbering`, label: "Numbering Schemes", icon: "checklist" as const, tone: "indigo" as const, current: isNumbering }]
+          : []),
       ],
     },
     {

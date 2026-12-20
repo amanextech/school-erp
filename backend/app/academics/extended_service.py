@@ -100,6 +100,8 @@ def _validate_campus_for_school(
     campus_id: int,
     effective_from: date,
     effective_to: date | None,
+    *,
+    written_at: datetime | None = None,
 ) -> None:
     campus = session.scalar(
         select(Campus).where(Campus.organization_id == organization_id, Campus.id == campus_id)
@@ -120,8 +122,89 @@ def _validate_campus_for_school(
         raise NotFound("Active School-Campus assignment not found for this Campus.")
     for a in assignments:
         if a.starts_on <= effective_from and (a.ends_on is None or (effective_to is not None and effective_to <= a.ends_on)):
+            # A Campus draft written before this assignment was recorded belongs to an earlier one and
+            # would never apply (L-6): refuse it rather than activate a record that does nothing.
+            if written_at is not None and a.created_at > written_at:
+                raise Conflict(
+                    "This draft was written for an earlier School-Campus assignment."
+                    " Withdraw it and create a new one."
+                )
             return
     raise Conflict("Campus assignment effective dates do not cover the requested effective range.")
+
+
+# ── SCH-027: a Campus pattern or shift belongs to one School-Campus assignment (L-6) ──────────
+
+def _campus_assignments(session: Session, organization_id: int, school_id: int) -> list[SchoolCampusAssignment]:
+    return list(
+        session.scalars(
+            select(SchoolCampusAssignment).where(
+                SchoolCampusAssignment.organization_id == organization_id,
+                SchoolCampusAssignment.school_id == school_id,
+            )
+        ).all()
+    )
+
+
+def campus_record_assignment(
+    record: SchoolWorkingPattern | SchoolShift, assignments: list[SchoolCampusAssignment]
+) -> SchoolCampusAssignment | None:
+    """The assignment a Campus pattern or shift was set up under: the one that holds its first day and was
+    already recorded when the record was written. A later, or re-recorded, assignment never inherits it.
+    Active assignments of one Campus do not overlap, so there is at most one."""
+    for a in assignments:
+        if (
+            a.status == ORG_ACTIVE
+            and a.campus_id == record.campus_id
+            and a.starts_on <= record.effective_from
+            and (a.ends_on is None or record.effective_from < a.ends_on)
+            and a.created_at <= record.created_at
+        ):
+            return a
+    return None
+
+
+def applies_at_campus(
+    record: SchoolWorkingPattern | SchoolShift, assignments: list[SchoolCampusAssignment], target_date: date
+) -> bool:
+    """True for a School-wide record, and for a Campus record inside its own assignment period."""
+    if record.campus_id is None:
+        return True
+    a = campus_record_assignment(record, assignments)
+    return a is not None and a.starts_on <= target_date and (a.ends_on is None or target_date < a.ends_on)
+
+
+def describe_campus_assignments(
+    session: Session, organization_id: int, school_id: int, rows: list[SchoolWorkingPattern] | list[SchoolShift]
+) -> None:
+    """Attach, for reading only, where each Campus record stands against the Campus's assignments."""
+    assignments = _campus_assignments(session, organization_id, school_id)
+    school = _require_school(session, organization_id, school_id)
+    today = _local_today(session, organization_id, school)
+    for row in rows:
+        assignment_id, state, ends_on, superseded = None, None, None, False
+        if row.campus_id is not None:
+            own = campus_record_assignment(row, assignments)
+            if own is None:
+                state = "NONE"
+            else:
+                assignment_id, ends_on = own.id, own.ends_on
+                if ends_on is not None and ends_on <= today:
+                    state = "ENDED"
+                else:
+                    state = "UPCOMING" if own.starts_on > today else "CURRENT"
+            superseded = any(
+                a.status == ORG_ACTIVE
+                and a.campus_id == row.campus_id
+                and a is not own
+                and (a.ends_on is None or a.ends_on > today)
+                and (own is None or a.starts_on > own.starts_on)
+                for a in assignments
+            )
+        row.assignment_id = assignment_id
+        row.assignment_state = state
+        row.assignment_ends_on = ends_on
+        row.superseded_by_reassignment = superseded
 
 
 # ── SCH-023: Teaching Mediums & Academic Associations ──────────────────────────────────────
@@ -1979,7 +2062,10 @@ def activate_working_pattern(
         historical=row.is_historical,
     )
     if row.campus_id is not None:
-        _validate_campus_for_school(session, organization_id, school_id, row.campus_id, row.effective_from, row.effective_to)
+        _validate_campus_for_school(
+            session, organization_id, school_id, row.campus_id, row.effective_from, row.effective_to,
+            written_at=row.created_at,
+        )
     # F-13: past days already resolved through broader scopes or setting defaults; a prospective
     # pattern starting in the past would silently change them. Recorded history (checked above)
     # is the one way to describe the past, and it cannot reach a date an operational record governed.
@@ -1999,9 +2085,13 @@ def activate_working_pattern(
             .with_for_update()
         ).all()
     )
+    assignments = _campus_assignments(session, organization_id, school_id) if row.campus_id is not None else []
+    own = campus_record_assignment(row, assignments)
     for peer in peers:
         if (
             peer.campus_id == row.campus_id
+            # Patterns of different assignment periods can never both apply (L-6).
+            and (row.campus_id is None or campus_record_assignment(peer, assignments) is own)
             and peer.academic_year_id == row.academic_year_id
             and _intervals_overlap(row.effective_from, row.effective_to, peer.effective_from, peer.effective_to)
         ):
@@ -2082,7 +2172,9 @@ def update_working_pattern(
 
     new_campus_id = None if clear_campus else (campus_id if campus_id is not None else row.campus_id)
     if new_campus_id is not None:
-        _validate_campus_for_school(session, organization_id, school_id, new_campus_id, eff_from, eff_to)
+        _validate_campus_for_school(
+            session, organization_id, school_id, new_campus_id, eff_from, eff_to, written_at=row.created_at
+        )
 
     new_year_id = None if clear_academic_year else (academic_year_id if academic_year_id is not None else row.academic_year_id)
     _validate_pattern_year(
@@ -2298,7 +2390,10 @@ def activate_school_shift(
         _require_historical_authority(session, ctx, school_id)
         _check_historical_window(session, organization_id, school, SchoolShift, row.effective_to)
     if row.campus_id is not None:
-        _validate_campus_for_school(session, organization_id, school_id, row.campus_id, row.effective_from, row.effective_to)
+        _validate_campus_for_school(
+            session, organization_id, school_id, row.campus_id, row.effective_from, row.effective_to,
+            written_at=row.created_at,
+        )
     local_today = _local_today(session, organization_id, school)
     if not row.is_historical and row.effective_from < local_today:
         # F-13: past days already resolved through other shifts or the default operating hours.
@@ -2315,8 +2410,14 @@ def activate_school_shift(
         )
         .with_for_update()
     ).all()
+    assignments = _campus_assignments(session, organization_id, school_id) if row.campus_id is not None else []
+    own = campus_record_assignment(row, assignments)
     for peer in revisions:
-        same_place = None in (peer.campus_id, row.campus_id) or peer.campus_id == row.campus_id
+        same_place = None in (peer.campus_id, row.campus_id) or (
+            peer.campus_id == row.campus_id
+            # Revisions of different assignment periods can never both apply (L-6).
+            and campus_record_assignment(peer, assignments) is own
+        )
         if same_place and _intervals_overlap(
             row.effective_from, row.effective_to, peer.effective_from, peer.effective_to
         ):
@@ -2393,7 +2494,9 @@ def update_school_shift(
 
     new_campus_id = None if clear_campus else (campus_id if campus_id is not None else row.campus_id)
     if new_campus_id is not None:
-        _validate_campus_for_school(session, organization_id, school_id, new_campus_id, eff_from, eff_to)
+        _validate_campus_for_school(
+            session, organization_id, school_id, new_campus_id, eff_from, eff_to, written_at=row.created_at
+        )
 
     if name is not None:
         clean_name = name.strip()
@@ -2567,8 +2670,10 @@ def resolve_working_day_and_shifts(
             )
         ).all()
     )
+    assignments = _campus_assignments(session, organization_id, school_id) if campus_id is not None else []
     applicable_shifts = [
-        s for s in shifts if s.campus_id is None or (campus_id is not None and s.campus_id == campus_id)
+        s for s in shifts
+        if s.campus_id is None or (s.campus_id == campus_id and applies_at_campus(s, assignments, target_date))
     ]
 
     default_days, default_start, default_end = _effective_operational_defaults(
@@ -2669,7 +2774,7 @@ def resolve_working_day_and_shifts(
     eligible = [
         p
         for p in patterns
-        if (p.campus_id is None or (campus_id is not None and p.campus_id == campus_id))
+        if (p.campus_id is None or (p.campus_id == campus_id and applies_at_campus(p, assignments, target_date)))
         and (p.academic_year_id is None or (academic_year_id is not None and p.academic_year_id == academic_year_id))
     ]
     if eligible:

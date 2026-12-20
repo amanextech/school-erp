@@ -41,7 +41,7 @@ Git: `d30d033` (committed and pushed, 16 December) contains this work. The `Migr
 | SCH-011 | Academic years and calendars | C | C | P | 0028; draft-year calendar entries: decision open | None |
 | SCH-012 | Academic levels, classes, sections and streams | C | C | P | 0028 | None |
 | SCH-013 | Class progression and promotion rules | C | C | P | Candidate 0029 | None |
-| SCH-014 | School-specific approval policies and settings | C | P | P | Candidates 0029, 0036; L-3 closed (mandatory Trust rules, 004-D-04) | Backend: tracker shows Completed (read-only check, 17 December 2026); historical note follows (see §H2, Product Owner acceptance) |
+| SCH-014 | School-specific approval policies and settings | C | P | P | Candidates 0029, 0036; L-3 closed (mandatory Trust rules, 004-D-04); `SCHOOL-REGRESSION-001` (20 Dec 2026): typed `planned_capacity` thresholds (`GT`/`GTE`/`LT`/`LTE`/`BETWEEN`), overlap refusal, preview metric, and audit evidence verified (`1,370/1,370` BE `8b1cabb6`, `1,106/1,106` Vitest, `6/6` E2E `7d057e77`) | **Remain `Pending`**: delegation grant lifecycle (`allow_delegation = true`) depends on future comprehensive RBAC (`RISK-SF-010`) |
 | SCH-015 | School data access & administrative workflows | C | C | P | Boundary remediation verified (SCH-015/F-33); acceptance of that pass pending | None |
 | SCH-016 | Historic school–campus assignment lifecycle | C | C | P (`SCH-FE-008-009-016` implemented and verified 18 Dec 2026; PO acceptance and tracker update pending) | 0026–0028 | None |
 | SCH-017 | School departments, streams and editable academic units | C | C | P | 0028; hierarchy guards added (SCH-024/F-31) | None |
@@ -204,7 +204,7 @@ Evidence root: `D:\School-ERP-Verification-Evidence\`. Counts overlap and must n
 | L-4 | **Closed (candidate `0036`)**: historical onboarding records are explicit, administrator-authorised, audited and cannot reach operational dates |
 | L-5 | Accept the `0026` downgrade limitation (restore from backup) |
 | — | Draft-year calendar entries: **closed** — they never affect real dates unless that year is named in a preview |
-| L-6 | Should an open-ended Campus working pattern apply again when the same Campus is reassigned? Pinned by a test as current behaviour; awaiting confirmation |
+| L-6 | Should an open-ended Campus working pattern apply again when the same Campus is reassigned? **Decided no (`DEC-SCH-027`, 20 December 2026); corrected in `SCH-FE-027-R1`** |
 | — | Should retiring a subject affect its offerings? |
 
 Earlier open decisions stand: `G-2`–`G-7`, Governing Principal cardinality, School-level privacy ownership, permanent School closure, board-template validation, mandatory regulatory documents.
@@ -452,3 +452,152 @@ Scope is one School. A year archived straight from draft never took effect and i
 ### MIG-SCH-0043-001 — Migration `0043` activation (19 December 2026, Claude Code)
 
 `school_erp_dev` is at `0043` (`MIG-SCH-0043-001`, 19 December 2026): 139 tables, 4 triggers, 124 permissions, 824 application and 244 authority write grants, no `DELETE`. Activated from commit `e03f6a7`. Technical completion only: Product Owner acceptance and production readiness are not claimed. This supersedes the "not activated" statements in the `R1` to `R3` entries above. Evidence: [runbook §7](../MIGRATION-0043-ACTIVATION-RUNBOOK.md). Outstanding: Product Owner acceptance of `SCH-021`, `SCH-022` and `SCH-029`; reminder delivery (approved deferral); classification of `TAX_80G`, `TAX_12A`, `FCRA_REG_NO`, `CSR1_REG_NO`; production scanner and storage.
+
+### SCH-FE-028-030 — School committees and membership; School branding (20 December 2026, Claude Code)
+
+**Status:** implemented and focused-verified on disposable infrastructure, uncommitted; independent review and Product Owner acceptance outstanding. `school_erp_dev` unchanged at `0043`; no migration, permission, role or Backend change. Baseline: `main` @ `15d16aa`, 579 published operations, 202 uncovered at the start.
+
+- **Screens** (stable addresses, for the readiness checklist of `SCH-033`): `/trusts/{org}/schools/{school}/committees` (`committee.view`) and `/trusts/{org}/schools/{school}/branding` (`branding.view`). Side navigation: *Committees* (Governance) and *School Branding* (School); both also linked from the School profile.
+- **`SCH-028`:** committee register and detail; add and amend a committee (name, purpose, status; code and type are fixed once recorded, as in the contract); people on record (external person, or a School staff member by link); appointments with designation, office-bearer flag, tenure and label; end an appointment with a reason; current and history views; supporting documents per appointment (attach, list, download).
+- **`SCH-030`:** *Current Branding* (effective values and their source from the server's own answer, legal identity shown unchanged, scheduled and draft notices), *School Logo* (effective logo; logos are School documents of category Brand logo, uploaded with the existing document rules), *Branding History* (every version; view, new version from a version, activate with optional replacement, retire).
+- **Reused:** `useSchoolCompliance`, `EvidencePicker` (now takes roles and an introduction), `DocumentName`, `documentHref`, `fileProblem`, the Trust branding `SchoolResultView`, `StateBadge`, `Swatch`, `LogoPreview` and `versionState` (types widened, behaviour unchanged), `PanelTabs`, `DataTable`, `FormDialog`, `ResourceView`, `useResource`, `useAction`, IST helpers. No second people, document or appointment model.
+- **Contract facts the screens follow:** an appointment can only be created and ended (no edit, cancel or evidence removal); `supporting_doc_ref` is refused, so documents are the only evidence; a School branding profile is create, activate and retire only (a change is a new version); contact details and notes of people are returned only to `committee.manage` holders; `INSTITUTIONAL_MEMBER` needs a staff membership with a role in the School; an invalid logo is refused with `422`, another School's document with `404`; an open-ended current version needs *replace* to be succeeded.
+- **Authority:** no screen creates an account, membership, role or permission; the statement is on every screen that records a person or an office.
+- **API baseline:** uncovered operations `202` to `188` (the `262` recorded before the Student merge is superseded). Removed: the 14 committee and branding-profile operations. Entries added: none.
+- **Evidence:** `16` new Vitest tests; `574` passed in the affected set (new file, School compliance, Trust branding, governance register, workspaces, contract and design-system guards); TypeScript and ESLint clean. Browser `committees-branding` `10/10` against the real Backend on disposable infrastructure (positive and negative authorization, lifecycle and history, duplicate and cross-School and cross-Trust refusals, no new membership, workspace switching, keyboard dialogs, 390/768/1280 px with no overflow). Existing journeys re-run because shared components changed: Trust branding `9/9`, School compliance `10/10`. Not run: full Vitest or Playwright suites, bot-check enforcement (no change to it).
+- **Open:** a signatory could reference an active committee appointment (`signatories_json.appointment_id`); the screen keeps signatories as recorded and does not edit them. There is no committee-people edit or deactivate operation, and no appointment-document removal operation; the Frontend offers no substitute.
+- **RBAC findings (deferred to the dedicated initiative):** see `RISK-SF-011` in [FOUNDATION-RISKS-AND-INCIDENTS.md](../FOUNDATION-RISKS-AND-INCIDENTS.md).
+
+
+**Closure addendum (20 December 2026).** Branding signatories: the existing contract already supports a picker. `signatories_json` is validated server-side, and an `appointment_id` must be an ACTIVE appointment of a committee of the same School (another School, another Trust, ended or unknown appointments answer 422). The branding form now offers the School's ACTIVE, in-tenure appointments (read from the committee register, needs `committee.view`) and typed name/designation entries; the version records the chosen name and designation as a snapshot, so a later appointment end or an older version is never rewritten. Committee gaps: the tracker text for SCH-028 does not require person amendment/deactivation, appointment amendment/cancellation or evidence removal, so they are supported lifecycle boundaries (appointments are ended, not edited), not mandatory outstanding work. Verified: 19 component tests; 11/11 real-backend journeys with Turnstile enforcement (published test keys).
+
+### SCH-FE-025-035-026 — Campus facilities; academic Campus and facility associations; capacity plans (20 December 2026, Claude Code)
+
+**Scope.** Frontend only, against the existing Backend (no Backend, schema, migration or permission change; `school_erp_dev` unchanged at `0043`). Implemented in dependency order.
+
+- **SCH-025.** The existing Campus detail (shared by the Trust and School Campus screens) gained *Buildings, floors and facilities*: facilities (code, name, type, building and floor, physical seats, status), buildings, floors, create and amend, inactive and retired records on request, retired records read-only as history. The code, building and floor are fixed once recorded; no deletion exists. Changes follow the server's Campus rule, including shared Campuses. Component: `web/src/components/trusts/campus-facilities.tsx`; client `web/src/lib/api/campus-facilities.ts`.
+- **SCH-035.** A *Campus and facilities* tab in Academic setup: effective-dated Campus and facility associations of a configuration with its class, level, stream and section; create, amend, end, retire; Current, Scheduled, Ended and Retired are derived from the server's dates; a configuration locked as history is read-only. Optional by design. Component `web/src/components/academics/location-associations.tsx`; client `web/src/lib/api/academic-planning.ts`.
+- **SCH-026.** A *Capacity planning* tab: plans by academic year with scope, Campus, planned and approved seats, period, revision and status; create and edit drafts, revise an approved plan as a new draft, retire, history, and the effective capacity exactly as `GET capacity-resolution` returns it. No enrolment, roster or student history is touched. Component `web/src/components/academics/capacity-plans.tsx`.
+- **Approval gate (`BG-1`).** Reproduced, then corrected under Product Owner authorization (see the addendum below and `RISK-SF-012`).
+
+**Contract facts.** Facility `facility_type` is a free capital-letter code (2 to 40); a facility or building with active children, or a facility with a current or future association, cannot be made inactive or retired; a retired record cannot be edited or reactivated. Associations: `effective_to` is exclusive; creating or changing one needs `academic.manage` and `campus.view`; a configuration in use by an academic year (`is_locked_for_history`) refuses new structural associations; an overlapping primary association for the same target is `409`; the Campus must be assigned to the School for the whole period. Capacity plans: `effective_to` is inclusive; one draft or pending plan per scope, year and Campus; a plan for a Campus resolves only when that Campus is named; approval is `academic_capacity.approve`; the protected permission is pinned on any `CAPACITY_PLAN` `APPROVE` rule.
+
+**Verification.** `14` new Vitest tests (`school-planning`); contract guard `491` passed; TypeScript and ESLint clean; real-backend browser `planning` `15/15` with Turnstile enforcement on a disposable stack; `BG-1` reproduction spec `planning-bg1` passed. Not run: full suites. Carried qualification: the SCH-029 test *removes affiliation evidence only with a reason* times out intermittently under parallel load and passes alone (`25/25`); its assertions are unchanged.
+
+**Contract coverage.** `188` to `163`: `9` facility, `10` association, `6` capacity operations (list, create, amend, revise, retire, resolution). Capacity submit, approve and reject were held back until the BG-1 correction, then integrated (`163` to `160`).
+
+### SCH-FE-026-BG1 — Capacity approval correction and completion (20 December 2026)
+
+**Backend (authorized, no schema or migration change).** `planning_service.py`: capacity rule choice goes through the shared `resolve_governing_rule` (mandatory Trust, then School, then ordinary Trust; two rules at the strongest tier are refused); submission checks the rule's create permission, records `policy_rule_id`, writes `approval_request.created` in the same transaction and carries an informative payload. `approvals/service.py`: `resolve_governing_rule(rule_code=None)` resolves by workflow; the School-over-mandatory guard also matches the pinned `CAPACITY_PLAN`/`APPROVE` workflow by target and action. Existing self-approval, stale-version and row-lock protections are untouched.
+
+**Frontend.** Approval detail shows a *Capacity plan* summary (School, year, configuration, unit, Campus, proposed and currently approved seats, revision, period). The capacity register offers *Submit for approval* (optional reason), *View request*, *Approve* and *Reject* (optional reason) at the version the person saw; a draft revision never replaces the approved capacity. `CAPACITY_APPROVAL_ACTIONS_ENABLED` is removed. Whole-School plans are named *Whole School*.
+
+**Verification.** Backend, disposable MariaDB: new `test_sch026_capacity_approval_bg1.py` plus the related approval, capacity and authorization suites. Frontend: `school-planning` (`16`), `school-foundation-002` (`9`), contract guard (`494`), TypeScript and ESLint clean; browser `planning` with Turnstile. **Contract:** uncovered baseline `163` to `160` (capacity submit, approve, reject).
+
+### SCH-FE-027 — Working patterns and School shifts (20 December 2026, Claude Code; Technical Architect review outstanding)
+
+**Scope.** Frontend only, against the existing Backend (no Backend, schema, migration, permission or role change; `school_erp_dev` unchanged at `0043`). Two tabs in Academic setup, *Working patterns* and *Shifts*; no new route or navigation entry. Component `web/src/components/academics/working-time.tsx`; client `web/src/lib/api/working-patterns.ts`.
+
+- **Patterns.** Same days every week, two alternating weeks, or chosen weeks of the month; School-wide or one eligible Campus; any year or one academic year.
+- **Shifts.** Code, name, IST start and end, School-wide or one Campus.
+- **Lifecycle.** Draft create and amend, activate, withdraw, retire (end now or later, or sooner), past records and voiding for School administrators. Status is read from state and dates: Draft, Current, Current ending, Scheduled, Ended, Withdrawn, with a Recorded history mark. `effective_to` is shown as the first day no longer applying.
+- **Resolution.** The server's `working-day-resolution` answer for a date and optional Campus: working or not, the deciding source and the hours. The Frontend computes no precedence.
+- **Permissions.** Read `academic.view`; patterns `academic_calendar.manage`; shifts `academic.manage`; past records also `school.administer`. The default Principal role cannot record or void past records.
+
+**Server rules as they behave.** Calendar working-day exception, then holiday or vacation, then pattern (Campus and year, Campus, year, School), then the School's default working days. Overlapping active patterns are refused only for the same Campus and year; shifts only between revisions of one code. Open items: `RISK-SF-014`.
+
+**Acceptance criteria.** AC-01 to AC-17 of the assignment are met on the evidence below. AC-02/03: a year-specific pattern is offered and contract-checked but was not exercised in the browser. AC-06: pattern overlap and repeated shift code in the browser, invalid times and dates in component tests.
+
+**Verification.** `12` new Vitest tests (`school-working-time`); affected component, contract and design-system tests passed (`561`, plus `30` other Academic setup tests); TypeScript and ESLint clean. Real-backend browser with Turnstile enforcement on disposable stacks: `working-time` `7/7` (including refusals, past records, viewer, cross-School and cross-Trust, workspace switching, keyboard dialogs, 390/768/1280 px); regressions `academics` `6/6`, `school-ist` `8/8`, `campus-assignments` `4/4`, `campuses` `6/6`. Draft amendment and shift voiding were not exercised in the browser. Not run: full suites, Backend tests (no Backend change).
+
+**Contract coverage.** Uncovered operations `160` to `148` (six working-pattern and six shift operations).
+
+**Execution runner.** The terminated-run status defect is corrected (`RISK-SF-013`).
+
+### SCH-FE-027-R1 — Working pattern applicability following Campus reassignment (20 December 2026, Claude Code; verified, review outstanding)
+
+**Change (authorized; no schema, migration or permission change).** `extended_service.py`: a Campus pattern resolves only inside its own School–Campus assignment (the rule is in `DEC-SCH-027`); activation and re-targeting refuse a draft left from an earlier assignment; the activation overlap check ignores Campus patterns of other assignment periods, so a new period can be configured while the earlier record is kept. `readiness_service.py` no longer counts leftover Campus patterns. `GET working-patterns` returns three derived fields; `openapi.json` regenerated (additions only).
+
+**Frontend.** The Working patterns tab says when a newer Campus assignment has no pattern of its own (action wording only for those who may manage), shows *Assignment ended* or *Not in effect*, ends the period at the assignment's end, and offers only withdrawal for a stale draft. Ended records stay under *Show ended and withdrawn*.
+
+**Verification.** Before the correction 9 of 10 new tests failed as expected. After it: `339` affected Backend tests and `13` readiness-related tests passed on disposable MariaDB; `565` component and contract tests, then `17` `school-working-time` tests after the last screen change; TypeScript and ESLint clean. The existing test that pinned the old behaviour (`test_a_campus_pattern_follows_the_campus_through_reassignment`) now asserts the approved one. Browser with Turnstile (run `20261220-143714-7d050c`, succeeded): `working-time` `8/8`, `campus-assignments` `4/4`; disposable environments removed.
+
+**Residual at R1 close.** Campus shifts still reapplied after reassignment; corrected in `SCH-FE-027-R2` below.
+
+### SCH-FE-027-R2 — Campus shift lifecycle and reassignment integrity (20 December 2026, Claude Code; acceptance criteria verified, one regression confirmation pending)
+
+**Change (authorized; no schema, migration or permission change).** The `SCH-FE-027-R1` assignment rule now covers Campus shifts (resolution, activation, update, revision overlap), readiness (`RDY-08`) and year rollover (preview and execution). `GET shifts` and `GET working-patterns` return `assignment_id` and the assignment state; `openapi.json` regenerated (additions only; `579` operations, `148` uncovered).
+
+**Frontend.** Ending or cancelling an assignment warns how many Campus working patterns and shifts are set up under it, that they are kept as history, and that a new assignment does not inherit them. The Shifts tab shows the same statuses and reassignment guidance as Working patterns.
+
+**Verification.** Before the correction `13` of `14` new Backend tests failed. After it: `600` affected component and contract tests, TypeScript and ESLint passed. Run `20261220-145058-7cb6fa`: Backend `53` of `54` passed; browser with Turnstile `working-time` `8/8` and `campus-assignments` `4/4`, environments removed. The one failure was a test error (it asked for hours on a Sunday, a non-working day by School default); that test and one other date-dependent one were corrected. Targeted rerun `20261220-151529-6cc013` (both new-shift file and the other shift-consuming suites): **pending**. A date audit found that `campus-assignments.spec.ts` used fixed 2027 dates that would expire on 1 January 2027; they are now relative (TypeScript and ESLint passed; journey rerun `20261220-151746-6d5072`: `4/4` passed, environment removed).
+
+**Targeted rerun `20261220-151529-6cc013`: `TIMED_OUT` at its 20-minute deadline, not a pass.** About `308` of `312` tests had passed with no failure; the deadline was set too short. Its disposable container, volume and network were removed by hand.
+
+**India-time fixtures.** The `SCH-027` test helpers now take "today" from `Asia/Kolkata`, not the host clock; `test_sch027_fixture_clock.py` checks the midnight boundary. Final focused run `20261220-154617-4c7134` (host simulating UTC): `58` of `58` passed, environment removed.
+
+**One confirmation outstanding.** Seven older shift-consuming suites last completed successfully before the shift change (in the `339` run). They showed no failure in the timed-out run, which does not count. Run `20261220-155758-8fb37a`: **pending**.
+
+**SCH-FE-027-R2 acceptance**
+
+| AC | Criterion | Result |
+|---|---|---|
+| 01 | Valid Campus shift returned | Pass |
+| 02 | Stops when the assignment ends | Pass |
+| 03 | No revival on reassignment | Pass |
+| 04 | New shift applies | Pass |
+| 05 | Historical result preserved | Pass |
+| 06 | No transfer on cancel and recreate | Pass |
+| 07 | Warning shown | Pass |
+| 08 | Dismissing the warning changes nothing | Pass |
+| 09 | School-wide shift unaffected | Pass |
+| 10 | Shared Campus independent | Pass |
+| 11 | Existing fallback applies | Pass |
+| 12 | IST date boundaries | Pass |
+| 13 | Unauthorized requests refused | Pass |
+| 14 | Concurrent operations safe | Pass |
+| 15 | No history deleted or transferred | Pass |
+| 16 | Readiness ignores earlier shifts | Pass |
+| 17 | R1 behaviour intact | Pass |
+| 18 | Desktop and mobile usable | Pass |
+
+## SCH-FE-014-020 — School Settings: Approval Rules & Institutional Policies (20 December 2026)
+
+Implemented by Antigravity on `main` (`15d16aa` + existing working tree; uncommitted). Database unchanged at `0043`; no backend code changed.
+
+- **SCH-027 7-suite transition confirmation:** Earlier run `20261220-155758-8fb37a` ended `UNKNOWN` before pytest started (leftover container `school-erp-verify-217b8267-db` removed). Run `20261220-151529-6cc013` timed out (`TIMED_OUT`, exit `124`). Replacement run (`task-105`, disposable `school-erp-verify-d5e6d23d`, removed) executed all 7 affected suites (`test_org_boundaries.py`, `test_residual_003_remediation.py`, `test_sch015_authorization_boundaries.py`, `test_school_foundation_008.py`, `test_school_foundation_008_r1.py`, `test_school_foundation_008_unit.py`, `test_sch_fe_011_r1.py`): **289 passed / 0 failed / 0 skipped** (`847.01s`, exit `0`).
+- **Delivered frontend:**
+  - `web/src/lib/api/policies.ts` covering all 16 endpoints (approval policy rules, policy definitions/versions, School settings, and resolution preview APIs).
+  - Consolidated route `/trusts/[trustId]/schools/[schoolId]/settings` (`PanelTabs`/`TabPanel` with Approval rules, Institutional policies, and Operational settings tabs), gated by `policy.view` (read) and `approval_policy.manage` / `policy.manage` (write).
+  - Replaced `School Settings` planned placeholder in `school-nav.ts`; fixed `isSchools` so Settings does not also highlight School Profile (`AC-S07`).
+  - Honest operational enforcement disclosure: Capacity Approval (`CAPACITY_PLAN` / `APPROVE`) is the active operational consumer of approval rules; multi-step approvals (`required_steps > 1`), delegation (`allow_delegation`), and threshold routing (`threshold_json`) are refused by the backend in this release. Policy definitions and School settings have no operational module consumers yet.
+- **Verification:** `tsc --noEmit` 0 errors; ESLint 0 errors/warnings on changed/new files; Vitest `447/447` (`api-contract.test.ts` `440/440`, `school-settings.test.tsx` `7/7`); `uncovered-operations.json` reduced **`148 → 132`**. Focused backend run (`task-152`, disposable `school-erp-verify-6c5661fe`, removed): `24/25` passed (`test_sch014_approval_precedence`, `test_sch_policy_001`, `test_sch_policy_002` all passed). **Follow-up closure (20 December 2026):**
+  - `test_sch026_capacity_approval_bg1.py::test_competing_decisions_on_one_plan_leave_exactly_one_outcome` root cause fixed: after `assert codes == [200, 409]` passed, the query lacked `include_history="true"` so a winning `REJECTED` outcome was filtered out by `list_capacity_plans` (`planning_service.py:1138-1139`). Updated line 217 and re-ran (`task-197`, disposable `school-erp-verify-477d82fe`, removed): **`7/7` passed** (`47.43s`, exit `0`).
+  - Browser acceptance (`web/e2e/school-settings.spec.ts` + `web/e2e/seed-school-settings.py`, `task-243`, disposable `school-erp-verify-e2e-04985d45`, removed): **`5/5` passed** (`29.7s`, exit `0`; report `FOUNDATION-CLOSURE-002-04985d45`).
+  - `school_erp_dev` `role_permission = 345` attributed read-only: Role 1 (`TENANT_SUPER_ADMIN`, org 1) `124` + Role 2 (`SCHOOL_ADMINISTRATOR`, org 1, `qa.principal` School 1) `97` (`+88` from `FE-ACCESS-001-R1`) + Role 3 (`TENANT_SUPER_ADMIN`, org 2) `124`.
+- **Recommended tracker updates (read-only; Product Owner maintains workbook):** `SCH-014` Frontend **Pending → Partial/Completed pending PO review & browser acceptance** (note delegation/thresholds unsupported in backend release); `SCH-020` Frontend **Pending → Completed pending PO review & browser acceptance**.
+
+## SCH-FE-031-034-032 — Numbering Schemes, Bulk Master Data & Academic Rollover (20 December 2026)
+
+Implemented by Antigravity on `main` (`15d16aa` + existing working tree; uncommitted). Database unchanged at `0043`; no backend code changed.
+
+- **Delivered frontend:**
+  - **`SCH-031` Reference Numbering Schemes** (`/trusts/[trustId]/schools/[schoolId]/numbering`): reuses `web/src/lib/api/student-registers.ts` (widened non-breakingly for all 6 backend `REFERENCE_TYPES` and optional `academic_year_code`). Supports register, create draft, activate, retire, and non-consuming preview.
+  - **`SCH-034` Bulk Master Data Import & Export** (`/trusts/[trustId]/schools/[schoolId]/bulk-data`): new `web/src/lib/api/foundation-ops.ts` covering all 6 endpoints (entity catalogue, template download, dry-run validation with row-level errors/duplicates, confirmed execute, batch lookup by ID, CSV export).
+  - **`SCH-032` Academic Year Rollover** (`/trusts/[trustId]/schools/[schoolId]/academic-rollover`): covers all 3 endpoints (preview with eligible counts/conflicts/skipped superseded associations, confirmed execute with idempotency key, run lookup by ID).
+  - Permission-aware `school-nav.ts` links for all 3 routes; excluded from `isSchools`.
+- **Two UI/contract bugs caught & fixed during real-browser E2E:**
+  1. `SCH-031` default format pattern updated from `{PREFIX}-{YEAR}-{SEQ}{SUFFIX}` to `{PREFIX}-{AY}-{SEQ}{SUFFIX}` (`backend/app/numbering/service.py` accepts `{YYYY}` and requires `{AY}` for `ACADEMIC_YEAR` reset).
+  2. `SCH-034` catalogue payload omits `export_permission` (only `get_template()` returns it); updated table column and `canExportSelected`.
+- **Verification:** `tsc --noEmit` 0 errors; ESLint 0 errors/warnings; Vitest `455/455` (`api-contract.test.ts` `449/449`, `school-operations.test.tsx` `6/6`); `uncovered-operations.json` reduced **`132 → 123`**. Focused backend (`task-318`, disposable `school-erp-verify-17374a50`, removed): **`9/9` passed** (`38.14s`, exit `0`). Playwright E2E (`task-378`, disposable `school-erp-verify-e2e-b9976586`, removed): **`5/5` passed** (`25.0s`, exit `0`; report `FOUNDATION-CLOSURE-002-b9976586`).
+- **Known limitations:** Backend exposes lookup-by-ID only (no list-all endpoints) for `academic-rollovers` and `bulk-master-data/imports`. Tracker workbook returned `PermissionError` (locked externally, e.g. open in Excel) during read-only inspection.
+
+## SCH-FE-015-033-034-R1 — School Readiness, Bulk Import Acceptance & SCH-015 Reconciliation (20 December 2026)
+
+Implemented by Antigravity on `main` (`15d16aa` + existing working tree; uncommitted). Database unchanged at `0043`; no backend code changed.
+
+- **`SCH-033` School Setup Readiness & Onboarding Checklist:** Integrated `GET /api/v1/organizations/{organization_id}/schools/{school_id}/readiness` in `web/src/lib/api/foundation-ops.ts`, created `web/src/components/school-operations/school-readiness.tsx` and route `/trusts/[trustId]/schools/[schoolId]/readiness`, added `school.view`-gated `Setup Readiness` link in `school-nav.ts` (excluded from `isSchools`). Displays backend-calculated summary, incomplete-first checklist, category filter, permission-aware remediation links across all 19 rules (`RDY-01`–`RDY-19`), explicit `RESTRICTED` states, refresh button, and honest readiness boundary notice.
+- **`SCH-034-R1` real-browser CSV import acceptance:** Verified actual CSV upload (`TEACHING_MEDIUM`) end-to-end in disposable full stack (`task-433`, `school-erp-verify-e2e-d6e2bd59`, removed): invalid dry-run shows row-level errors and hides execute; valid dry-run confirms `0` records persisted in `/teaching-mediums`; confirmed execution persists `GUJ_E2E`; duplicate re-validation (`FAIL_ON_DUPLICATE`) detects duplicate and blocks execute; batch lookup by ID displays exact `#id`.
+- **`SCH-015` reconciliation & isolation:** Existing School Profile, Staff, Roles, Assignments, Campuses, Academic Setup, Settings, Numbering, Bulk Data, Rollover, and Readiness screens satisfy School-scoped administration without duplicating UIs; view-only restrictions and cross-School / cross-Trust refusals (`403`/`404`) verified. Uncovered Campus administrator / governing-principal endpoints remain deferred to the comprehensive RBAC initiative.
+- **Verification:** `tsc --noEmit` 0 errors; ESLint 0 errors/warnings; Vitest `452/452` (`api-contract.test.ts` `450/450`, `school-readiness.test.tsx` `2/2`); `uncovered-operations.json` reduced **`123 → 122`**. Playwright E2E (`task-433`): **`4/4` passed** (`19.4s`, exit `0`; report `FOUNDATION-CLOSURE-002-d6e2bd59`).
+- **Tracker workbook note:** `C:\Users\amitk\OneDrive\VEENAKSHARA_MVP_Activity_Tracker.xlsx` remained externally locked (`PermissionError`) during read-only inspection.

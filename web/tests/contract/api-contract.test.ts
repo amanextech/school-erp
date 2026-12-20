@@ -16,12 +16,19 @@ import * as regulatory from "@/lib/api/school-regulatory";
 import * as requirements from "@/lib/api/compliance-requirements";
 import * as tpl from "@/lib/api/trust-templates";
 import * as brand from "@/lib/api/trust-branding";
+import * as committees from "@/lib/api/school-committees";
+import * as schoolBrand from "@/lib/api/school-branding";
 import * as campuses from "@/lib/api/campuses";
 import * as reg from "@/lib/api/student-registers";
 import * as stu from "@/lib/api/students";
 import * as assignments from "@/lib/api/campus-assignments";
 import * as legalEntity from "@/lib/api/legal-entity";
 import * as api from "@/lib/api/organizations";
+import * as facilities from "@/lib/api/campus-facilities";
+import * as planning from "@/lib/api/academic-planning";
+import * as workingTime from "@/lib/api/working-patterns";
+import * as policies from "@/lib/api/policies";
+import * as foundationOps from "@/lib/api/foundation-ops";
 import * as platform from "@/lib/api/platform";
 import * as workspaces from "@/lib/api/workspaces";
 import { updateOwnName } from "@/lib/api/platform";
@@ -49,6 +56,34 @@ const requirementBody = { name: "N", category: "FIRE_SAFETY", designation: "MAND
 
 const CALLS: [string, () => Promise<unknown>][] = [
   // STU-FE-001: Student identity, search, details, documents, duplicates, guardians and emergency contacts.
+  // SCH-014 / SCH-020: Institutional policies, School settings and approval policy rules.
+  ["listPolicyDefinitions", () => policies.listPolicyDefinitions(1, "CALENDAR")],
+  ["listPolicies", () => policies.listPolicies(1, { policyCode: "calendar.default_week_start_day", scopeType: "SCHOOL", schoolId: 2, status: "ACTIVE" })],
+  ["createPolicyVersion", () => policies.createPolicyVersion(1, { policy_code: "calendar.default_week_start_day", scope_type: "SCHOOL", school_id: 2, value_json: { value: "MONDAY" }, effective_from: "2026-12-25", effective_to: null, change_reason: "Schedule update", is_mandatory: false, allow_school_override: true, legal_jurisdiction: null, legal_applicability: null, legal_source_ref: null, legal_verification_status: null })],
+  ["updatePolicyVersion", () => policies.updatePolicyVersion(1, 3, { expected_row_version: 1, value_json: { value: "SUNDAY" }, is_mandatory: null, allow_school_override: null, legal_jurisdiction: null, legal_applicability: null, legal_source_ref: null, legal_verification_status: null, change_reason: "Adjust", effective_from: null, effective_to: null, clear_effective_to: false })],
+  ["activatePolicyVersion", () => policies.activatePolicyVersion(1, 3, { expected_row_version: 1 })],
+  ["retirePolicyVersion", () => policies.retirePolicyVersion(1, 3, { expected_row_version: 1, reason: "Superseded" })],
+  ["resolvePolicy", () => policies.resolvePolicy(1, { policyCode: "calendar.default_week_start_day", schoolId: 2, asOf: "2026-12-20" })],
+  ["listSchoolSettings", () => policies.listSchoolSettings(1, { settingKey: "default_section_capacity", scopeType: "SCHOOL", schoolId: 2, status: "ACTIVE" })],
+  ["upsertSchoolSetting", () => policies.upsertSchoolSetting(1, { setting_key: "default_section_capacity", scope_type: "SCHOOL", school_id: 2, value_json: { value: 36 }, allow_school_override: true, effective_from: "2026-12-25", effective_to: null, change_reason: "Room capacity", setting_id: null, expected_row_version: null })],
+  ["retireSchoolSetting", () => policies.retireSchoolSetting(1, 4, { expected_row_version: 1, change_reason: "Obsolete" })],
+  ["resolveSchoolSettings", () => policies.resolveSchoolSettings(1, { schoolId: 2, asOf: "2026-12-20" })],
+  ["listApprovalPolicyRules", () => policies.listApprovalPolicyRules(1, { scopeType: "SCHOOL", schoolId: 2, status: "ACTIVE" })],
+  ["createApprovalPolicyRule", () => policies.createApprovalPolicyRule(1, { scope_type: "SCHOOL", school_id: 2, rule_code: "CAPACITY_PLAN_APPROVAL", target_kind: "CAPACITY_PLAN", action_code: "APPROVE", create_permission: "academic_capacity.manage", approve_permission: "academic_capacity.approve", required_steps: 1, allow_delegation: false, threshold_json: { metric: "planned_capacity", operator: "GT", value: 60 }, validity_hours: 72, effective_from: "2026-12-25", effective_to: null, change_reason: "Rule update", is_mandatory: false })],
+  ["resolveApprovalPolicyRule", () => policies.resolveApprovalPolicyRule(1, { ruleCode: "*", targetKind: "CAPACITY_PLAN", actionCode: "APPROVE", schoolId: 2, asOf: "2026-12-20", plannedCapacity: 65 })],
+  ["activateApprovalPolicyRule", () => policies.activateApprovalPolicyRule(1, 5, { expected_row_version: 1 })],
+  ["retireApprovalPolicyRule", () => policies.retireApprovalPolicyRule(1, 5, { expected_row_version: 1, change_reason: "Retired" })],
+  // SCH-032 / SCH-034: Academic Year Rollover & Bulk Master Data Import/Export.
+  ["previewAcademicRollover", () => foundationOps.previewAcademicRollover(1, 2, { source_academic_year_id: 3, source_config_id: null, destination_year_code: "2027-28", destination_year_name: "AY 2027-28", destination_starts_on: "2027-04-01", destination_ends_on: "2028-03-31", destination_config_code: "CFG-2027", destination_config_name: "Config 2027", selected_categories: ["CONFIG_HIERARCHY"], include_draft_capacity: false })],
+  ["executeAcademicRollover", () => foundationOps.executeAcademicRollover(1, 2, { idempotency_key: "key-1", source_academic_year_id: 3, source_config_id: null, destination_year_code: "2027-28", destination_year_name: "AY 2027-28", destination_starts_on: "2027-04-01", destination_ends_on: "2028-03-31", destination_config_code: "CFG-2027", destination_config_name: "Config 2027", selected_categories: ["CONFIG_HIERARCHY"], include_draft_capacity: false })],
+  ["getAcademicRolloverRun", () => foundationOps.getAcademicRolloverRun(1, 2, 4)],
+  ["listBulkEntities", () => foundationOps.listBulkEntities(1, 2)],
+  ["getBulkTemplate", () => foundationOps.getBulkTemplate(1, 2, "ACADEMIC_CLASS")],
+  ["previewBulkImport", () => foundationOps.previewBulkImport(1, 2, { entityType: "ACADEMIC_CLASS", file: new File(["a,b\n1,2"], "c.csv", { type: "text/csv" }), duplicateMode: "FAIL_ON_DUPLICATE", templateVersion: "1.0" })],
+  ["executeBulkImport", () => foundationOps.executeBulkImport(1, 2, { idempotencyKey: "bulk-1", entityType: "ACADEMIC_CLASS", file: new File(["a,b\n1,2"], "c.csv", { type: "text/csv" }), duplicateMode: "FAIL_ON_DUPLICATE", templateVersion: "1.0" })],
+  ["getBulkImportBatch", () => foundationOps.getBulkImportBatch(1, 2, 5)],
+  ["exportBulkMasterData", () => foundationOps.exportBulkMasterData(1, 2, "ACADEMIC_CLASS")],
+  ["getSchoolReadiness", () => foundationOps.getSchoolReadiness(1, 2, "ACADEMICS")],
   ["createStudent", () => stu.createStudent(1, 2, { full_name: "Asha Rao", date_of_birth: "2015-06-01", duplicate_acknowledgement_reason: "Different child" })],
   ["checkDuplicates", () => stu.checkDuplicates(1, 2, { full_name: "Asha Rao", date_of_birth: null })],
   ["searchStudents", () => stu.searchStudents(1, 2, { q: "Asha", admission_no: "A1", gr_no: "G1", record_status: "ACTIVE", academic_year_id: 3, class_id: 4, section_id: 5, stream_id: 6, campus_id: 7, sort: "name" }, 25, 0)],
@@ -248,6 +283,65 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ["retireAffiliation", () => regulatory.retireAffiliation(1, 2, 3, { expected_row_version: 1, change_reason: "Ended" })],
   ["listAffiliationDocuments", () => schoolDocs.listAffiliationDocuments(1, 2, 3)],
   ["linkAffiliationDocument", () => schoolDocs.linkAffiliationDocument(1, 2, 3, { document_id: 4, document_version_id: 9, link_role: "EVIDENCE" })],
+  // SCH-025: Campus buildings, floors and facilities.
+  ["listBuildings", () => facilities.listBuildings(1, 2, true)],
+  ["createBuilding", () => facilities.createBuilding(1, 2, { building_code: "MAIN", name: "Main Block", description: null })],
+  ["updateBuilding", () => facilities.updateBuilding(1, 2, 3, 1, { name: "N", status: "INACTIVE" })],
+  ["listFloors", () => facilities.listFloors(1, 2, 3, true)],
+  ["createFloor", () => facilities.createFloor(1, 2, 3, { floor_code: "GF", label: "Ground floor", display_order: 0 })],
+  ["updateFloor", () => facilities.updateFloor(1, 2, 3, 4, 1, { label: "L", status: "INACTIVE" })],
+  ["listFacilities", () => facilities.listFacilities(1, 2, { includeInactive: true })],
+  ["createFacility", () => facilities.createFacility(1, 2, { facility_code: "R101", name: "Room 101", facility_type: "CLASSROOM", building_id: 3, floor_id: 4, description: null, physical_capacity: 40 })],
+  ["updateFacility", () => facilities.updateFacility(1, 2, 3, 1, { name: "N", physical_capacity: 30, status: "INACTIVE" })],
+  // SCH-035: effective-dated Campus and facility associations of an academic configuration.
+  ["listCampusAssociations", () => planning.listCampusAssociations(1, 2, 3, true)],
+  ["createCampusAssociation", () => planning.createCampusAssociation(1, 2, 3, { target_kind: "CLASS", class_id: 4, campus_id: 5, is_primary: true, effective_from: "2026-04-01", effective_to: null })],
+  ["updateCampusAssociation", () => planning.updateCampusAssociation(1, 2, 3, 4, 1, { is_primary: false, effective_to: "2027-01-01" })],
+  ["endCampusAssociation", () => planning.endCampusAssociation(1, 2, 3, 4, 1, "2027-01-01")],
+  ["retireCampusAssociation", () => planning.retireCampusAssociation(1, 2, 3, 4, 1)],
+  ["listFacilityAssociations", () => planning.listFacilityAssociations(1, 2, 3, true)],
+  ["createFacilityAssociation", () => planning.createFacilityAssociation(1, 2, 3, { target_kind: "SECTION", section_id: 4, campus_id: 5, facility_id: 6, is_primary: true, effective_from: "2026-04-01", effective_to: null })],
+  ["updateFacilityAssociation", () => planning.updateFacilityAssociation(1, 2, 3, 4, 1, { clear_effective_to: true })],
+  ["endFacilityAssociation", () => planning.endFacilityAssociation(1, 2, 3, 4, 1, "2027-01-01")],
+  ["retireFacilityAssociation", () => planning.retireFacilityAssociation(1, 2, 3, 4, 1)],
+  // SCH-026: capacity plans, including submission, approval and rejection (BG-1 corrected).
+  ["listCapacityPlans", () => planning.listCapacityPlans(1, 2, { academicYearId: 3, includeHistory: true })],
+  ["createCapacityPlan", () => planning.createCapacityPlan(1, 2, { academic_year_id: 3, config_id: 4, scope_level: "SECTION", class_id: null, stream_id: null, section_id: 5, campus_id: null, planned_capacity: 40, effective_from: null, effective_to: null, remarks: null })],
+  ["submitCapacityPlan", () => planning.submitCapacityPlan(1, 2, 3, 1, "Intake grew")],
+  ["approveCapacityPlan", () => planning.approveCapacityPlan(1, 2, 3, 1)],
+  ["rejectCapacityPlan", () => planning.rejectCapacityPlan(1, 2, 3, 1, "Over budget")],
+  ["updateCapacityPlan", () => planning.updateCapacityPlan(1, 2, 3, 1, { planned_capacity: 42 })],
+  ["reviseCapacityPlan", () => planning.reviseCapacityPlan(1, 2, 3, 1, { planned_capacity: 45, remarks: null, effective_from: null })],
+  ["retireCapacityPlan", () => planning.retireCapacityPlan(1, 2, 3, 1, null)],
+  ["resolveCapacity", () => planning.resolveCapacity(1, 2, { academicYearId: 3, sectionId: 5, campusId: 6, asOf: "2026-12-20" })],
+  // SCH-028: School committees, people, appointments and their documents.
+  ["listWorkingPatterns", () => workingTime.listWorkingPatterns(1, 2)],
+  ["createWorkingPattern", () => workingTime.createWorkingPattern(1, 2, { pattern_code: "STD", name: "Standard", pattern_type: "WEEK_OF_MONTH", weekdays: ["MON", "SAT"], week_of_month_rules: { SAT: [1, 3] }, campus_id: null, academic_year_id: null, effective_from: "2027-04-01", effective_to: null, historical: false })],
+  ["updateWorkingPattern", () => workingTime.updateWorkingPattern(1, 2, 3, 1, { pattern_type: "ALTERNATING_WEEKS", weekdays: ["MON"], alternate_weekdays: ["TUE"], anchor_date: "2027-04-05", clear_campus: true, clear_academic_year: true, clear_effective_to: true })],
+  ["activateWorkingPattern", () => workingTime.activateWorkingPattern(1, 2, 3, 1)],
+  ["retireWorkingPattern", () => workingTime.retireWorkingPattern(1, 2, 3, 1, "2027-04-01")],
+  ["voidWorkingPattern", () => workingTime.voidWorkingPattern(1, 2, 3, 1, "Wrong days")],
+  ["listShifts", () => workingTime.listShifts(1, 2)],
+  ["createShift", () => workingTime.createShift(1, 2, { shift_code: "MORN", name: "Morning", start_time_local: "07:30", end_time_local: "12:30", campus_id: 4, effective_from: "2024-04-01", effective_to: "2025-04-01", historical: true, historical_reason: "Onboarding" })],
+  ["updateShift", () => workingTime.updateShift(1, 2, 3, 1, { start_time_local: "08:00", end_time_local: "13:00", clear_effective_to: true })],
+  ["activateShift", () => workingTime.activateShift(1, 2, 3, 1)],
+  ["retireShift", () => workingTime.retireShift(1, 2, 3, 1, null)],
+  ["voidShift", () => workingTime.voidShift(1, 2, 3, 1, "Wrong hours")],
+  ["listCommittees", () => committees.listCommittees(1, 2, "ACTIVE")],
+  ["createCommittee", () => committees.createCommittee(1, 2, { body_code: "SMC", name: "School Management Committee", body_type: "SMC", description: null })],
+  ["updateCommittee", () => committees.updateCommittee(1, 2, 3, { expected_row_version: 1, name: "N", description: null, status: "INACTIVE" })],
+  ["listCommitteePeople", () => committees.listCommitteePeople(1, 2)],
+  ["createCommitteePerson", () => committees.createCommitteePerson(1, 2, { person_type: "EXTERNAL_PERSON", full_name: "Asha Rao", membership_id: null, contact_email: null, contact_phone: null, notes: null })],
+  ["listCommitteeAppointments", () => committees.listCommitteeAppointments(1, 2, 3, "ACTIVE")],
+  ["createCommitteeAppointment", () => committees.createCommitteeAppointment(1, 2, 3, { person_id: 4, designation: "Chairperson", appointed_on: "2026-04-01", effective_from: "2026-04-01", effective_to: null, is_office_bearer: true, tenure_label: "2026-2028" })],
+  ["endCommitteeAppointment", () => committees.endCommitteeAppointment(1, 2, 3, 5, { expected_row_version: 1, effective_to: "2026-12-01", end_reason: "Resigned" })],
+  ["listAppointmentDocuments", () => committees.listAppointmentDocuments(1, 2, 3, 5)],
+  ["attachAppointmentDocument", () => committees.attachAppointmentDocument(1, 2, 3, 5, { document_id: 6, document_version_id: 9, link_role: "APPOINTMENT_LETTER" })],
+  // SCH-030: School branding profiles.
+  ["listSchoolBrandingProfiles", () => schoolBrand.listSchoolBrandingProfiles(1, 2)],
+  ["createSchoolBrandingProfile", () => schoolBrand.createSchoolBrandingProfile(1, 2, { profile_name: "2026 identity", official_title_override: null, secondary_display_name: null, tagline: null, primary_color_hex: "#1F4E79", logo_document_id: 6, logo_version_id: 9, letterhead_json: { layout: "STANDARD" }, contact_override_json: { website: "https://example.test" }, signatories_json: null, effective_from: "2026-04-01", effective_to: null, change_reason: "R" })],
+  ["activateSchoolBrandingProfile", () => schoolBrand.activateSchoolBrandingProfile(1, 2, 3, { expected_row_version: 1, replace_active: false })],
+  ["retireSchoolBrandingProfile", () => schoolBrand.retireSchoolBrandingProfile(1, 2, 3, { expected_row_version: 1 })],
   // SCH-029: School compliance documents.
   ["listSchoolDocuments", () => schoolDocs.listSchoolDocuments(1, 2, { category: "FIRE_SAFETY", status: "ACTIVE" })],
   ["getSchoolDocument", () => schoolDocs.getSchoolDocument(1, 2, 4)],

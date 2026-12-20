@@ -23,6 +23,24 @@ function qs(params: Record<string, string | number | undefined | null>): string 
 // --- registries and numbering schemes (STU-004, STU-018) ---------------------------------------
 
 export type Registry = "ADMISSION_NO" | "GR_NO";
+/** All reference types supported by backend/app/numbering/models.py (SCH-031). */
+export const ALL_REFERENCE_TYPES = [
+  "ADMISSION_NO",
+  "GR_NO",
+  "STUDENT_ID",
+  "FEE_RECEIPT",
+  "CERTIFICATE",
+  "CUSTOM",
+] as const;
+export type InstitutionalReferenceType = (typeof ALL_REFERENCE_TYPES)[number];
+export const REFERENCE_TYPE_LABELS: Record<InstitutionalReferenceType, string> = {
+  ADMISSION_NO: "Admission number",
+  GR_NO: "General Register (GR) number",
+  STUDENT_ID: "Student ID",
+  FEE_RECEIPT: "Fee receipt number",
+  CERTIFICATE: "Certificate number",
+  CUSTOM: "Custom reference",
+};
 export const REGISTRY_LABELS: Record<Registry, string> = { ADMISSION_NO: "Admission number", GR_NO: "General Register (GR) number" };
 
 export interface SchemeSummary {
@@ -66,7 +84,7 @@ export interface NumberingScheme {
 
 export interface NumberingSchemeInput {
   scheme_code: string;
-  reference_type: Registry;
+  reference_type: InstitutionalReferenceType;
   prefix: string;
   suffix: string;
   padding_width: number;
@@ -90,7 +108,7 @@ export const RESET_POLICIES: [string, string][] = [
   ["CALENDAR_YEAR", "Restart each calendar year"],
 ];
 
-export const listNumberingSchemes = (o: number, s: number, referenceType: Registry) =>
+export const listNumberingSchemes = (o: number, s: number, referenceType?: InstitutionalReferenceType) =>
   request<{ items: NumberingScheme[] }>("GET", `${school(o, s)}/numbering-schemes${qs({ reference_type: referenceType })}`);
 
 export const createNumberingScheme = (o: number, s: number, input: NumberingSchemeInput) =>
@@ -106,8 +124,17 @@ export const retireNumberingScheme = (o: number, s: number, schemeId: number, ex
     body: { expected_row_version: expectedRowVersion, effective_to: effectiveTo || null },
   });
 
-export const previewNumberingScheme = (o: number, s: number, schemeId: number, asOf: string) =>
-  request<NumberingPreview>("GET", `${school(o, s)}/numbering-schemes/${schemeId}/preview${qs({ as_of: asOf })}`);
+export const previewNumberingScheme = (
+  o: number,
+  s: number,
+  schemeId: number,
+  asOf: string,
+  academicYearCode?: string,
+) =>
+  request<NumberingPreview>(
+    "GET",
+    `${school(o, s)}/numbering-schemes/${schemeId}/preview${qs({ as_of: asOf, academic_year_code: academicYearCode })}`,
+  );
 
 // --- student numbers (STU-004, STU-005, STU-018) -----------------------------------------------
 

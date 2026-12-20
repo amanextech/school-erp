@@ -600,6 +600,7 @@ def list_working_patterns(
 ) -> WorkingPatternListOut:
     ctx = _ctx(session, auth_session, organization_id, "academic.view")
     rows = ext_svc.list_working_patterns(session, ctx, organization_id, school_id)
+    ext_svc.describe_campus_assignments(session, organization_id, school_id, rows)
     return WorkingPatternListOut(items=[WorkingPatternOut.model_validate(r) for r in rows])
 
 
@@ -747,6 +748,7 @@ def list_school_shifts(
 ) -> SchoolShiftListOut:
     ctx = _ctx(session, auth_session, organization_id, "academic.view")
     rows = ext_svc.list_school_shifts(session, ctx, organization_id, school_id)
+    ext_svc.describe_campus_assignments(session, organization_id, school_id, rows)
     return SchoolShiftListOut(items=[SchoolShiftOut.model_validate(r) for r in rows])
 
 

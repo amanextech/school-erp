@@ -25,6 +25,8 @@ const asg = (id: number, school: number, campusId: number, starts: string, ends:
 let sets: { CURRENT: CampusAssignment[]; FUTURE: CampusAssignment[]; HISTORICAL: CampusAssignment[]; CANCELLED: CampusAssignment[] };
 const writes: { method: string; path: string; body: Record<string, unknown> }[] = [];
 let failNext: { status: number; message: string } | null = null;
+/** `null`: the caller may not read the School's academic setup. */
+let configured: { patterns: unknown[]; shifts: unknown[] } | null = null;
 const campuses = [campus(10, "Main Campus"), campus(11, "Shared Campus")];
 
 function stubApi() {
@@ -56,6 +58,10 @@ function stubApi() {
       const items = (sets[key] ?? []).filter((a) => (!q.get("campus_id") || String(a.campus_id) === q.get("campus_id")) && (!sid || String(a.school_id) === sid));
       return reply(200, { items, total: items.length, limit: 100, offset: 0 });
     }
+    if (/^\/schools\/\d+\/(working-patterns|shifts)$/.test(route)) {
+      if (!configured) return reply(403, { code: "FORBIDDEN", message: "no", details: null });
+      return reply(200, { items: route.endsWith("shifts") ? configured.shifts : configured.patterns });
+    }
     if (route === "/campuses") return reply(200, { items: campuses, total: 2, limit: 100, offset: 0 });
     if (route === "/schools") return reply(200, { items: [{ id: 5, display_name: "Alpha School" }, { id: 6, display_name: "Beta School" }], total: 2, limit: 100, offset: 0 });
     if (/^\/schools\/\d+\/campuses$/.test(route)) return reply(200, { items: [campuses[0]], total: 1, limit: 25, offset: 0 });
@@ -80,6 +86,7 @@ const MANAGER = { "5": ["campus.view", "campus.manage", "campus_assignment.manag
 
 beforeEach(() => {
   failNext = null;
+  configured = null;
   sets = {
     CURRENT: [asg(1, 5, 10, "2026-01-01", null), asg(2, 5, 11, "2026-01-01", null), asg(3, 6, 11, "2026-01-01", null)],
     FUTURE: [asg(4, 5, 11, "2027-01-01", null)],
@@ -187,6 +194,52 @@ describe("School assignments", () => {
     await waitFor(() => expect(screen.getByText("Campus created and assigned.")).toBeTruthy());
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({ method: "POST", path: "/schools/5/campuses", body: { name: "Annex", starts_on: "2027-01-01", ends_on: null } });
+  });
+});
+
+describe("SCH-FE-027-R2 warning before an assignment is ended or cancelled", () => {
+  const record = (assignment_id: number, over = {}) => ({ id: 1, assignment_id, status: "ACTIVE", effective_to: null, ...over });
+  const open = async (name: RegExp) => {
+    mount(<SchoolCampuses schoolId={5} />, ["school.view", "campus.view"], MANAGER);
+    await openAssignments();
+    await userEvent.click((await screen.findAllByRole("button", { name }))[0]);
+    return dlg();
+  };
+  const general = /Any Campus working patterns and shifts set up under this assignment/;
+
+  it("counts what is set up under the assignment, promising history is kept", async () => {
+    configured = {
+      patterns: [record(1), record(1, { status: "CANCELLED" }), record(2)],
+      shifts: [record(1), record(1, { status: "DRAFT" }), record(1, { status: "RETIRED", effective_to: "2020-01-01" })],
+    };
+    const d = await open(/^End assignment Main Campus/);
+    const warning = await within(d).findByText(/1 working pattern and 2 shifts are set up under this assignment/);
+    expect(warning.textContent).toContain("kept as history, not deleted");
+    expect(warning.textContent).toContain("configured again");
+  });
+
+  it("says nothing when nothing is set up under it", async () => {
+    configured = { patterns: [record(2)], shifts: [] };
+    const d = await open(/^End assignment Main Campus/);
+    await waitFor(() => expect(within(d).queryByText(general)).toBeNull());
+    expect(within(d).queryByText(/set up under this assignment/)).toBeNull();
+  });
+
+  it("warns in general terms when the caller cannot read the School's academic setup", async () => {
+    const d = await open(/^End assignment Main Campus/);
+    expect(await within(d).findByText(general)).toBeTruthy();
+  });
+
+  it("warns before a cancellation too, and keeping the assignment changes nothing", async () => {
+    configured = { patterns: [record(4)], shifts: [] };
+    mount(<SchoolCampuses schoolId={5} />, ["school.view", "campus.view"], MANAGER);
+    await openAssignments();
+    await userEvent.click(await screen.findByRole("tab", { name: /^Scheduled/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Cancel assignment/ }));
+    expect(await within(dlg()).findByText(/1 working pattern is set up under this assignment/)).toBeTruthy();
+    await userEvent.click(within(dlg()).getByRole("button", { name: "Keep assignment" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(writes).toHaveLength(0);
   });
 });
 

@@ -365,6 +365,37 @@ describe("SCHOOL-FOUNDATION-002 Frontend", () => {
     expect(getApproval).toHaveBeenCalledExactlyOnceWith(1, 42, 1);
   });
 
+  it("shows a capacity approval request as a plain summary, not raw data", async () => {
+    mockApi();
+    setupPrincipal();
+    navigation.params = { requestId: "42" };
+    navigation.pathname = "/trusts/1/approvals/42";
+    vi.spyOn(orgApi, "getApproval").mockResolvedValue({
+      ok: true,
+      data: {
+        history: [],
+        request: {
+          id: 42, organization_id: 1, scope_type: "SCHOOL", school_id: 1, request_type: "CAP_RULE", target_kind: "CAPACITY_PLAN",
+          target_id: 7, requested_action: "APPROVE", reason: "Approve capacity plan #7 (rev 2)", required_permission: "academic_capacity.approve",
+          requested_by_user_id: 99, status: "PENDING", expires_at: null, decided_at: null, decided_by_user_id: null, decision_remarks: null,
+          executed_at: null, executed_by_user_id: null, correlation_id: "c", created_at: "2026-12-20T05:00:00Z", updated_at: "2026-12-20T05:00:00Z", row_version: 1,
+          payload_json: {
+            academic_year_id: 4, scope_level: "SECTION", planned_capacity: 48, revision_number: 2, school_name: "VEENAKSHARA QA School",
+            academic_year_name: "Year 2026-27", configuration_name: "CBSE 2026", class_name: "Class 6", stream_name: null, section_name: "Section A",
+            campus_name: "Alpha Main", effective_from: "2026-04-01", effective_to: null, previous_approved_capacity: 42, previous_revision_number: 1,
+          },
+        },
+      },
+    });
+    render(wrap(<ApprovalDetailPage />));
+    expect(await screen.findByRole("heading", { name: "Capacity plan" })).toBeTruthy();
+    expect(screen.getByText("Section: Class 6 · Section A")).toBeTruthy();
+    expect(screen.getByText("48")).toBeTruthy();
+    expect(screen.getByText("42 seats")).toBeTruthy();
+    expect(screen.getByText("Alpha Main")).toBeTruthy();
+    expect(screen.queryByText(/planned_capacity/)).toBeNull();
+  });
+
   it("denies all three routes without school read permissions before loading their data", async () => {
     mockApi();
     setupPrincipal(false);

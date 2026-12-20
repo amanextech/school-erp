@@ -198,7 +198,7 @@ function SchoolResult({ trustId, schoolId, version }: { trustId: number; schoolI
   );
 }
 
-function SchoolResultView({ trustId, schoolId, data, version }: { trustId: number; schoolId: number; data: SchoolEffectiveBranding; version: number }) {
+export function SchoolResultView({ trustId, schoolId, data, version }: { trustId: number; schoolId: number; data: SchoolEffectiveBranding; version: number }) {
   const id = data.identity;
   const text = (k: string) => (typeof id[k] === "string" ? (id[k] as string) : "");
   const address = Array.isArray(id.address) ? (id.address as string[]).join(", ") : "";

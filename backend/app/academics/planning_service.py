@@ -36,10 +36,12 @@ from app.academics.planning_models import (
 from app.academics.service import _assert_config_mutable, _require_config
 from app.approvals.models import APPROVED, CANCELLED, EXPIRED, PENDING, REJECTED as REQ_REJECTED, ApprovalPolicyRule, ApprovalRequest
 from app.approvals.service import (
+    RuleResolution,
     assert_rule_supported,
     close_linked_request,
     effective_status,
     record_execution,
+    resolve_governing_rule,
 )
 from app.audit.events import tenant_event
 from app.authz.access import lock_organization, resolve
@@ -47,7 +49,7 @@ from app.authz.context import AuthContext, ScopeType
 from app.db.columns import UTC_NOW
 from app.errors import AccessDenied, Conflict, InvalidInput, NotFound
 from app.facilities.models import CampusFacility
-from app.organizations.models import ACTIVE as ORG_ACTIVE, Campus, Organization, SchoolCampusAssignment
+from app.organizations.models import ACTIVE as ORG_ACTIVE, Campus, Organization, School, SchoolCampusAssignment
 from app.organizations.timezones import local_date_for_timezone
 from app.policies.models import SchoolSetting
 
@@ -965,31 +967,101 @@ def clone_planning_associations(
 # ── SCH-026: Academic Capacity & Seat Planning ──────────────────────────────────────────────
 
 
+def _capacity_approval_resolution(
+    session: Session,
+    organization_id: int,
+    school_id: int,
+    on_date: date,
+    *,
+    planned_capacity: int | None = None,
+) -> RuleResolution:
+    """The governing capacity approval rule, chosen by the shared resolver (decision 004-D-04).
+
+    Resolution is by workflow (CAPACITY_PLAN / APPROVE), not by rule code, so a mandatory Trust rule
+    governs whatever a School's rule is called, an ordinary Trust rule yields to a School rule, and
+    only rules in force on the date count. Within a tier, a matching typed threshold rule beats an
+    unconditioned fallback rule; ambiguous peers at the strongest tier are refused with Conflict.
+    """
+    metrics = {"planned_capacity": planned_capacity} if planned_capacity is not None else None
+    resolution = resolve_governing_rule(
+        session,
+        organization_id,
+        rule_code=None,
+        target_kind="CAPACITY_PLAN",
+        action_code="APPROVE",
+        scope=ScopeType.SCHOOL,
+        school_id=school_id,
+        as_of=on_date,
+        metrics=metrics,
+    )
+    if resolution.rule is not None and resolution.rule.threshold_json is None:
+        fallback_peers = [
+            r
+            for r, tier in resolution.considered
+            if tier == resolution.tier and r.threshold_json is None
+        ]
+        if len(fallback_peers) > 1:
+            raise Conflict(
+                "More than one capacity approval rule of the same strength is in force; "
+                "retire or re-date the extra rule before capacity plans can be submitted or approved."
+            )
+    return resolution
+
+
 def _active_capacity_approval_rule(
     session: Session,
     organization_id: int,
     school_id: int,
     on_date: date,
+    *,
+    planned_capacity: int | None = None,
 ) -> ApprovalPolicyRule | None:
-    return session.scalar(
-        select(ApprovalPolicyRule)
+    return _capacity_approval_resolution(
+        session, organization_id, school_id, on_date, planned_capacity=planned_capacity
+    ).rule
+
+
+def _capacity_request_payload(session: Session, row: AcademicCapacityPlan) -> dict[str, Any]:
+    """What an approver needs to decide: the plan in words, inside the plan's own School."""
+    school = session.get(School, row.school_id)
+    year = session.get(AcademicYear, row.academic_year_id)
+    config = session.get(SchoolAcademicConfig, row.config_id)
+    klass = session.get(AcademicClass, row.class_id) if row.class_id else None
+    stream = session.get(AcademicStream, row.stream_id) if row.stream_id else None
+    section = session.get(AcademicSection, row.section_id) if row.section_id else None
+    campus = session.get(Campus, row.campus_id) if row.campus_id else None
+    previous = session.scalar(
+        select(AcademicCapacityPlan)
         .where(
-            ApprovalPolicyRule.organization_id == organization_id,
-            ApprovalPolicyRule.target_kind == "CAPACITY_PLAN",
-            ApprovalPolicyRule.action_code == "APPROVE",
-            ApprovalPolicyRule.status == "ACTIVE",
-            ApprovalPolicyRule.effective_from <= on_date,
-            or_(ApprovalPolicyRule.effective_to.is_(None), ApprovalPolicyRule.effective_to > on_date),
-            or_(
-                and_(ApprovalPolicyRule.scope_type == ScopeType.SCHOOL.value, ApprovalPolicyRule.school_id == school_id),
-                and_(ApprovalPolicyRule.scope_type == ScopeType.TENANT.value, ApprovalPolicyRule.school_id.is_(None)),
-            ),
+            AcademicCapacityPlan.organization_id == row.organization_id,
+            AcademicCapacityPlan.school_id == row.school_id,
+            AcademicCapacityPlan.academic_year_id == row.academic_year_id,
+            AcademicCapacityPlan.config_id == row.config_id,
+            AcademicCapacityPlan.scope_level == row.scope_level,
+            AcademicCapacityPlan.scope_ref_id == row.scope_ref_id,
+            AcademicCapacityPlan.campus_ref_id == row.campus_ref_id,
+            AcademicCapacityPlan.approved_slot_marker.is_not(None),
+            AcademicCapacityPlan.id != row.id,
         )
-        .order_by(
-            case((ApprovalPolicyRule.scope_type == ScopeType.SCHOOL.value, 1), else_=2),
-            ApprovalPolicyRule.id.desc(),
-        )
+        .order_by(AcademicCapacityPlan.effective_from.desc(), AcademicCapacityPlan.id.desc())
     )
+    return {
+        "academic_year_id": row.academic_year_id,
+        "scope_level": row.scope_level,
+        "planned_capacity": row.planned_capacity,
+        "revision_number": row.revision_number,
+        "school_name": None if school is None else school.display_name,
+        "academic_year_name": None if year is None else year.name,
+        "configuration_name": None if config is None else config.name,
+        "class_name": None if klass is None else klass.name,
+        "stream_name": None if stream is None else stream.name,
+        "section_name": None if section is None else section.name,
+        "campus_name": None if campus is None else campus.name,
+        "effective_from": row.effective_from.isoformat(),
+        "effective_to": None if row.effective_to is None else row.effective_to.isoformat(),
+        "previous_approved_capacity": None if previous is None else previous.approved_capacity,
+        "previous_revision_number": None if previous is None else previous.revision_number,
+    }
 
 
 def _validate_capacity_scope(
@@ -1325,9 +1397,14 @@ def submit_capacity_plan(
     elif row.status != DRAFT:
         raise Conflict("Only DRAFT capacity plans can be submitted.")
 
-    rule = _active_capacity_approval_rule(session, organization_id, school_id, today)
+    resolution = _capacity_approval_resolution(
+        session, organization_id, school_id, today, planned_capacity=row.planned_capacity
+    )
+    rule = resolution.rule
     if rule is not None:
         assert_rule_supported(rule)
+        # The rule names who may raise the request; the plan's own manager check above is not enough.
+        resolve(session, ctx).require(rule.create_permission, school_id)
         req = ApprovalRequest(
             organization_id=organization_id,
             scope_type=ScopeType.SCHOOL.value,
@@ -1336,22 +1413,39 @@ def submit_capacity_plan(
             target_kind="CAPACITY_PLAN",
             target_id=row.id,
             requested_action="APPROVE",
-            payload_json={
-                "academic_year_id": row.academic_year_id,
-                "scope_level": row.scope_level,
-                "planned_capacity": row.planned_capacity,
-                "revision_number": row.revision_number,
-            },
+            payload_json=_capacity_request_payload(session, row),
             reason=(reason or f"Approve capacity plan #{row.id} (rev {row.revision_number})").strip()[:500],
             required_permission=rule.approve_permission,
             requested_by_user_id=ctx.actor_user_id,
             status=PENDING,
             expires_at=datetime.now(timezone.utc) + timedelta(hours=rule.validity_hours),
             correlation_id=str(uuid.uuid4()),
+            policy_rule_id=rule.id,
         )
         session.add(req)
         session.flush()
         row.approval_request_id = req.id
+        tenant_event(
+            session,
+            ctx,
+            "approval_request.created",
+            req,
+            changes={
+                "request_type": req.request_type,
+                "target_kind": "CAPACITY_PLAN",
+                "requested_action": "APPROVE",
+                "required_permission": rule.approve_permission,
+                "scope_type": ScopeType.SCHOOL.value,
+                "school_id": school_id,
+                "policy_rule_id": rule.id,
+                "policy_rule_tier": resolution.tier,
+                "matched_threshold_json": rule.threshold_json,
+                "evaluated_metrics": resolution.evaluated_metrics,
+                "displaced_rule_ids": [r.id for r, _ in resolution.considered if r.id != rule.id],
+                "capacity_plan_id": row.id,
+                "revision_number": row.revision_number,
+            },
+        )
 
     row.status = PENDING_APPROVAL
     row.row_version += 1
@@ -1401,7 +1495,9 @@ def approve_capacity_plan(
     if row.status not in (DRAFT, PENDING_APPROVAL):
         raise Conflict("Only DRAFT or PENDING_APPROVAL capacity plans can be approved.")
 
-    rule = _active_capacity_approval_rule(session, organization_id, school_id, today)
+    rule = _active_capacity_approval_rule(
+        session, organization_id, school_id, today, planned_capacity=row.planned_capacity
+    )
     if rule is not None:
         assert_rule_supported(rule)
     now = session.scalar(select(UTC_NOW))

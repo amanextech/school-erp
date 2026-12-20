@@ -17,7 +17,7 @@ from app.academics.extended_models import (
     SchoolWorkingPattern,
     SubjectGroup,
 )
-from app.academics.extended_service import _enforce_school_ctx, _require_school
+from app.academics.extended_service import _enforce_school_ctx, _require_school, campus_record_assignment
 from app.academics.models import (
     ACTIVE,
     DRAFT,
@@ -131,6 +131,16 @@ def _campus_covers(assignments: list[SchoolCampusAssignment], campus_id: int, st
         and (a.ends_on is None or ends_on < a.ends_on)
         for a in assignments
     )
+
+
+def _carries_over(
+    record: SchoolWorkingPattern | SchoolShift, assignments: list[SchoolCampusAssignment], starts_on: date, ends_on: date
+) -> bool:
+    """True for a School-wide record, and for a Campus record whose own assignment (L-6) covers the period."""
+    if record.campus_id is None:
+        return True
+    own = campus_record_assignment(record, assignments)
+    return own is not None and (own.ends_on is None or ends_on < own.ends_on)
 
 
 def _active_assignments(session: Session, organization_id: int, school_id: int) -> list[SchoolCampusAssignment]:
@@ -502,6 +512,11 @@ def preview_academic_rollover(
                         {"kind": "WORKING_PATTERN", "source_id": wp.id, "campus_id": wp.campus_id, "reason": "CAMPUS_INACTIVE_OR_UNASSIGNED"}
                     )
                     continue
+                if not _carries_over(wp, assignments, destination_starts_on, destination_ends_on):
+                    skipped_associations.append(
+                        {"kind": "WORKING_PATTERN", "source_id": wp.id, "campus_id": wp.campus_id, "reason": "EARLIER_CAMPUS_ASSIGNMENT"}
+                    )
+                    continue
             dst_pcode = f"{wp.pattern_code}_{dst_yr_code}"[:40]
             if (
                 session.scalar(
@@ -521,15 +536,18 @@ def preview_academic_rollover(
         eligible_counts["working_patterns_reused_school_wide"] = school_wide_cnt
         eligible_counts["working_patterns_year_specific"] = wp_ok
 
-    reusable_shifts = len(
-        session.scalars(
-            select(SchoolShift.id).where(
+    reusable_shifts = sum(
+        1
+        for shift in session.scalars(
+            select(SchoolShift).where(
                 SchoolShift.organization_id == organization_id,
                 SchoolShift.school_id == school_id,
                 SchoolShift.status == ACTIVE,
                 (SchoolShift.effective_to.is_(None)) | (SchoolShift.effective_to >= destination_starts_on),
             )
         ).all()
+        # A Campus shift left from an assignment that will be over is not reused (L-6).
+        if _carries_over(shift, assignments, destination_starts_on, destination_starts_on)
     )
     eligible_counts["reusable_active_shifts"] = reusable_shifts
 
@@ -866,6 +884,11 @@ def execute_academic_rollover(
                 if camp is None or camp.status != ORG_ACTIVE or not campus_ok:
                     wp_skipped.append(
                         {"kind": "WORKING_PATTERN", "source_id": wp.id, "campus_id": wp.campus_id, "reason": "CAMPUS_INACTIVE_OR_UNASSIGNED"}
+                    )
+                    continue
+                if not _carries_over(wp, assignments, destination_starts_on, destination_ends_on):
+                    wp_skipped.append(
+                        {"kind": "WORKING_PATTERN", "source_id": wp.id, "campus_id": wp.campus_id, "reason": "EARLIER_CAMPUS_ASSIGNMENT"}
                     )
                     continue
             dst_pcode = f"{wp.pattern_code}_{dst_yr_code}"[:40]

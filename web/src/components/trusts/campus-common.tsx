@@ -19,6 +19,7 @@ import type { Campus } from "@/lib/api/organizations";
 import { formatDateTime } from "@/lib/format";
 
 import { AssignmentSections } from "./campus-assignments";
+import { CampusFacilities } from "./campus-facilities";
 
 const ADDRESS_FIELDS = [
   ["line1", "Address line 1"],
@@ -262,6 +263,7 @@ export function CampusDetail({
             ["Last updated", formatDateTime(campus.updated_at)],
           ]}
         />
+        <CampusFacilities organizationId={organizationId} campus={campus} canManage={canEdit} />
         <div>
           <h3 className="mb-2 text-sm font-semibold text-heading">School assignments</h3>
           <AssignmentSections

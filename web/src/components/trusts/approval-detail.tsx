@@ -18,7 +18,7 @@ import {
   Textarea,
 } from "@/design-system";
 import { decideApproval, getApproval } from "@/lib/api/organizations";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 
@@ -97,6 +97,9 @@ export function ApprovalDetail() {
                   ["Carried out", request.executed_at ? formatDateTime(request.executed_at) : "Not yet"],
                 ]}
               />
+              {request.target_kind === "CAPACITY_PLAN" && request.payload_json && (
+                <CapacitySummary payload={request.payload_json} />
+              )}
               <Section title="History">
                 <DataTable
                   label="Decision history"
@@ -128,6 +131,36 @@ export function ApprovalDetail() {
         }}
       </ResourceView>
     </div>
+  );
+}
+
+const LEVELS: Record<string, string> = { SCHOOL: "Whole School", CLASS: "Class", STREAM: "Stream", SECTION: "Section" };
+
+/** The capacity plan in words, from the request itself: nothing here is looked up for the approver. */
+function CapacitySummary({ payload }: { payload: Record<string, unknown> }) {
+  const text = (key: string) => (typeof payload[key] === "string" && payload[key] ? (payload[key] as string) : null);
+  const num = (key: string) => (typeof payload[key] === "number" ? (payload[key] as number) : null);
+  const level = text("scope_level");
+  const unit = [text("class_name"), text("stream_name"), text("section_name")].filter(Boolean).join(" · ");
+  const planned = num("planned_capacity");
+  const previous = num("previous_approved_capacity");
+  const from = text("effective_from");
+  const to = text("effective_to");
+  const items: [string, string][] = [
+    ["School", text("school_name") ?? "—"],
+    ["Academic year", text("academic_year_name") ?? "—"],
+    ["Academic configuration", text("configuration_name") ?? "—"],
+    ["Applies to", level ? `${LEVELS[level] ?? level}${unit ? `: ${unit}` : ""}` : "—"],
+    ["Campus", text("campus_name") ?? "Any Campus"],
+    ["Proposed seats", planned === null ? "—" : String(planned)],
+    ["Currently approved seats", previous === null ? "None approved yet" : `${previous} seats`],
+    ["Revision", num("revision_number") === null ? "—" : `Revision ${num("revision_number")}`],
+    ["Period", from ? `${formatDate(from)} to ${to ? formatDate(to) : "the end of the year"}` : "—"],
+  ];
+  return (
+    <Section title="Capacity plan">
+      <DetailList items={items} />
+    </Section>
   );
 }
 

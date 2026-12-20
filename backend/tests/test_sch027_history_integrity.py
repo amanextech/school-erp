@@ -6,7 +6,8 @@ ordinary corrections a School makes (replace, retire, abandon a draft).
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -16,7 +17,14 @@ from tests.test_residual_003_remediation import Env, iso
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
-TODAY = date.today()
+
+
+def institutional_today(now: datetime | None = None) -> date:
+    """The institution's date (``Asia/Kolkata``), whatever the host's zone."""
+    return (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("Asia/Kolkata")).date()
+
+
+TODAY = institutional_today()
 SOON = TODAY + timedelta(days=10)
 LATER = TODAY + timedelta(days=40)
 WEEK = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]

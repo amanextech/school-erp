@@ -26,8 +26,9 @@ import {
 import { listCampuses } from "@/lib/api/campuses";
 import type { ApiResult } from "@/lib/api/client";
 import type { Campus } from "@/lib/api/organizations";
-import { formatDate } from "@/lib/format";
+import { formatDate, todayAtInstitution } from "@/lib/format";
 import { useResource } from "@/lib/use-resource";
+import { listShifts, listWorkingPatterns, type EffectiveRecord } from "@/lib/api/working-patterns";
 
 export type AssignmentKind = "current" | "scheduled" | "ended" | "cancelled";
 
@@ -256,6 +257,42 @@ const emptyText = (tab: string) =>
       ? "No campus assignment starts in the future."
       : "No assignment has ended or been cancelled.";
 
+/**
+ * SCH-FE-027-R2: Campus working patterns and shifts stay with the assignment they were set up under. Silent only
+ * once the server has confirmed there is none; a caller who cannot read them still gets the general warning.
+ */
+function ReconfigureWarning({ organizationId, row }: { organizationId: number; row: CampusAssignment }) {
+  const { resource } = useResource(async () => {
+    const [patterns, shifts] = await Promise.all([listWorkingPatterns(organizationId, row.school_id), listShifts(organizationId, row.school_id)]);
+    if (!patterns.ok) return patterns;
+    if (!shifts.ok) return shifts;
+    const today = todayAtInstitution();
+    const under = (items: EffectiveRecord[]) =>
+      items.filter((r) => r.assignment_id === row.id && r.status !== "CANCELLED" && (r.effective_to === null || r.effective_to > today)).length;
+    return { ok: true as const, data: { patterns: under(patterns.data.items), shifts: under(shifts.data.items) } };
+  }, `reconfigure-${organizationId}-${row.id}`);
+  const found = resource.state === "ready" ? resource.data : null;
+  if (found && !found.patterns && !found.shifts) return null;
+  const counted = found
+    ? [
+        [found.patterns, "working pattern"],
+        [found.shifts, "shift"],
+      ]
+        .filter(([n]) => n)
+        .map(([n, noun]) => `${n} ${noun}${n === 1 ? "" : "s"}`)
+        .join(" and ")
+    : "";
+  const one = found && found.patterns + found.shifts === 1;
+  return (
+    <Notice tone="warning">
+      {found
+        ? `${counted} ${one ? "is" : "are"} set up under this assignment. ${one ? "It is" : "They are"} kept as history, not deleted.`
+        : "Any Campus working patterns and shifts set up under this assignment are kept as history, not deleted."}{" "}
+      A new assignment, including one recorded again to correct a mistake, does not inherit them: they have to be configured again.
+    </Notice>
+  );
+}
+
 function AssignDialog({
   organizationId,
   schoolId,
@@ -385,6 +422,7 @@ function EndDialog({
         {names.school ?? "The school"} will stop using {names.campus ?? "the campus"} from the date you give. The
         assignment stays in the history and the campus record is not changed. An end date can only be moved earlier.
       </p>
+      <ReconfigureWarning organizationId={organizationId} row={row} />
       <ActionError failure={failure} forbidden="You do not have permission to end this assignment." />
       <FormField label="End date" hint="The first day the school no longer uses the campus." error={error}>
         {(props) => <Input {...props} type="date" value={ends} onChange={(e) => setEnds(e.target.value)} />}
@@ -418,6 +456,7 @@ function CancelDialog({
         is kept in the history as cancelled, not deleted, and the campus record is not changed. Only an assignment that
         has not yet started can be cancelled.
       </p>
+      <ReconfigureWarning organizationId={organizationId} row={row} />
       <ActionError failure={failure} forbidden="You do not have permission to cancel this assignment." />
     </FormDialog>
   );

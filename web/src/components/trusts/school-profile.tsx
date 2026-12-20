@@ -127,6 +127,31 @@ export function SchoolProfile({ schoolId: propSchoolId }: { schoolId?: number } 
               </Section>
             )}
 
+            {can("student.view", schoolId) && (
+              <Section title="Students" description="The School's student records, registers, imports, duplicate review and numbering.">
+                <Link className={linkClass} href={`/trusts/${trust.id}/schools/${school.id}/students`}>
+                  Open Student Management
+                </Link>
+              </Section>
+            )}
+
+            {(can("committee.view", schoolId) || can("branding.view", schoolId)) && (
+              <Section title="Committees and presentation" description="School committees and their members, and how the School presents itself on documents.">
+                <ul className="space-y-1">
+                  {can("committee.view", schoolId) && (
+                    <li>
+                      <Link className={linkClass} href={`/trusts/${trust.id}/schools/${school.id}/committees`}>Committees and membership</Link>
+                    </li>
+                  )}
+                  {can("branding.view", schoolId) && (
+                    <li>
+                      <Link className={linkClass} href={`/trusts/${trust.id}/schools/${school.id}/branding`}>School branding</Link>
+                    </li>
+                  )}
+                </ul>
+              </Section>
+            )}
+
             <Section title="Governance & Record Metadata">
               <p className="text-sm text-secondary">
                 School code is controlled at Trust level, and only Trust-level administrators can deactivate or reactivate a school.

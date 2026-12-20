@@ -1,99 +1,19 @@
 {
   "_purpose": "TEMPORARY baseline of published backend operations that have no Frontend client yet (FE-PREP-001, 17 Dec 2026). Exact METHOD + path only; no wildcards. The coverage guard in api-contract.test.ts fails if an uncovered operation is missing here, and also if an entry here is covered by the client, absent from openapi.json, or duplicated. Remove an entry in the same change that implements its client call. Do not add entries to silence new backend operations without Product Owner approval.",
-  "_baselineCount": 202,
+  "_baselineCount": 122,
   "operations": [
-    "GET /api/v1/organizations/{organization_id}/approval-policy-rules",
-    "POST /api/v1/organizations/{organization_id}/approval-policy-rules",
-    "GET /api/v1/organizations/{organization_id}/approval-policy-rules/resolve",
-    "POST /api/v1/organizations/{organization_id}/approval-policy-rules/{rule_id}/activate",
-    "POST /api/v1/organizations/{organization_id}/approval-policy-rules/{rule_id}/retire",
     "GET /api/v1/organizations/{organization_id}/campus-assignments/{assignment_id}",
     "GET /api/v1/organizations/{organization_id}/campuses/{campus_id}/administrators",
     "POST /api/v1/organizations/{organization_id}/campuses/{campus_id}/administrators",
     "POST /api/v1/organizations/{organization_id}/campuses/{campus_id}/administrators/{admin_id}/revoke",
-    "GET /api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings",
-    "POST /api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings",
-    "PATCH /api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings/{building_id}",
-    "GET /api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings/{building_id}/floors",
-    "POST /api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings/{building_id}/floors",
-    "PATCH /api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings/{building_id}/floors/{floor_id}",
-    "GET /api/v1/organizations/{organization_id}/campuses/{campus_id}/facilities",
-    "POST /api/v1/organizations/{organization_id}/campuses/{campus_id}/facilities",
-    "PATCH /api/v1/organizations/{organization_id}/campuses/{campus_id}/facilities/{facility_id}",
-    "GET /api/v1/organizations/{organization_id}/policies",
-    "POST /api/v1/organizations/{organization_id}/policies",
-    "GET /api/v1/organizations/{organization_id}/policies/resolve",
-    "PATCH /api/v1/organizations/{organization_id}/policies/{version_id}",
-    "POST /api/v1/organizations/{organization_id}/policies/{version_id}/activate",
-    "POST /api/v1/organizations/{organization_id}/policies/{version_id}/retire",
-    "GET /api/v1/organizations/{organization_id}/policy-definitions",
-    "GET /api/v1/organizations/{organization_id}/school-settings",
-    "POST /api/v1/organizations/{organization_id}/school-settings",
-    "GET /api/v1/organizations/{organization_id}/school-settings/resolve",
-    "POST /api/v1/organizations/{organization_id}/school-settings/{setting_id}/retire",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/campus-associations",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/campus-associations",
-    "PATCH /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/campus-associations/{association_id}",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/campus-associations/{association_id}/end",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/campus-associations/{association_id}/retire",
     "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/classes",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/facility-associations",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/facility-associations",
-    "PATCH /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/facility-associations/{association_id}",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/facility-associations/{association_id}/end",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/facility-associations/{association_id}/retire",
     "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/levels",
     "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/sections",
     "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/streams",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-rollovers",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-rollovers/preview",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-rollovers/{run_id}",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/branding-profiles",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/branding-profiles",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/branding-profiles/{profile_id}/activate",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/branding-profiles/{profile_id}/retire",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/bulk-master-data/entities",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/bulk-master-data/export/{entity_type}",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/bulk-master-data/import/execute",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/bulk-master-data/import/preview",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/bulk-master-data/imports/{batch_id}",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/bulk-master-data/templates/{entity_type}",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans",
-    "PATCH /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}/approve",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}/reject",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}/retire",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}/revise",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}/submit",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-resolution",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/committee-people",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/committee-people",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/committees",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/committees",
-    "PATCH /api/v1/organizations/{organization_id}/schools/{school_id}/committees/{body_id}",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/committees/{body_id}/appointments",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/committees/{body_id}/appointments",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/committees/{body_id}/appointments/{appointment_id}/documents",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/committees/{body_id}/appointments/{appointment_id}/documents",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/committees/{body_id}/appointments/{appointment_id}/end",
     "GET /api/v1/organizations/{organization_id}/schools/{school_id}/governing-principals",
     "POST /api/v1/organizations/{organization_id}/schools/{school_id}/governing-principals",
     "POST /api/v1/organizations/{organization_id}/schools/{school_id}/governing-principals/{assignment_id}/revoke",
     "POST /api/v1/organizations/{organization_id}/schools/{school_id}/members/{membership_id}/remove",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/readiness",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/shifts",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/shifts",
-    "PATCH /api/v1/organizations/{organization_id}/schools/{school_id}/shifts/{shift_id}",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/shifts/{shift_id}/activate",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/shifts/{shift_id}/retire",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/shifts/{shift_id}/void-historical",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/working-patterns",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/working-patterns",
-    "PATCH /api/v1/organizations/{organization_id}/schools/{school_id}/working-patterns/{pattern_id}",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/working-patterns/{pattern_id}/activate",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/working-patterns/{pattern_id}/retire",
-    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/working-patterns/{pattern_id}/void-historical",
     "GET /api/v1/organizations/{organization_id}/governance-register/bodies/{body_id}",
     "GET /api/v1/organizations/{organization_id}/governance-register/members/{person_id}",
     "GET /api/v1/organizations/{organization_id}/governance-register/appointments/{appointment_id}",
@@ -215,22 +135,19 @@
       "assignment": "FE-WORKSPACE-001",
       "date": "2026-12-17",
       "count": 250,
-      "removed": [
-      ]
+      "removed": []
     },
     {
       "assignment": "TRUST-FE-015",
       "date": "2026-12-17",
       "count": 241,
-      "removed": [
-      ]
+      "removed": []
     },
     {
       "assignment": "TRUST-FE-016",
       "date": "2026-12-17",
       "count": 227,
-      "removed": [
-      ],
+      "removed": [],
       "kept_uncovered": {
         "operations": [
           "GET /api/v1/organizations/{organization_id}/governance-register/bodies/{body_id}",
@@ -244,40 +161,35 @@
       "assignment": "TRUST-FE-017",
       "date": "2026-12-17",
       "count": 217,
-      "removed": [
-      ],
+      "removed": [],
       "kept_uncovered": []
     },
     {
       "assignment": "TRUST-FE-018",
       "date": "2026-12-17",
       "count": 202,
-      "removed": [
-      ],
+      "removed": [],
       "kept_uncovered": []
     },
     {
       "assignment": "TRUST-FE-018-CLOSURE",
       "date": "2026-12-17",
       "count": 201,
-      "removed": [
-      ],
+      "removed": [],
       "kept_uncovered": []
     },
     {
       "assignment": "TRUST-FE-019",
       "date": "2026-12-18",
       "count": 189,
-      "removed": [
-      ],
+      "removed": [],
       "kept_uncovered": []
     },
     {
       "assignment": "SCH-FE-007",
       "date": "2026-12-18",
       "count": 184,
-      "removed": [
-      ],
+      "removed": [],
       "kept_uncovered": [
         "campus administrators, buildings, floors, facilities (SCH-025)",
         "school campus-assignments list/create/end/cancel (SCH-008, SCH-009, SCH-016)",
@@ -288,8 +200,7 @@
       "assignment": "SCH-FE-008-009-016",
       "date": "2026-12-18",
       "count": 179,
-      "removed": [
-      ],
+      "removed": [],
       "kept_uncovered": [
         "campus administrators, buildings, floors, facilities (SCH-025)",
         "academic-config campus-associations (SCH-035)"
@@ -299,8 +210,7 @@
       "assignment": "SCH-FE-002-004-019",
       "date": "2026-12-18",
       "count": 177,
-      "removed": [
-      ],
+      "removed": [],
       "kept_uncovered": [
         "no timezone-management client was added"
       ]
@@ -309,7 +219,75 @@
       "assignment": "SCH-FE-021-022-029",
       "date": "2026-12-19",
       "count": 262,
+      "removed": []
+    },
+    {
+      "assignment": "SCH-FE-028-030",
+      "date": "2026-12-20",
+      "count": 188,
+      "baseline_before": 202,
+      "note": "Starting baseline after consolidation was 202 (579 published operations); the 262 of SCH-FE-021-022-029 predates the Student frontend merge.",
       "removed": [
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/branding-profiles",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/branding-profiles",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/branding-profiles/{profile_id}/activate",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/branding-profiles/{profile_id}/retire",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/committee-people",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/committee-people",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/committees",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/committees",
+        "PATCH /api/v1/organizations/{organization_id}/schools/{school_id}/committees/{body_id}",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/committees/{body_id}/appointments",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/committees/{body_id}/appointments",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/committees/{body_id}/appointments/{appointment_id}/documents",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/committees/{body_id}/appointments/{appointment_id}/documents",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/committees/{body_id}/appointments/{appointment_id}/end"
+      ]
+    },
+    {
+      "assignment": "SCH-FE-025-035-026",
+      "date": "2026-12-20",
+      "count": 163,
+      "baseline_before": 188,
+      "note": "Campus facilities (9), academic Campus/facility associations (10) and capacity plans and resolution (6) are called by shipped screens. Capacity submit, approve and reject stay uncovered on purpose: that workflow waits for the BG-1 correction. the older academic-years/{year_id}/student-capacity operation is a different, unbuilt feature.",
+      "removed": [
+        "GET /api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings",
+        "POST /api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings",
+        "PATCH /api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings/{building_id}",
+        "GET /api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings/{building_id}/floors",
+        "POST /api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings/{building_id}/floors",
+        "PATCH /api/v1/organizations/{organization_id}/campuses/{campus_id}/buildings/{building_id}/floors/{floor_id}",
+        "GET /api/v1/organizations/{organization_id}/campuses/{campus_id}/facilities",
+        "POST /api/v1/organizations/{organization_id}/campuses/{campus_id}/facilities",
+        "PATCH /api/v1/organizations/{organization_id}/campuses/{campus_id}/facilities/{facility_id}",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/campus-associations",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/campus-associations",
+        "PATCH /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/campus-associations/{association_id}",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/campus-associations/{association_id}/end",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/campus-associations/{association_id}/retire",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/facility-associations",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/facility-associations",
+        "PATCH /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/facility-associations/{association_id}",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/facility-associations/{association_id}/end",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/academic-configs/{config_id}/facility-associations/{association_id}/retire",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans",
+        "PATCH /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}/retire",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}/revise",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-resolution"
+      ]
+    },
+    {
+      "assignment": "SCH-FE-026-BG1",
+      "date": "2026-12-20",
+      "count": 160,
+      "baseline_before": 163,
+      "note": "Capacity submit, approve and reject are called by the shipped capacity screens once the BG-1 backend correction landed.",
+      "removed": [
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}/approve",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}/reject",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}/submit"
       ]
     }
   ]

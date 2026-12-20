@@ -368,6 +368,7 @@ describe("SCH-029-R1 closure", () => {
     fireEvent.change(within(dialog).getByLabelText(/^Reason/), { target: { value: "Wrong file" } });
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove evidence" }));
     await waitFor(() => expect(writes[0]).toMatchObject({ path: "/affiliations/3/documents/21/remove", body: { reason: "Wrong file" } }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await userEvent.click(await screen.findByRole("button", { name: "Show removed evidence" }));
     await waitFor(() => expect(reads.some((r) => r.includes("include_removed=true"))).toBe(true));
   });

@@ -14,7 +14,7 @@ from app.academics.extended_models import (
     SchoolWorkingPattern,
     TeachingMedium,
 )
-from app.academics.extended_service import _enforce_school_ctx, _require_school
+from app.academics.extended_service import _enforce_school_ctx, _require_school, applies_at_campus
 from app.academics.models import (
     ACTIVE,
     AcademicClass,
@@ -283,24 +283,35 @@ def evaluate_school_readiness(
 
     # 8. Working Patterns & Shifts
     def _eval_patterns():
-        pat_cnt = session.scalar(
-            select(func.count(SchoolWorkingPattern.id)).where(
+        patterns = session.scalars(
+            select(SchoolWorkingPattern).where(
                 SchoolWorkingPattern.organization_id == organization_id,
                 SchoolWorkingPattern.school_id == school_id,
                 SchoolWorkingPattern.status == ACTIVE,
                 SchoolWorkingPattern.effective_from <= today,
                 (SchoolWorkingPattern.effective_to.is_(None)) | (SchoolWorkingPattern.effective_to > today),
             )
-        ) or 0
-        sh_cnt = session.scalar(
-            select(func.count(SchoolShift.id)).where(
+        ).all()
+        # A Campus pattern left over from an earlier assignment configures nothing today (L-6).
+        assignments = list(
+            session.scalars(
+                select(SchoolCampusAssignment).where(
+                    SchoolCampusAssignment.organization_id == organization_id,
+                    SchoolCampusAssignment.school_id == school_id,
+                )
+            ).all()
+        )
+        pat_cnt = sum(1 for p in patterns if applies_at_campus(p, assignments, today))
+        shifts = session.scalars(
+            select(SchoolShift).where(
                 SchoolShift.organization_id == organization_id,
                 SchoolShift.school_id == school_id,
                 SchoolShift.status == ACTIVE,
                 SchoolShift.effective_from <= today,
                 (SchoolShift.effective_to.is_(None)) | (SchoolShift.effective_to > today),
             )
-        ) or 0
+        ).all()
+        sh_cnt = sum(1 for s in shifts if applies_at_campus(s, assignments, today))
         if pat_cnt > 0 or sh_cnt > 0:
             return ("COMPLETE", f"{pat_cnt} active pattern(s), {sh_cnt} active shift(s).", None, None)
         return ("NOT_STARTED", "Using School default working-day settings.", "Working pattern or shift configuration.", "Configure working patterns or shifts if needed.")
