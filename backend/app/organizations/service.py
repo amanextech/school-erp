@@ -997,6 +997,10 @@ def grant_campus_administrator(
         if not (access.allows("campus.manage") or access.allows("campus.manage_shared")):
             raise AccessDenied("Not permitted: campus.manage or campus.manage_shared.")
         needed = {"campus.manage"} if access.allows("campus.manage") else {"campus.manage_shared"}
+        if "campus.manage" in needed and access.resource_denied_anywhere(
+            "campus.manage", "CAMPUS", campus_id
+        ):
+            raise AccessDenied("Not permitted: campus.manage on this Campus.")
         if not durable_access(session, context).allows(next(iter(needed))):
             raise AccessDenied("Temporary authority cannot grant permanent campus administrator delegation.")
         _require_active(organization)
@@ -1060,6 +1064,10 @@ def revoke_campus_administrator(
         access = gate()
         if not (access.allows("campus.manage") or access.allows("campus.manage_shared")):
             raise AccessDenied("Not permitted: campus.manage or campus.manage_shared.")
+        if not access.allows("campus.manage_shared") and access.resource_denied_anywhere(
+            "campus.manage", "CAMPUS", campus_id
+        ):
+            raise AccessDenied("Not permitted: campus.manage on this Campus.")
         _require_active(organization)
         record = session.scalar(
             select(CampusAdministrator).where(
@@ -1112,6 +1120,12 @@ def update_campus(
         access = gate()
         record = _found(record, Campus)
         _require_active(organization)
+        # R2: a CAMPUS-scoped DENY of campus.manage restricts this Campus on this Campus-keyed route
+        # (fails closed across Schools); campus.manage_shared is a separate permission.
+        if access.resource_denied_anywhere("campus.manage", "CAMPUS", campus_id) and not access.allows(
+            "campus.manage_shared"
+        ):
+            raise AccessDenied("Not permitted: campus.manage on this Campus.")
         if not access.allows("campus.manage"):
             rows = session.execute(
                 select(
@@ -1138,11 +1152,14 @@ def update_campus(
             if len(active_schools) > 1:
                 if not access.allows("campus.manage_shared") and not (
                     _is_campus_administrator(session, organization.id, campus_id, context.actor_user_id)
-                    and any(access.allows("campus.manage", sid) for sid in active_schools)
+                    and any(
+                        access.allows_resource("campus.manage", sid, "CAMPUS", campus_id)
+                        for sid in active_schools
+                    )
                 ):
                     access.require("campus.manage_shared")
             elif len(active_schools) == 1:
-                access.require("campus.manage", next(iter(active_schools)))
+                access.require_resource("campus.manage", next(iter(active_schools)), "CAMPUS", campus_id)
             else:
                 access.require("campus.manage")
         _check_version(record, expected_row_version)

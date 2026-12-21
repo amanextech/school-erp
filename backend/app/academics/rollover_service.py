@@ -273,6 +273,7 @@ def preview_academic_rollover(
     _enforce_school_ctx(ctx, school_id)
     access = resolve(session, ctx)
     access.require("academic.view", school_id)
+    access.require_resource("academic.view", school_id, "ACADEMIC_YEAR", source_academic_year_id)  # R2
     _require_school(session, organization_id, school_id, require_active=False)
 
     cats = _validate_categories(selected_categories)
@@ -658,6 +659,9 @@ def execute_academic_rollover(
     access = resolve(session, ctx)
     access.require("academic.manage", school_id)
     access.require("academic_calendar.manage", school_id)
+    # R2: the source year must be unrestricted; cloning copies departments, so fail closed under a DEPARTMENT restriction.
+    access.require_resource("academic_calendar.manage", school_id, "ACADEMIC_YEAR", source_academic_year_id)
+    access.require_unconfined("academic.manage", ("DEPARTMENT",), school_id)
     _require_school(session, organization_id, school_id, require_active=True)
 
     clean_key = idempotency_key.strip()
@@ -1067,7 +1071,8 @@ def get_rollover_run(
     run_id: int,
 ) -> AcademicRolloverRun:
     _enforce_school_ctx(ctx, school_id)
-    resolve(session, ctx).require("academic.view", school_id)
+    _access = resolve(session, ctx)
+    _access.require("academic.view", school_id)
     run = session.scalar(
         select(AcademicRolloverRun).where(
             AcademicRolloverRun.organization_id == organization_id,
@@ -1077,4 +1082,6 @@ def get_rollover_run(
     )
     if run is None:
         raise NotFound("Academic rollover run not found.")
+    for _yid in (run.source_academic_year_id, run.destination_academic_year_id):  # R2
+        _access.require_resource("academic.view", school_id, "ACADEMIC_YEAR", _yid)
     return run

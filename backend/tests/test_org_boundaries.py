@@ -124,7 +124,7 @@ def test_application_routes_and_administrative_authentication() -> None:
     from fastapi.routing import APIRoute
     from fastapi.testclient import TestClient
 
-    from app.api import academic_planning, academics, compliance, extended_academics, facilities, foundation_ops, governance, legal, legal_entity, operations, trust_documents, trust_governance, trust_branding, trust_templates, organizations, platform, policies, student_academic_ops, student_governance, student_lifecycle, student_reporting, students
+    from app.api import academic_planning, academics, compliance, extended_academics, facilities, foundation_ops, governance, legal, legal_entity, operations, trust_documents, trust_governance, trust_branding, trust_templates, organizations, platform, policies, rbac_overrides, student_academic_ops, student_governance, student_lifecycle, student_reporting, students
     from app.api.auth import auth_router
     from app.api.dependencies import require_authenticated_session
     from app.main import create_app
@@ -519,6 +519,12 @@ def test_application_routes_and_administrative_authentication() -> None:
         "/api/v1/organizations/{organization_id}/role-templates/{template_code}/copy": {"POST"},
         "/api/v1/organizations/{organization_id}/roles/{role_id}/copy": {"POST"},
         "/api/v1/organizations/{organization_id}/roles/{role_id}/impact-preview": {"POST"},
+        "/api/v1/organizations/{organization_id}/members/{membership_id}/permission-overrides": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/members/{membership_id}/permission-overrides/{override_id}": {"PATCH"},
+        "/api/v1/organizations/{organization_id}/members/{membership_id}/permission-overrides/{override_id}/revoke": {"POST"},
+        "/api/v1/organizations/{organization_id}/members/{membership_id}/effective-access": {"GET"},
+        "/api/v1/organizations/{organization_id}/sod-rules": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/sod-rules/{rule_id}/retire": {"POST"},
         "/api/v1/platform/schools": {"GET"},
         "/api/v1/platform/schools/{school_id}": {"GET"},
         "/api/v1/platform/security-events": {"GET"},
@@ -659,7 +665,7 @@ def test_application_routes_and_administrative_authentication() -> None:
         for method in methods
     }
     authenticated = set()
-    for router in (organizations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, legal_entity.router, trust_documents.router, trust_governance.router, trust_branding.router, trust_branding.school_router, trust_templates.router, trust_templates.school_router, operations.router, compliance.school_router, compliance.trust_router, platform.router, legal.tenant_router, legal.platform_router, auth_router, students.router, student_academic_ops.router, student_lifecycle.router, student_governance.router, student_reporting.router):
+    for router in (organizations.router, rbac_overrides.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, legal_entity.router, trust_documents.router, trust_governance.router, trust_branding.router, trust_branding.school_router, trust_templates.router, trust_templates.school_router, operations.router, compliance.school_router, compliance.trust_router, platform.router, legal.tenant_router, legal.platform_router, auth_router, students.router, student_academic_ops.router, student_lifecycle.router, student_governance.router, student_reporting.router):
         for route in router.routes:
             if not isinstance(route, APIRoute):
                 continue

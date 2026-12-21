@@ -30,16 +30,28 @@ def _access(session: Session, context: object, permission: str) -> Access:
 
 def _schools(access: Access, organization_id: int):
     query = select(School).where(School.organization_id == organization_id)
-    schools = access.school_filter("school.view")
-    if schools is not None:
-        query = query.where(School.id.in_(schools))
-    return query
+    return access.apply_school_filter(query, School.id, "school.view")
 
 
 def _campuses(access: Access, organization_id: int):
     query = select(Campus).where(Campus.organization_id == organization_id)
+    # R2: a CAMPUS-scoped DENY hides the campus from every campus-keyed route (fail closed).
+    restricted = access.resource_denied_ids("campus.view", "CAMPUS")
+    if restricted:
+        query = query.where(Campus.id.not_in(restricted))
     schools = access.school_filter("campus.view")
-    if schools is not None:
+    denied = access.denied_school_ids("campus.view")
+    if permission_is_tenant_with_denies := ("campus.view" in access.tenant and denied and "campus.view" not in access.denied_tenant):
+        query = query.where(
+            Campus.id.in_(
+                select(SchoolCampusAssignment.campus_id).where(
+                    SchoolCampusAssignment.organization_id == organization_id,
+                    SchoolCampusAssignment.school_id.not_in(denied),
+                    SchoolCampusAssignment.status == ACTIVE,
+                )
+            )
+        )
+    elif schools is not None:
         # Only campuses that one of the permitted schools uses or has used.
         query = query.where(
             Campus.id.in_(

@@ -32,6 +32,7 @@ from app.authz.models import (
     RoleAssignment,
     RolePermission,
     UserAccount,
+    UserPermissionOverride,
 )
 from app.authz.permissions import SCHOOL_APPLICABLE, is_inactive_school_readable, SUPPORT_GRANTABLE
 from app.db.columns import UTC_NOW
@@ -48,27 +49,147 @@ from app.platform.models import (
 
 @dataclass(frozen=True)
 class Access:
-    """Permissions held across the organization, plus extra ones per school."""
+    """Permissions held across the organization, plus extra ones per school and resource.
+
+    Explicit ``DENY`` overrides always beat role grants and individual ``ALLOW`` additions
+    at the same or narrower scope (DEC-RBAC-004 / RBAC-013 / RBAC-015).
+    """
 
     tenant: frozenset[str] = frozenset()
     schools: Mapping[int, frozenset[str]] = field(default_factory=dict)
+    denied_tenant: frozenset[str] = frozenset()
+    denied_schools: Mapping[int, frozenset[str]] = field(default_factory=dict)
+    resource_allows: Mapping[tuple[str, int, int], frozenset[str]] = field(default_factory=dict)
+    resource_denies: Mapping[tuple[str, int, int], frozenset[str]] = field(default_factory=dict)
 
     def allows(self, permission: str, school_id: int | None = None) -> bool:
+        if permission in self.denied_tenant:
+            return False
+        if school_id is not None and permission in self.denied_schools.get(school_id, ()):
+            return False
         if permission in self.tenant:
             return True
         return school_id is not None and permission in self.schools.get(school_id, ())
 
+    def allows_resource(
+        self,
+        permission: str,
+        school_id: int | None,
+        scope_type: str | None = None,
+        resource_id: int | None = None,
+    ) -> bool:
+        """Check permission against a specific resource scope (fails closed when unresolved)."""
+        if permission in self.denied_tenant:
+            return False
+        if school_id is None:
+            return permission in self.tenant
+        if permission in self.denied_schools.get(school_id, ()):
+            return False
+        if scope_type is not None and resource_id is not None:
+            key = (scope_type, school_id, resource_id)
+            if permission in self.resource_denies.get(key, ()):
+                return False
+            if permission in self.resource_allows.get(key, ()):
+                return True
+        # Fall back to broader TENANT or SCHOOL grant (if not denied above).
+        return self.allows(permission, school_id)
+
+    def require_resource(
+        self,
+        permission: str,
+        school_id: int | None,
+        scope_type: str | None = None,
+        resource_id: int | None = None,
+    ) -> None:
+        if not self.allows_resource(permission, school_id, scope_type, resource_id):
+            raise AccessDenied(f"Not permitted: {permission}.")
+
+    # -- R2: resource-restriction helpers (RBAC-IMPL-002-R2 section B) -----------------------
+
+    def resource_denied_ids(
+        self, permission: str, scope_type: str, school_id: int | None = None
+    ) -> frozenset[int]:
+        """Resource ids carrying an explicit DENY for ``permission`` (optionally in one School)."""
+        return frozenset(
+            key[2]
+            for key, codes in self.resource_denies.items()
+            if key[0] == scope_type
+            and permission in codes
+            and (school_id is None or key[1] == school_id)
+        )
+
+    def resource_denied_anywhere(self, permission: str, scope_type: str, resource_id: int) -> bool:
+        """True if any School-keyed DENY restricts this resource. Used by resource-keyed routes
+        that carry no School context, where the restriction fails closed."""
+        return resource_id in self.resource_denied_ids(permission, scope_type)
+
+    def has_resource_restriction(
+        self, permission: str, scope_types: Iterable[str], school_id: int | None = None
+    ) -> bool:
+        wanted = frozenset(scope_types)
+        return any(
+            key[0] in wanted and permission in codes and (school_id is None or key[1] == school_id)
+            for key, codes in self.resource_denies.items()
+        )
+
+    def require_unconfined(
+        self, permission: str, scope_types: Iterable[str], school_id: int | None = None
+    ) -> None:
+        """Fail closed for an operation that touches resources of these scope types but cannot be
+        confined to one resource (bulk import, template adoption, rollover). Refused while any
+        resource-level DENY of ``permission`` is in force, so a restriction is never bypassed."""
+        if self.has_resource_restriction(permission, scope_types, school_id):
+            raise AccessDenied(
+                f"Not permitted: {permission} is restricted on specific resources and this "
+                "operation cannot be confined to unrestricted resources.",
+                reason="RESOURCE_RESTRICTION_FAIL_CLOSED",
+            )
+
+    def denied_school_ids(self, permission: str) -> frozenset[int]:
+        """Schools where this permission has an explicit SCHOOL-level DENY."""
+        return frozenset(i for i, codes in self.denied_schools.items() if permission in codes)
+
     def school_filter(self, permission: str) -> frozenset[int] | None:
-        """The schools a listing may include; ``None`` means every school."""
+        """The schools a listing may include; ``None`` means every school.
+
+        Callers treat a non-None result as a positive allow-list, so when a
+        ``TENANT`` grant meets an explicit ``SCHOOL``-level ``DENY`` this fails
+        closed (``frozenset()``) rather than leaking the denied school.
+        Callers that support safe exclusion should use ``apply_school_filter``.
+        """
+        if permission in self.denied_tenant:
+            return frozenset()
         if permission in self.tenant:
-            return None
-        return frozenset(i for i, held in self.schools.items() if permission in held)
+            return None if not self.denied_school_ids(permission) else frozenset()
+        return frozenset(
+            i
+            for i, held in self.schools.items()
+            if permission in held and permission not in self.denied_schools.get(i, ())
+        )
+
+    def apply_school_filter(self, query, school_id_column, permission: str):
+        """Apply school-level filtering with safe exclusion for TENANT+SCHOOL DENY.
+
+        Preserves access to non-denied schools when a ``TENANT`` grant is combined
+        with one or more explicit ``SCHOOL``-level ``DENY`` overrides.
+        """
+        if permission in self.denied_tenant:
+            return query.where(school_id_column.in_(frozenset()))
+        if permission in self.tenant:
+            denied = self.denied_school_ids(permission)
+            return query.where(school_id_column.not_in(denied)) if denied else query
+        allowed = self.school_filter(permission)
+        return query.where(school_id_column.in_(allowed)) if allowed is not None else query
 
     def require(self, permission: str, school_id: int | None = None) -> None:
         if not self.allows(permission, school_id):
             raise AccessDenied(f"Not permitted: {permission}.")
 
     def require_somewhere(self, permission: str) -> None:
+        if permission in self.denied_tenant:
+            raise AccessDenied(f"Not permitted: {permission}.")
+        if permission in self.tenant:
+            return
         if self.school_filter(permission) == frozenset():
             raise AccessDenied(f"Not permitted: {permission}.")
 
@@ -264,10 +385,102 @@ def _inactive_school_ids(session: Session, context: AuthContext) -> frozenset[in
     )
 
 
+def _override_in_force(marks: Marks) -> tuple:
+    """Clock-checked validity for UserPermissionOverride (mirrors assignment_in_force)."""
+    from sqlalchemy import false, or_
+
+    if marks.started_through is None:
+        return (false(),)
+    if marks.verified:
+        return (
+            UserPermissionOverride.starts_at <= marks.started_through,
+            or_(
+                UserPermissionOverride.ends_at.is_(None),
+                UserPermissionOverride.ends_at > marks.ended_through,
+            ),
+        )
+    # Without verified time, open-ended overrides that started before last verified mark stand;
+    # time-limited overrides fail closed.
+    return (
+        UserPermissionOverride.starts_at <= marks.started_through,
+        UserPermissionOverride.ends_at.is_(None),
+    )
+
+
+@dataclass(frozen=True)
+class EffectiveOverride:
+    override_id: int
+    code: str
+    effect: str
+    scope_type: str
+    school_id: int | None
+    resource_id: int | None
+    ends_at: datetime | None
+    reason: str
+
+
+def effective_overrides(
+    session: Session, organization_id: int, user_id: int
+) -> list[EffectiveOverride]:
+    """Active, clock-valid individual ALLOW/DENY overrides for an active, non-suspended member."""
+    marks = current_marks(session)
+    rows = session.execute(
+        select(
+            UserPermissionOverride.id,
+            Permission.code,
+            UserPermissionOverride.effect,
+            UserPermissionOverride.scope_type,
+            UserPermissionOverride.school_id,
+            UserPermissionOverride.resource_id,
+            UserPermissionOverride.ends_at,
+            UserPermissionOverride.reason,
+            School.status,
+        )
+        .select_from(OrganizationMembership)
+        .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
+        .join(
+            UserPermissionOverride,
+            and_(
+                UserPermissionOverride.organization_id == OrganizationMembership.organization_id,
+                UserPermissionOverride.membership_id == OrganizationMembership.id,
+            ),
+        )
+        .join(Permission, Permission.id == UserPermissionOverride.permission_id)
+        .outerjoin(
+            School,
+            and_(
+                School.organization_id == UserPermissionOverride.organization_id,
+                School.id == UserPermissionOverride.school_id,
+            ),
+        )
+        .where(
+            OrganizationMembership.organization_id == organization_id,
+            OrganizationMembership.user_id == user_id,
+            OrganizationMembership.membership_status == ACTIVE,
+            UserAccount.account_status == ACTIVE,
+            not_suspended(UserAccount.id),
+            UserPermissionOverride.status == ACTIVE,
+            *_override_in_force(marks),
+        )
+    ).all()
+    out: list[EffectiveOverride] = []
+    for ov_id, code, effect, scope_type, school_id, resource_id, ends_at, reason, school_status in rows:
+        if scope_type != ScopeType.TENANT.value:
+            if code not in SCHOOL_APPLICABLE:
+                continue
+            if effect == "ALLOW" and school_status != ACTIVE and not is_inactive_school_readable(code):
+                continue
+        out.append(
+            EffectiveOverride(ov_id, code, effect, scope_type, school_id, resource_id, ends_at, reason)
+        )
+    return out
+
+
 def _access_from(
     context: AuthContext,
     held: Iterable[Held],
     *,
+    overrides: Iterable[EffectiveOverride] = (),
     inactive_schools: frozenset[int] = frozenset(),
 ) -> Access:
     tenant: set[str] = set()
@@ -278,26 +491,85 @@ def _access_from(
         else:
             schools.setdefault(item.school_id, set()).update(item.codes)
 
+    denied_tenant: set[str] = set()
+    denied_schools: dict[int, set[str]] = {}
+    resource_allows: dict[tuple[str, int, int], set[str]] = {}
+    resource_denies: dict[tuple[str, int, int], set[str]] = {}
+
+    for ov in overrides:
+        if ov.scope_type == ScopeType.TENANT.value:
+            if ov.effect == "DENY":
+                denied_tenant.add(ov.code)
+            else:
+                tenant.add(ov.code)
+        elif ov.scope_type == ScopeType.SCHOOL.value and ov.school_id is not None:
+            if ov.effect == "DENY":
+                denied_schools.setdefault(ov.school_id, set()).add(ov.code)
+            else:
+                schools.setdefault(ov.school_id, set()).add(ov.code)
+        elif ov.school_id is not None and ov.resource_id is not None:
+            key = (ov.scope_type, ov.school_id, ov.resource_id)
+            if ov.effect == "DENY":
+                resource_denies.setdefault(key, set()).add(ov.code)
+            else:
+                resource_allows.setdefault(key, set()).add(ov.code)
+
+    # Apply DENY precedence against TENANT and SCHOOL allows (DEC-RBAC-004).
+    tenant -= denied_tenant
+    for sid in list(schools):
+        schools[sid] -= denied_tenant
+        schools[sid] -= denied_schools.get(sid, set())
+
     if context.scope is ScopeType.SCHOOL:
         inherited = tenant & SCHOOL_APPLICABLE
         view_only = frozenset(p for p in inherited if is_inactive_school_readable(p))
         schools = {
-            i: (view_only if i in inactive_schools else inherited) | schools.get(i, set())
+            i: ((view_only if i in inactive_schools else inherited) | schools.get(i, set()))
+            - denied_tenant
+            - denied_schools.get(i, set())
             for i in context.school_ids
         }
+        resource_allows = {
+            k: v - denied_tenant - denied_schools.get(k[1], set()) - resource_denies.get(k, set())
+            for k, v in resource_allows.items()
+            if k[1] in context.school_ids
+        }
+        resource_denies = {k: v for k, v in resource_denies.items() if k[1] in context.school_ids}
+        denied_schools = {k: v for k, v in denied_schools.items() if k in context.school_ids}
         tenant = set()
     elif context.tenant_only:
         schools = {}
+        resource_allows = {}
+        resource_denies = {}
+        denied_schools = {}
+
+    # Strip explicitly denied resource allows
+    cleaned_res_allows = {
+        k: frozenset(v - denied_tenant - denied_schools.get(k[1], set()) - resource_denies.get(k, set()))
+        for k, v in resource_allows.items()
+        if v
+    }
     return Access(
-        frozenset(tenant), {i: frozenset(codes) for i, codes in schools.items() if codes}
+        tenant=frozenset(tenant),
+        schools={i: frozenset(codes) for i, codes in schools.items() if codes},
+        denied_tenant=frozenset(denied_tenant),
+        denied_schools={i: frozenset(codes) for i, codes in denied_schools.items() if codes},
+        resource_allows={k: v for k, v in cleaned_res_allows.items() if v},
+        resource_denies={k: frozenset(v) for k, v in resource_denies.items() if v},
     )
 
 
 def durable_access(session: Session, context: AuthContext) -> Access:
     """Only what the actor holds without an end date: what lasting changes may use."""
+    durable_overrides = [
+        ov
+        for ov in effective_overrides(session, context.organization_id, context.actor_user_id)
+        if ov.ends_at is None
+    ]
     return _access_from(
         context,
         [h for h in _held_by(session, context) if h.ends_at is None],
+        overrides=durable_overrides,
         inactive_schools=_inactive_school_ids(session, context),
     )
 
@@ -349,6 +621,7 @@ def resolve(session: Session, context: object) -> Access:
         return _access_from(
             context,
             _held_by(session, context),
+            overrides=effective_overrides(session, context.organization_id, context.actor_user_id),
             inactive_schools=_inactive_school_ids(session, context),
         )
     if type(context) is SupportContext:

@@ -189,6 +189,22 @@ def canonical_entity_type(entity_type: str) -> str:
     return key
 
 
+# R2: bulk operations touch many resources of one kind and cannot be confined to unrestricted
+# ones, so a resource-level DENY of the governing permission makes them fail closed.
+_ENTITY_RESOURCE_SCOPES: dict[str, frozenset[str]] = {
+    "ACADEMIC_DEPARTMENT": frozenset({"DEPARTMENT"}),
+    "CAMPUS_BUILDING": frozenset({"CAMPUS"}),
+    "CAMPUS_FLOOR": frozenset({"CAMPUS"}),
+    "CAMPUS_FACILITY": frozenset({"CAMPUS"}),
+}
+
+
+def _require_bulk_unconfined(access, key: str, permission: str, school_id: int) -> None:
+    scopes = _ENTITY_RESOURCE_SCOPES.get(key)
+    if scopes:
+        access.require_unconfined(permission, scopes, school_id)
+
+
 def require_catalogue_access(
     session: Session,
     ctx: AuthContext,
@@ -203,6 +219,7 @@ def require_catalogue_access(
     spec = TEMPLATES.get(entity_type.strip().upper()) if entity_type else None
     if spec is not None:
         access.require(spec["export_permission"], school_id)
+        _require_bulk_unconfined(access, spec["entity_type"], spec["export_permission"], school_id)
     elif not (access.allows("academic.view", school_id) or access.allows("campus.view", school_id)):
         access.require("academic.view", school_id)
     _require_school(session, organization_id, school_id, require_active=False)
@@ -871,7 +888,9 @@ def preview_bulk_import(
     if dup_mode not in DUPLICATE_MODES:
         raise InvalidInput("duplicate_mode must be FAIL_ON_DUPLICATE or SKIP_EXISTING.")
 
-    resolve(session, ctx).require(TEMPLATES[key]["required_permission"], school_id)
+    _access = resolve(session, ctx)
+    _access.require(TEMPLATES[key]["required_permission"], school_id)
+    _require_bulk_unconfined(_access, key, TEMPLATES[key]["required_permission"], school_id)
     _require_school(session, organization_id, school_id, require_active=False)
 
     digest, rows = _parse_csv_bytes(csv_bytes, key, template_version)
@@ -920,7 +939,9 @@ def execute_bulk_import(
         raise InvalidInput("idempotency_key must be 1-64 characters.")
 
     lock_organization(session, organization_id, exclusive=False)  # F-49
-    resolve(session, ctx).require(TEMPLATES[key]["required_permission"], school_id)
+    _access = resolve(session, ctx)
+    _access.require(TEMPLATES[key]["required_permission"], school_id)
+    _require_bulk_unconfined(_access, key, TEMPLATES[key]["required_permission"], school_id)
     _require_school(session, organization_id, school_id, require_active=True)
 
     digest = hashlib.sha256(csv_bytes).hexdigest()
@@ -1080,6 +1101,7 @@ def get_import_batch(
     spec = TEMPLATES.get(batch.entity_type)
     if spec is not None:
         access.require(spec["export_permission"], school_id)
+        _require_bulk_unconfined(access, spec["entity_type"], spec["export_permission"], school_id)
     return batch
 
 
@@ -1097,7 +1119,9 @@ def export_master_data_csv(
     if key not in TEMPLATES:
         raise InvalidInput("Unsupported entity_type.")
     spec = TEMPLATES[key]
-    resolve(session, ctx).require(spec["export_permission"], school_id)
+    _access = resolve(session, ctx)
+    _access.require(spec["export_permission"], school_id)
+    _require_bulk_unconfined(_access, key, spec["export_permission"], school_id)
     _require_school(session, organization_id, school_id, require_active=False)
 
     cols = spec["required_columns"] + spec["optional_columns"]

@@ -570,7 +570,10 @@ def apply_template_in_transaction(
     configuration and a summary of what was created and reused. Nothing references the template afterwards
     except the provenance column ``source_template_version_id``.
     """
-    _require_school(session, ctx, school_id, "academic.manage")  # defence in depth; callers have already done so
+    _, _, _acc = _require_school(session, ctx, school_id, "academic.manage")  # defence in depth; callers have already done so
+    # R2: adopting a template creates departments/streams/classes in bulk; fail closed while any
+    # DEPARTMENT-level restriction of academic.manage is in force.
+    _acc.require_unconfined("academic.manage", ("DEPARTMENT",), school_id)
     tv = session.get(AcademicTemplateVersion, template_version_id)
     if tv is None or tv.status != ACTIVE:
         raise NotFound("Active academic template version not found.")
@@ -808,9 +811,11 @@ def create_academic_config_for_user(
     _validate_half_open(effective_from, effective_to, required_from=True)
 
     with service_transaction(session):
-        _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
+        _, _, _acc = _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
         src_cfg: SchoolAcademicConfig | None = None
         if source_config_id is not None:
+            # R2: cloning copies classes/streams with their departments; fail closed under a DEPARTMENT restriction.
+            _acc.require_unconfined("academic.manage", ("DEPARTMENT",), school_id)
             src_cfg = _require_config(session, organization_id, school_id, source_config_id)
         if source_board_id is not None and session.get(AcademicBoard, source_board_id) is None:
             raise NotFound("Academic board not found.")
@@ -1476,7 +1481,7 @@ def list_academic_years_for_user(
         raise InvalidInput("Invalid academic year status.")
     ctx = _context(session, user_id, organization_id, "academic.year.list", correlation_id)
     with session.begin():
-        org, school, _ = _require_school(session, ctx, school_id, "academic.view")
+        org, school, access = _require_school(session, ctx, school_id, "academic.view")
         q = select(AcademicYear).where(
             AcademicYear.organization_id == organization_id,
             AcademicYear.school_id == school_id,
@@ -1486,13 +1491,15 @@ def list_academic_years_for_user(
         if as_of is not None:
             d = date_value(as_of, "as_of")
             q = q.where(AcademicYear.starts_on <= d, AcademicYear.ends_on >= d)
-        total = session.scalar(select(func.count()).select_from(q.subquery())) or 0
-        rows = session.scalars(
-            q.order_by(AcademicYear.starts_on.desc(), AcademicYear.id.desc())
-            .limit(limit)
-            .offset(offset)
-        ).all()
-        return [_serialize_year(r, school, org) for r in rows], total
+        rows = [
+            r
+            for r in session.scalars(
+                q.order_by(AcademicYear.starts_on.desc(), AcademicYear.id.desc())
+            ).all()
+            if access.allows_resource("academic.view", school_id, "ACADEMIC_YEAR", r.id)
+        ]
+        total = len(rows)
+        return [_serialize_year(r, school, org) for r in rows[offset : offset + limit]], total
 
 
 _RESERVED_CALENDAR_SETTING_KEYS = frozenset(
@@ -1613,7 +1620,8 @@ def get_academic_year_for_user(
 ) -> dict[str, Any]:
     ctx = _context(session, user_id, organization_id, "academic.year.get", correlation_id)
     with session.begin():
-        org, school, _ = _require_school(session, ctx, school_id, "academic.view")
+        org, school, access = _require_school(session, ctx, school_id, "academic.view")
+        access.require_resource("academic.view", school_id, "ACADEMIC_YEAR", year_id)
         year = session.scalar(
             select(AcademicYear).where(
                 AcademicYear.organization_id == organization_id,
@@ -1666,7 +1674,8 @@ def update_academic_year_for_user(
     if session.in_transaction():
         session.rollback()
     with service_transaction(session):
-        org, school, _ = _require_school(session, ctx, school_id, "academic_calendar.manage", lock_school=True)
+        org, school, access = _require_school(session, ctx, school_id, "academic_calendar.manage", lock_school=True)
+        access.require_resource("academic_calendar.manage", school_id, "ACADEMIC_YEAR", year_id)
         year = _require_year(session, organization_id, school_id, year_id, for_update=True)
         _check_version(year, expected_row_version, "AcademicYear")
         if year.status in (CLOSED, ARCHIVED):
@@ -1804,7 +1813,8 @@ def transition_academic_year_for_user(
     if session.in_transaction():
         session.rollback()
     with service_transaction(session):
-        org, school, _ = _require_school(session, ctx, school_id, "academic_calendar.manage", lock_school=True)
+        org, school, access = _require_school(session, ctx, school_id, "academic_calendar.manage", lock_school=True)
+        access.require_resource("academic_calendar.manage", school_id, "ACADEMIC_YEAR", year_id)
         year = _require_year(session, organization_id, school_id, year_id, for_update=True)
         _check_version(year, expected_row_version, "AcademicYear")
         now = session.scalar(select(UTC_NOW))
@@ -1849,7 +1859,8 @@ def list_terms_for_user(
 ) -> list[AcademicTerm]:
     ctx = _context(session, user_id, organization_id, "academic.term.list", correlation_id)
     with session.begin():
-        _require_school(session, ctx, school_id, "academic.view")
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic.view")
+        _acc.require_resource("academic.view", school_id, "ACADEMIC_YEAR", year_id)  # R2 resource scope
         _require_year(session, organization_id, school_id, year_id)
         return list(
             session.scalars(
@@ -1886,7 +1897,8 @@ def create_term_for_user(
     _validate_closed_interval(starts_on, ends_on, "academic_term")
 
     with service_transaction(session):
-        _require_school(session, ctx, school_id, "academic_calendar.manage", lock_school=True)
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic_calendar.manage", lock_school=True)
+        _acc.require_resource("academic_calendar.manage", school_id, "ACADEMIC_YEAR", year_id)  # R2 resource scope
         year = _require_year(session, organization_id, school_id, year_id, for_update=True)
         if year.status in (CLOSED, ARCHIVED):
             raise Conflict("Cannot add terms to a closed or archived academic year.")
@@ -1942,7 +1954,8 @@ def update_term_for_user(
     if session.in_transaction():
         session.rollback()
     with service_transaction(session):
-        _require_school(session, ctx, school_id, "academic_calendar.manage", lock_school=True)
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic_calendar.manage", lock_school=True)
+        _acc.require_resource("academic_calendar.manage", school_id, "ACADEMIC_YEAR", year_id)  # R2 resource scope
         year = _require_year(session, organization_id, school_id, year_id, for_update=True)
         if year.status in (CLOSED, ARCHIVED):
             raise Conflict("Cannot modify terms of a closed or archived academic year.")
@@ -2011,7 +2024,8 @@ def list_calendar_entries_for_user(
 ) -> list[AcademicCalendarEntry]:
     ctx = _context(session, user_id, organization_id, "academic.calendar.list", correlation_id)
     with session.begin():
-        _require_school(session, ctx, school_id, "academic.view")
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic.view")
+        _acc.require_resource("academic.view", school_id, "ACADEMIC_YEAR", year_id)  # R2 resource scope
         _require_year(session, organization_id, school_id, year_id)
         return list(
             session.scalars(
@@ -2085,7 +2099,8 @@ def create_calendar_entry_for_user(
     clean_desc = text_value(description, "description", 500) if description else None
 
     with service_transaction(session):
-        _require_school(session, ctx, school_id, "academic_calendar.manage", lock_school=True)
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic_calendar.manage", lock_school=True)
+        _acc.require_resource("academic_calendar.manage", school_id, "ACADEMIC_YEAR", year_id)  # R2 resource scope
         year = _require_year(session, organization_id, school_id, year_id, for_update=True)
         if year.status in (CLOSED, ARCHIVED):
             raise Conflict("Cannot add calendar entries to a closed or archived academic year.")
@@ -2165,7 +2180,8 @@ def update_calendar_entry_for_user(
     if session.in_transaction():
         session.rollback()
     with service_transaction(session):
-        _require_school(session, ctx, school_id, "academic_calendar.manage", lock_school=True)
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic_calendar.manage", lock_school=True)
+        _acc.require_resource("academic_calendar.manage", school_id, "ACADEMIC_YEAR", year_id)  # R2 resource scope
         year = _require_year(session, organization_id, school_id, year_id, for_update=True)
         if year.status in (CLOSED, ARCHIVED):
             raise Conflict("Cannot modify calendar entries of a closed or archived academic year.")
@@ -2255,8 +2271,8 @@ def list_departments_for_user(
 ) -> list[AcademicDepartment]:
     ctx = _context(session, user_id, organization_id, "academic.department.list", correlation_id)
     with session.begin():
-        _require_school(session, ctx, school_id, "academic.view")
-        return list(
+        _, _, access = _require_school(session, ctx, school_id, "academic.view")
+        rows = list(
             session.scalars(
                 select(AcademicDepartment)
                 .where(
@@ -2266,6 +2282,11 @@ def list_departments_for_user(
                 .order_by(AcademicDepartment.display_order, AcademicDepartment.id)
             ).all()
         )
+        return [
+            d
+            for d in rows
+            if access.allows_resource("academic.view", school_id, "DEPARTMENT", d.id)
+        ]
 
 
 def create_department_for_user(
@@ -2335,7 +2356,8 @@ def update_department_for_user(
     if session.in_transaction():
         session.rollback()
     with service_transaction(session):
-        _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
+        _, _, access = _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
+        access.require_resource("academic.manage", school_id, "DEPARTMENT", department_id)
         dept = session.scalar(
             select(AcademicDepartment)
             .where(
@@ -2380,9 +2402,9 @@ def list_streams_for_user(
 ) -> list[AcademicStream]:
     ctx = _context(session, user_id, organization_id, "academic.stream.list", correlation_id)
     with session.begin():
-        _require_school(session, ctx, school_id, "academic.view")
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic.view")
         _require_config(session, organization_id, school_id, config_id)
-        return list(
+        _rows = list(
             session.scalars(
                 select(AcademicStream)
                 .where(
@@ -2393,6 +2415,8 @@ def list_streams_for_user(
                 .order_by(AcademicStream.display_order, AcademicStream.id)
             ).all()
         )
+        _hidden = _acc.resource_denied_ids("academic.view", "DEPARTMENT", school_id)  # R2
+        return [r for r in _rows if r.department_id not in _hidden]
 
 
 def create_stream_for_user(
@@ -2415,11 +2439,12 @@ def create_stream_for_user(
     code = code_value(stream_code, "stream_code", 40)
     clean_name = text_value(name, "name", 160)
     with _joined_or_owned_transaction(session, in_transaction_ctx is not None):
-        _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
         cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
         _assert_config_mutable(cfg, structural=True)
         dept_snap: str | None = None
         if department_id is not None:
+            _acc.require_resource("academic.manage", school_id, "DEPARTMENT", department_id)  # R2
             dept_snap = _require_active_department(session, organization_id, school_id, department_id).name
         if session.scalar(
             select(AcademicStream.id).where(
@@ -2459,7 +2484,7 @@ def update_stream_for_user(
     if session.in_transaction():
         session.rollback()
     with service_transaction(session):
-        _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
         cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
         _assert_config_mutable(cfg, structural=True)
         lineage = lineage_problems(session, cfg)
@@ -2473,12 +2498,15 @@ def update_stream_for_user(
         )
         if stream is None:
             raise NotFound("Academic stream not found.")
+        if stream.department_id is not None:
+            _acc.require_resource("academic.manage", school_id, "DEPARTMENT", stream.department_id)  # R2
         _check_version(stream, expected_row_version, "AcademicStream")
         before = {"name": stream.name, "department_id": stream.department_id, "display_order": stream.display_order, "status": stream.status}
         if name is not _UNCHANGED:
             stream.name = text_value(name, "name", 160)
         if department_id is not _UNCHANGED:
             if department_id is not None:
+                _acc.require_resource("academic.manage", school_id, "DEPARTMENT", department_id)  # R2
                 dept = _require_active_department(session, organization_id, school_id, department_id)
                 stream.department_name_snapshot = dept.name
             else:
@@ -2613,7 +2641,7 @@ def list_classes_for_user(
     *, as_of: date | None = None, correlation_id: str | None = None) -> list[AcademicClass]:
     ctx = _context(session, user_id, organization_id, "academic.class.list", correlation_id)
     with session.begin():
-        _require_school(session, ctx, school_id, "academic.view")
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic.view")
         _require_config(session, organization_id, school_id, config_id)
         q = select(AcademicClass).where(
             AcademicClass.organization_id == organization_id,
@@ -2622,7 +2650,12 @@ def list_classes_for_user(
         )
         if as_of is not None:
             q = q.where(*_as_of_clause(AcademicClass, as_of))
-        return list(session.scalars(q.order_by(AcademicClass.display_order, AcademicClass.id)).all())
+        _hidden = _acc.resource_denied_ids("academic.view", "DEPARTMENT", school_id)  # R2
+        return [
+            r
+            for r in session.scalars(q.order_by(AcademicClass.display_order, AcademicClass.id)).all()
+            if r.department_id not in _hidden
+        ]
 
 
 def create_class_for_user(
@@ -2639,7 +2672,7 @@ def create_class_for_user(
     clean_name = text_value(name, "name", 160)
     _validate_half_open(effective_from, effective_to)
     with _joined_or_owned_transaction(session, in_transaction_ctx is not None):
-        _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
         cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
         _assert_config_mutable(cfg, structural=True)
         if level_id is not None:
@@ -2657,6 +2690,7 @@ def create_class_for_user(
                 raise InvalidInput("Inactive academic level cannot be assigned.")
         dept_snap: str | None = None
         if department_id is not None:
+            _acc.require_resource("academic.manage", school_id, "DEPARTMENT", department_id)  # R2
             dept_snap = _require_active_department(session, organization_id, school_id, department_id).name
         if session.scalar(
             select(AcademicClass.id).where(
@@ -2691,7 +2725,7 @@ def update_class_for_user(
     if session.in_transaction():
         session.rollback()
     with service_transaction(session):
-        org, school, _ = _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
+        org, school, _acc = _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
         cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
         _assert_config_mutable(cfg, structural=True)
         lineage = lineage_problems(session, cfg)
@@ -2705,6 +2739,8 @@ def update_class_for_user(
         )
         if cls is None:
             raise NotFound("Academic class not found.")
+        if cls.department_id is not None:
+            _acc.require_resource("academic.manage", school_id, "DEPARTMENT", cls.department_id)  # R2
         _check_version(cls, expected_row_version, "AcademicClass")
         before = {"name": cls.name, "level_id": cls.level_id, "department_id": cls.department_id, "allows_streams": cls.allows_streams, "status": cls.status, "display_order": cls.display_order, "effective_from": cls.effective_from, "effective_to": cls.effective_to}
         if name is not _UNCHANGED:
@@ -2726,6 +2762,7 @@ def update_class_for_user(
             cls.level_id = level_id
         if department_id is not _UNCHANGED:
             if department_id is not None:
+                _acc.require_resource("academic.manage", school_id, "DEPARTMENT", department_id)  # R2
                 dept = _require_active_department(session, organization_id, school_id, department_id)
                 cls.department_name_snapshot = dept.name
             else:
@@ -2770,7 +2807,7 @@ def list_sections_for_user(
     *, class_id: int | None = None, as_of: date | None = None, correlation_id: str | None = None) -> list[AcademicSection]:
     ctx = _context(session, user_id, organization_id, "academic.section.list", correlation_id)
     with session.begin():
-        _require_school(session, ctx, school_id, "academic.view")
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic.view")
         _require_config(session, organization_id, school_id, config_id)
         q = select(AcademicSection).where(
             AcademicSection.organization_id == organization_id,
@@ -2781,7 +2818,20 @@ def list_sections_for_user(
             q = q.where(AcademicSection.class_id == class_id)
         if as_of is not None:
             q = q.where(*_as_of_clause(AcademicSection, as_of))
-        return list(session.scalars(q.order_by(AcademicSection.class_id, AcademicSection.display_order, AcademicSection.id)).all())
+        _hidden = _acc.resource_denied_ids("academic.view", "DEPARTMENT", school_id)  # R2
+        _rows = list(session.scalars(q.order_by(AcademicSection.class_id, AcademicSection.display_order, AcademicSection.id)).all())
+        if _hidden:
+            _blocked = set(
+                session.scalars(
+                    select(AcademicClass.id).where(
+                        AcademicClass.organization_id == organization_id,
+                        AcademicClass.school_id == school_id,
+                        AcademicClass.department_id.in_(_hidden),
+                    )
+                ).all()
+            )
+            _rows = [r for r in _rows if r.class_id not in _blocked]
+        return _rows
 
 
 def create_section_for_user(
@@ -2800,7 +2850,7 @@ def create_section_for_user(
     if capacity is not None and capacity < 1:
         raise InvalidInput("capacity must be at least 1.")
     with _joined_or_owned_transaction(session, in_transaction_ctx is not None):
-        _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
         cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
         _assert_config_mutable(cfg, structural=True)
         cls = session.scalar(
@@ -2813,6 +2863,8 @@ def create_section_for_user(
         )
         if cls is None:
             raise NotFound("Academic class not found in this configuration.")
+        if cls.department_id is not None:
+            _acc.require_resource("academic.manage", school_id, "DEPARTMENT", cls.department_id)  # R2
         if cls.status != ACTIVE:
             raise InvalidInput("Inactive academic class cannot receive new sections.")
         if stream_id is not None:
@@ -2864,7 +2916,7 @@ def update_section_for_user(
     if session.in_transaction():
         session.rollback()
     with service_transaction(session):
-        _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
+        _o, _s, _acc = _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
         cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
         _assert_config_mutable(cfg, structural=True)
         lineage = lineage_problems(session, cfg)
@@ -2878,6 +2930,15 @@ def update_section_for_user(
         )
         if section is None:
             raise NotFound("Academic section not found.")
+        _sec_dept = session.scalar(
+            select(AcademicClass.department_id).where(
+                AcademicClass.organization_id == organization_id,
+                AcademicClass.school_id == school_id,
+                AcademicClass.id == section.class_id,
+            )
+        )
+        if _sec_dept is not None:
+            _acc.require_resource("academic.manage", school_id, "DEPARTMENT", _sec_dept)  # R2
         _check_version(section, expected_row_version, "AcademicSection")
         before = {"name": section.name, "stream_id": section.stream_id, "capacity": section.capacity, "status": section.status, "display_order": section.display_order, "effective_from": section.effective_from, "effective_to": section.effective_to}
         if name is not _UNCHANGED:

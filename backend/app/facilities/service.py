@@ -90,6 +90,9 @@ def _require_campus_read(session: Session, ctx: AuthContext, organization_id: in
         raise NotFound("Campus not found.")
     access = resolve(session, ctx)
     if ctx.scope is ScopeType.TENANT and access.allows("campus.view"):
+        # R2: Campus-keyed route has no School context; any School-keyed CAMPUS DENY fails closed.
+        if access.resource_denied_anywhere("campus.view", "CAMPUS", campus_id):
+            raise AccessDenied("Not permitted: campus.view on this Campus.")
         return campus
     if campus.status != ACTIVE:
         raise Conflict("Campus is not active; its facilities are not operationally available.")
@@ -98,9 +101,9 @@ def _require_campus_read(session: Session, ctx: AuthContext, organization_id: in
         ws_school_id = next(iter(ctx.school_ids))
         if ws_school_id not in current:
             raise AccessDenied("Campus is not currently assigned to the active School workspace.")
-        access.require("campus.view", ws_school_id)
+        access.require_resource("campus.view", ws_school_id, "CAMPUS", campus_id)
         return campus
-    if any(access.allows("campus.view", sid) for sid in current):
+    if any(access.allows_resource("campus.view", sid, "CAMPUS", campus_id) for sid in current):
         return campus
     raise AccessDenied("Not permitted: campus.view on a School currently using this Campus.")
 
@@ -144,20 +147,22 @@ def _require_campus_manage(
                 access.allows("campus.manage_shared")
                 or (
                     _is_campus_administrator(session, organization_id, campus_id, ctx.actor_user_id)
-                    and access.allows("campus.manage", ws_school_id)
+                    and access.allows_resource("campus.manage", ws_school_id, "CAMPUS", campus_id)
                 )
             ):
                 raise AccessDenied("Shared Campus facility management requires CampusAdministrator delegation or campus.manage_shared.")
         else:
-            access.require("campus.manage", ws_school_id)
+            access.require_resource("campus.manage", ws_school_id, "CAMPUS", campus_id)
         return campus
 
     if access.allows("campus.manage"):
+        if access.resource_denied_anywhere("campus.manage", "CAMPUS", campus_id):
+            raise AccessDenied("Not permitted: campus.manage on this Campus.")
         return campus
     if len(active_schools) > 1:
         if access.allows("campus.manage_shared") or (
             _is_campus_administrator(session, organization_id, campus_id, ctx.actor_user_id)
-            and any(access.allows("campus.manage", sid) for sid in active_schools)
+            and any(access.allows_resource("campus.manage", sid, "CAMPUS", campus_id) for sid in active_schools)
         ):
             return campus
         raise AccessDenied("Not permitted: campus.manage_shared or CampusAdministrator delegation.")
@@ -166,7 +171,7 @@ def _require_campus_manage(
         sch = session.get(School, sid)
         if sch is None or sch.status != ACTIVE:
             raise Conflict("Inactive School cannot mutate Campus facilities.")
-        access.require("campus.manage", sid)
+        access.require_resource("campus.manage", sid, "CAMPUS", campus_id)
         return campus
     access.require("campus.manage")
     return campus

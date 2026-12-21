@@ -255,18 +255,18 @@ def test_preflight_reads_a_disposable_database_without_changing_it(
     from tests.test_db_migrations import HEAD, _head_config, _reset_disposable_schema
 
     config = _head_config(migrator_test_settings)
-    _reset_disposable_schema(migrator_engine)  # an unused authorization clock can be downgraded
+    # Test the original historical behind state (0034) by upgrading an empty schema directly to
+    # 0034 first — avoiding downgrade across immutable activated migration 0044 (whose downgrade
+    # has a known FK-ordering defect: deletes seeded permissions before dropping
+    # role_template_permission). Backup restoration remains the approved recovery mechanism.
+    _reset_disposable_schema(migrator_engine)
+    command.upgrade(config, "0034")
+    assert read_database_revisions() == ["0034"]
+    assert main([]) == 2  # behind: an upgrade is pending, nothing was changed
+    assert main(["--allow-behind"]) == 0
+    assert read_database_revisions() == ["0034"]
+
     command.upgrade(config, "head")
     assert read_database_revisions() == [HEAD]
     assert classify(read_database_revisions()).compatibility is Compatibility.CURRENT
     assert main([]) == 0
-
-    command.downgrade(config, "0034")
-    try:
-        assert read_database_revisions() == ["0034"]
-        assert main([]) == 2  # behind: an upgrade is pending, nothing was changed
-        assert main(["--allow-behind"]) == 0
-        assert read_database_revisions() == ["0034"]
-    finally:
-        command.upgrade(config, "head")
-    assert read_database_revisions() == [HEAD]

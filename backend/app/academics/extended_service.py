@@ -1845,7 +1845,8 @@ def _void_historical(
     can be recorded in its place. Only historical records, only by a School administrator."""
     lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
     _enforce_school_ctx(ctx, school_id)
-    resolve(session, ctx).require("academic_calendar.manage" if kind == "working_pattern" else "academic.manage", school_id)
+    _acc = resolve(session, ctx)
+    _acc.require("academic_calendar.manage" if kind == "working_pattern" else "academic.manage", school_id)
     _require_historical_authority(session, ctx, school_id)
     _require_school(session, organization_id, school_id, require_active=True)
     reason = _clean_historical_reason(change_reason)
@@ -1856,6 +1857,8 @@ def _void_historical(
     )
     if row is None:
         raise NotFound("Record not found.")
+    if kind == "working_pattern" and getattr(row, "academic_year_id", None) is not None:
+        _acc.require_resource("academic_calendar.manage", school_id, "ACADEMIC_YEAR", row.academic_year_id)  # R2
     if row.row_version != expected_row_version:
         raise Conflict("Record was modified concurrently.")
     if not row.is_historical:
@@ -1905,10 +1908,13 @@ def list_working_patterns(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int
 ) -> list[SchoolWorkingPattern]:
     _enforce_school_ctx(ctx, school_id)
-    resolve(session, ctx).require("academic.view", school_id)
+    _acc = resolve(session, ctx)
+    _acc.require("academic.view", school_id)
     _require_school(session, organization_id, school_id, require_active=False)
-    return list(
-        session.scalars(
+    _hidden = _acc.resource_denied_ids("academic.view", "ACADEMIC_YEAR", school_id)  # R2
+    return [
+        p
+        for p in session.scalars(
             select(SchoolWorkingPattern)
             .where(
                 SchoolWorkingPattern.organization_id == organization_id,
@@ -1916,7 +1922,8 @@ def list_working_patterns(
             )
             .order_by(SchoolWorkingPattern.effective_from.desc(), SchoolWorkingPattern.id.desc())
         ).all()
-    )
+        if p.academic_year_id not in _hidden
+    ]
 
 
 def create_working_pattern(
@@ -1941,7 +1948,10 @@ def create_working_pattern(
 ) -> SchoolWorkingPattern:
     lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
     _enforce_school_ctx(ctx, school_id)
-    resolve(session, ctx).require("academic_calendar.manage", school_id)
+    _acc = resolve(session, ctx)
+    _acc.require("academic_calendar.manage", school_id)
+    if academic_year_id is not None:
+        _acc.require_resource("academic_calendar.manage", school_id, "ACADEMIC_YEAR", academic_year_id)  # R2
     school = _require_school(session, organization_id, school_id, require_active=True)
     clean_historical_reason = None
     if historical:
@@ -2034,7 +2044,8 @@ def activate_working_pattern(
 ) -> SchoolWorkingPattern:
     lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
     _enforce_school_ctx(ctx, school_id)
-    resolve(session, ctx).require("academic_calendar.manage", school_id)
+    _acc = resolve(session, ctx)
+    _acc.require("academic_calendar.manage", school_id)
     _require_school(session, organization_id, school_id, require_active=True)
 
     row = session.scalar(
@@ -2048,6 +2059,8 @@ def activate_working_pattern(
     )
     if row is None:
         raise NotFound("Working pattern not found.")
+    if row.academic_year_id is not None:
+        _acc.require_resource("academic_calendar.manage", school_id, "ACADEMIC_YEAR", row.academic_year_id)  # R2
     if row.row_version != expected_row_version:
         raise Conflict("Working pattern was modified concurrently.")
     if row.status != DRAFT:
@@ -2136,7 +2149,10 @@ def update_working_pattern(
 ) -> SchoolWorkingPattern:
     lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
     _enforce_school_ctx(ctx, school_id)
-    resolve(session, ctx).require("academic_calendar.manage", school_id)
+    _acc = resolve(session, ctx)
+    _acc.require("academic_calendar.manage", school_id)
+    if academic_year_id is not None:
+        _acc.require_resource("academic_calendar.manage", school_id, "ACADEMIC_YEAR", academic_year_id)  # R2
     school = _require_school(session, organization_id, school_id, require_active=True)
     if (clear_effective_to and effective_to is not None) or (clear_campus and campus_id is not None) or (
         clear_academic_year and academic_year_id is not None
@@ -2154,6 +2170,8 @@ def update_working_pattern(
     )
     if row is None:
         raise NotFound("Working pattern not found.")
+    if row.academic_year_id is not None:
+        _acc.require_resource("academic_calendar.manage", school_id, "ACADEMIC_YEAR", row.academic_year_id)  # R2
     if row.row_version != expected_row_version:
         raise Conflict("Working pattern was modified concurrently.")
     if row.status != DRAFT:
@@ -2227,7 +2245,8 @@ def retire_working_pattern(
 ) -> SchoolWorkingPattern:
     lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
     _enforce_school_ctx(ctx, school_id)
-    resolve(session, ctx).require("academic_calendar.manage", school_id)
+    _acc = resolve(session, ctx)
+    _acc.require("academic_calendar.manage", school_id)
     _require_school(session, organization_id, school_id, require_active=True)
 
     row = session.scalar(
@@ -2241,6 +2260,8 @@ def retire_working_pattern(
     )
     if row is None:
         raise NotFound("Working pattern not found.")
+    if row.academic_year_id is not None:
+        _acc.require_resource("academic_calendar.manage", school_id, "ACADEMIC_YEAR", row.academic_year_id)  # R2
     if row.row_version != expected_row_version:
         raise Conflict("Working pattern was modified concurrently.")
     school = _require_school(session, organization_id, school_id)
@@ -2601,7 +2622,8 @@ def resolve_working_day_and_shifts(
 ) -> dict[str, Any]:
     """Deterministic working-day & operating-window resolution (SCH-027)."""
     _enforce_school_ctx(ctx, school_id)
-    resolve(session, ctx).require("academic.view", school_id)
+    _acc = resolve(session, ctx)
+    _acc.require("academic.view", school_id)
     school = _require_school(session, organization_id, school_id, require_active=False)
     org = session.get(Organization, organization_id)
     tz_name = school.timezone or (org.timezone if org is not None else "Asia/Kolkata")
@@ -2638,6 +2660,8 @@ def resolve_working_day_and_shifts(
         if yr is not None:
             academic_year_id = yr.id
 
+    if academic_year_id is not None:
+        _acc.require_resource("academic.view", school_id, "ACADEMIC_YEAR", academic_year_id)  # R2
     if campus_id is not None:
         campus_assignments = list(
             session.scalars(

@@ -220,13 +220,17 @@ def list_campus_associations(
     include_retired: bool = False,
 ) -> list[AcademicCampusAssociation]:
     _enforce_school_ctx(ctx, school_id)
-    resolve(session, ctx).require("academic.view", school_id)
+    access = resolve(session, ctx)
+    access.require("academic.view", school_id)
     _require_config(session, organization_id, school_id, config_id)
     stmt = select(AcademicCampusAssociation).where(
         AcademicCampusAssociation.organization_id == organization_id,
         AcademicCampusAssociation.school_id == school_id,
         AcademicCampusAssociation.config_id == config_id,
     )
+    hidden = access.resource_denied_ids("campus.view", "CAMPUS", school_id)  # R2 campus scope
+    if hidden:
+        stmt = stmt.where(AcademicCampusAssociation.campus_id.not_in(hidden))
     if not include_retired:
         stmt = stmt.where(AcademicCampusAssociation.status == ACTIVE)
     return list(session.scalars(stmt.order_by(AcademicCampusAssociation.id)).all())
@@ -254,6 +258,7 @@ def create_campus_association(
     access = resolve(session, ctx)
     access.require("academic.manage", school_id)
     access.require("campus.view", school_id)
+    access.require_resource("campus.view", school_id, "CAMPUS", campus_id)  # R2 campus scope
     _require_school(session, organization_id, school_id, require_active=True)
 
     cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
@@ -366,6 +371,7 @@ def update_campus_association(
     )
     if row is None:
         raise NotFound("Academic Campus association not found.")
+    access.require_resource("campus.view", school_id, "CAMPUS", row.campus_id)  # R2 campus scope
     if row.row_version != expected_row_version:
         raise Conflict("Academic Campus association was modified concurrently.")
     if row.status != ACTIVE:
@@ -445,6 +451,7 @@ def retire_campus_association(
     )
     if row is None:
         raise NotFound("Academic Campus association not found.")
+    access.require_resource("campus.view", school_id, "CAMPUS", row.campus_id)  # R2 campus scope
     if row.row_version != expected_row_version:
         raise Conflict("Academic Campus association was modified concurrently.")
     if row.status != ACTIVE:
@@ -470,13 +477,17 @@ def list_facility_associations(
     include_retired: bool = False,
 ) -> list[AcademicFacilityAssociation]:
     _enforce_school_ctx(ctx, school_id)
-    resolve(session, ctx).require("academic.view", school_id)
+    access = resolve(session, ctx)
+    access.require("academic.view", school_id)
     _require_config(session, organization_id, school_id, config_id)
     stmt = select(AcademicFacilityAssociation).where(
         AcademicFacilityAssociation.organization_id == organization_id,
         AcademicFacilityAssociation.school_id == school_id,
         AcademicFacilityAssociation.config_id == config_id,
     )
+    hidden = access.resource_denied_ids("campus.view", "CAMPUS", school_id)  # R2 campus scope
+    if hidden:
+        stmt = stmt.where(AcademicFacilityAssociation.campus_id.not_in(hidden))
     if not include_retired:
         stmt = stmt.where(AcademicFacilityAssociation.status == ACTIVE)
     return list(session.scalars(stmt.order_by(AcademicFacilityAssociation.id)).all())
@@ -505,6 +516,7 @@ def create_facility_association(
     access = resolve(session, ctx)
     access.require("academic.manage", school_id)
     access.require("campus.view", school_id)
+    access.require_resource("campus.view", school_id, "CAMPUS", campus_id)  # R2 campus scope
     _require_school(session, organization_id, school_id, require_active=True)
 
     cfg = _require_config(session, organization_id, school_id, config_id, for_update=True)
@@ -626,6 +638,7 @@ def update_facility_association(
     )
     if row is None:
         raise NotFound("Academic facility association not found.")
+    access.require_resource("campus.view", school_id, "CAMPUS", row.campus_id)  # R2 campus scope
     if row.row_version != expected_row_version:
         raise Conflict("Academic facility association was modified concurrently.")
     if row.status != ACTIVE:
@@ -705,6 +718,7 @@ def retire_facility_association(
     )
     if row is None:
         raise NotFound("Academic facility association not found.")
+    access.require_resource("campus.view", school_id, "CAMPUS", row.campus_id)  # R2 campus scope
     if row.row_version != expected_row_version:
         raise Conflict("Academic facility association was modified concurrently.")
     if row.status != ACTIVE:
@@ -764,6 +778,7 @@ def end_association_applicability(
     )
     if row is None:
         raise NotFound("Academic association not found.")
+    access.require_resource("campus.view", school_id, "CAMPUS", row.campus_id)  # R2 campus scope
     if row.row_version != expected_row_version:
         raise Conflict("Academic association was modified concurrently.")
     if row.status != ACTIVE:
@@ -1139,7 +1154,8 @@ def list_capacity_plans(
     include_history: bool = False,
 ) -> list[AcademicCapacityPlan]:
     _enforce_school_ctx(ctx, school_id)
-    resolve(session, ctx).require("academic.view", school_id)
+    _access = resolve(session, ctx)
+    _access.require("academic.view", school_id)
     _require_school(session, organization_id, school_id, require_active=False)
     stmt = select(AcademicCapacityPlan).where(
         AcademicCapacityPlan.organization_id == organization_id,
@@ -1147,6 +1163,9 @@ def list_capacity_plans(
     )
     if academic_year_id is not None:
         stmt = stmt.where(AcademicCapacityPlan.academic_year_id == academic_year_id)
+    _hidden = _access.resource_denied_ids("academic.view", "ACADEMIC_YEAR", school_id)  # R2
+    if _hidden:
+        stmt = stmt.where(AcademicCapacityPlan.academic_year_id.not_in(_hidden))
     if not include_history:
         stmt = stmt.where(AcademicCapacityPlan.status.in_((DRAFT, PENDING_APPROVAL, APPROVED)))
     return list(session.scalars(stmt.order_by(AcademicCapacityPlan.id)).all())
@@ -1919,7 +1938,9 @@ def resolve_academic_capacity(
     (F-19); final Admissions enforcement remains a Product Owner decision (P-3).
     """
     _enforce_school_ctx(ctx, school_id)
-    resolve(session, ctx).require("academic.view", school_id)
+    _access = resolve(session, ctx)
+    _access.require("academic.view", school_id)
+    _access.require_resource("academic.view", school_id, "ACADEMIC_YEAR", academic_year_id)  # R2
     school_row = _require_school(session, organization_id, school_id, require_active=False)
 
     yr = session.scalar(

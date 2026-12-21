@@ -143,6 +143,14 @@ def test_chains_end_together_and_never_lengthen(sessions: Sessions, world) -> No
     second = make_person(sessions, tenant, "second")
     third = make_person(sessions, tenant, "third")
     passing_on = make_role(sessions, tenant, "PASS", ["role.assign", "school.view"])
+    # Under RBAC-IMPL-002 (DEC-RBAC-002), delegating role.assign requires access_admin.manage.
+    sql(
+        sessions,
+        "INSERT INTO role_permission (organization_id, role_id, permission_id, grant_status, row_version, created_at, updated_at) "
+        "SELECT :o, :r, id, 'ACTIVE', 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) FROM permission WHERE code = 'access_admin.manage'",
+        o=tenant.organization.id,
+        r=source.role_id,
+    )
     give(sessions, boss.context, second, passing_on, ends_at=_soon(days=1))
     with pytest.raises(AccessDenied, match="must end no later"):
         give(sessions, second.context, third, viewer, ends_at=_soon(days=1, hours=1))

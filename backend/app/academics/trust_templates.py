@@ -601,7 +601,8 @@ def preview_adoption(
     code = code_value(config_code, "config_code", 40)
     _validate_half_open(effective_from, effective_to, required_from=True)
     with service_transaction(session):
-        _require_school(session, ctx, school_id, "academic.manage")
+        _, _, _acc = _require_school(session, ctx, school_id, "academic.manage")
+        _acc.require_unconfined("academic.manage", ("DEPARTMENT",), school_id)  # R2 fail-closed bulk path
         tmpl, tv = _version_for_adoption(session, organization_id, template_version_id)
         clean, errors = check_structure(tv.structure_json)
         result: dict[str, Any] = {
@@ -633,7 +634,8 @@ def adopt_template(
     clean_name = text_value(name, "name", 160)
     _validate_half_open(effective_from, effective_to, required_from=True)
     with service_transaction(session):
-        _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
+        _, _, _acc = _require_school(session, ctx, school_id, "academic.manage", lock_school=True)
+        _acc.require_unconfined("academic.manage", ("DEPARTMENT",), school_id)  # R2 fail-closed bulk path
         _version_for_adoption(session, organization_id, template_version_id)
         cfg, summary = apply_template_in_transaction(
             session, ctx, user_id, organization_id, school_id, template_version_id=template_version_id,

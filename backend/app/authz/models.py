@@ -389,3 +389,109 @@ class AuthorizationClockRow(Base):
     id: Mapped[int] = mapped_column(TINYINT(unsigned=True), primary_key=True, autoincrement=False)
     started_through: Mapped[datetime] = mapped_column(INSTANT)
     ended_through: Mapped[datetime] = mapped_column(INSTANT)
+
+
+class UserPermissionOverride(Tracked, Base):
+    """Individual per-member permission ALLOW addition or DENY restriction (RBAC-012 / RBAC-013).
+
+    Supports TENANT, SCHOOL, and extensible resource-level scopes (CAMPUS, DEPARTMENT,
+    ACADEMIC_YEAR). Explicit DENY always overrides role grants, individual ALLOW additions,
+    and future delegations at the same or narrower scope (DEC-RBAC-004).
+    """
+
+    __tablename__ = "user_permission_override"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "membership_id"],
+            ["organization_membership.organization_id", "organization_membership.id"],
+            name="fk_user_perm_override_membership",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "school_id"],
+            ["school.organization_id", "school.id"],
+            name="fk_user_perm_override_school",
+        ),
+        UniqueConstraint("organization_id", "id", name="uq_user_perm_override_org_id"),
+        UniqueConstraint(
+            "organization_id",
+            "membership_id",
+            "permission_id",
+            "live_scope_key",
+            name="uq_user_perm_override_live",
+        ),
+        CheckConstraint("effect IN ('ALLOW', 'DENY')", name="effect"),
+        CheckConstraint(
+            "scope_type IN ('TENANT', 'SCHOOL', 'CAMPUS', 'DEPARTMENT', 'ACADEMIC_YEAR')",
+            name="scope_type",
+        ),
+        CheckConstraint(
+            "(scope_type = 'TENANT' AND school_id IS NULL AND resource_id IS NULL)"
+            " OR (scope_type = 'SCHOOL' AND school_id IS NOT NULL AND resource_id IS NULL)"
+            " OR (scope_type IN ('CAMPUS', 'DEPARTMENT', 'ACADEMIC_YEAR')"
+            " AND school_id IS NOT NULL AND resource_id IS NOT NULL)",
+            name="scope_shape",
+        ),
+        CheckConstraint("status IN ('ACTIVE', 'REVOKED')", name="status"),
+        CheckConstraint("ends_at IS NULL OR ends_at > starts_at", name="period"),
+        CheckConstraint("(status = 'REVOKED') = (revoked_at IS NOT NULL)", name="revoked"),
+        CheckConstraint("CHAR_LENGTH(TRIM(reason)) > 0", name="reason_not_blank"),
+        Index("ix_user_perm_override_member", "organization_id", "membership_id", "status"),
+        Index("ix_user_perm_override_school", "organization_id", "school_id", "status"),
+        TABLE_OPTIONS,
+    )
+
+    organization_id: Mapped[int] = mapped_column(ID, ForeignKey("organization.id"))
+    membership_id: Mapped[int] = mapped_column(ID)
+    permission_id: Mapped[int] = mapped_column(ID, ForeignKey("permission.id"))
+    effect: Mapped[str] = mapped_column(STATUS)
+    scope_type: Mapped[str] = mapped_column(STATUS)
+    school_id: Mapped[int | None] = mapped_column(ID)
+    resource_id: Mapped[int | None] = mapped_column(ID)
+    status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
+    starts_at: Mapped[datetime] = mapped_column(INSTANT)
+    ends_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    reason: Mapped[str] = mapped_column(String(500))
+    granted_by_user_id: Mapped[int] = mapped_column(ID, ForeignKey("user_account.id"))
+    granted_by_source_assignment_id: Mapped[int | None] = mapped_column(ID)
+    revoked_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    revoked_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    revocation_reason: Mapped[str | None] = mapped_column(String(500))
+    live_scope_key: Mapped[str | None] = mapped_column(
+        String(80),
+        Computed(
+            "IF(status = 'ACTIVE', CONCAT(scope_type, ':', IFNULL(school_id, 0), ':', "
+            "IFNULL(resource_id, 0), ':', effect), NULL)",
+            persisted=True,
+        ),
+    )
+
+
+class RbacSodRule(Tracked, Base):
+    """Configurable separation-of-duties rule evaluated across combined user access (RBAC-024).
+
+    Zero business-specific rules are seeded by default; institutions define approved policies.
+    """
+
+    __tablename__ = "rbac_sod_rule"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "rule_code", name="uq_rbac_sod_rule_org_code"),
+        CheckConstraint("severity IN ('ADVISORY', 'MANDATORY')", name="severity"),
+        CheckConstraint("status IN ('ACTIVE', 'RETIRED')", name="status"),
+        CheckConstraint("permission_a_code <> permission_b_code", name="distinct_perms"),
+        CheckConstraint(
+            "CHAR_LENGTH(TRIM(rule_code)) > 0 AND CHAR_LENGTH(TRIM(display_name)) > 0"
+            " AND CHAR_LENGTH(TRIM(description)) > 0",
+            name="not_blank",
+        ),
+        TABLE_OPTIONS,
+    )
+
+    organization_id: Mapped[int] = mapped_column(ID, ForeignKey("organization.id"))
+    rule_code: Mapped[str] = mapped_column(String(64, collation="utf8mb4_nopad_bin"))
+    display_name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(String(500))
+    permission_a_code: Mapped[str] = mapped_column(String(120))
+    permission_b_code: Mapped[str] = mapped_column(String(120))
+    severity: Mapped[str] = mapped_column(STATUS, default="ADVISORY")
+    status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
+    created_by_user_id: Mapped[int | None] = _creator()

@@ -176,9 +176,7 @@ def list_assignments_for_user(
 
         model = SchoolCampusAssignment
         query = select(model).where(model.organization_id == organization_id)
-        schools = access.school_filter("campus.view")
-        if schools is not None:
-            query = query.where(model.school_id.in_(schools))
+        query = access.apply_school_filter(query, model.school_id, "campus.view")
         if school_id is not None:
             query = query.where(model.school_id == school_id)
         if campus_id is not None:
@@ -246,11 +244,13 @@ def list_assignments_for_user(
             else:
                 query = query.where(model.ends_on.is_not(None), model.ends_on <= target_date)
 
-        total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
-        rows = session.scalars(
-            query.order_by(model.starts_on, model.id).limit(limit).offset(offset)
-        ).all()
-        return list(rows), total
+        rows = [
+            r
+            for r in session.scalars(query.order_by(model.starts_on, model.id)).all()
+            if access.allows_resource("campus.view", r.school_id, "CAMPUS", r.campus_id)
+        ]
+        total = len(rows)
+        return rows[offset : offset + limit], total
 
 
 def get_assignment_for_user(
@@ -277,6 +277,7 @@ def get_assignment_for_user(
         found = session.scalar(query)
         if found is None:
             raise NotFound("SchoolCampusAssignment not found.")
+        access.require_resource("campus.view", found.school_id, "CAMPUS", found.campus_id)
         return found
 
 

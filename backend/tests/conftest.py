@@ -254,6 +254,8 @@ ORGANIZATION_TABLES = (
     "approval_policy_rule",  # after approval_request: requests record the rule that governed them (0036)
     "support_access_grant_action",
     "support_access_grant",
+    "user_permission_override",
+    "rbac_sod_rule",
     "role_assignment",
     "role_permission",
     "role",

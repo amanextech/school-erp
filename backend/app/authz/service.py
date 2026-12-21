@@ -21,7 +21,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 
-from sqlalchemy import and_, func, select, true
+from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.audit.denials import guarded
@@ -53,10 +53,17 @@ from app.authz.models import (
     RoleAssignment,
     RolePermission,
     RoleTemplate,
+    UserPermissionOverride,
     RoleTemplatePermission,
     UserAccount,
 )
-from app.authz.permissions import ALL, RESERVED_GOVERNANCE, SCHOOL_APPLICABLE, SUPER_ADMIN_ROLE_CODE
+from app.authz.permissions import (
+    ACCESS_ADMIN_PERMISSIONS,
+    ALL,
+    RESERVED_GOVERNANCE,
+    SCHOOL_APPLICABLE,
+    SUPER_ADMIN_ROLE_CODE,
+)
 from app.db.columns import UTC_NOW
 from app.db.transaction import authority_operation, service_transaction
 from app.errors import (
@@ -122,6 +129,31 @@ def _may_be_administered(session: Session, organization_id: int) -> bool:
 
 
 def _count_administrators(session: Session, organization_id: int, conditions: tuple) -> int:
+    # Exclude administrators stripped of essential governance/recovery permissions
+    # by an active TENANT-scope explicit DENY override (DEC-RBAC-005 / RBAC-013 / RBAC-023).
+    from app.authz.overrides import RECOVERY_PROTECTED_PERMISSIONS
+
+    marks = current_marks(session)
+    denied_admin_memberships = select(UserPermissionOverride.membership_id).join(
+        Permission, Permission.id == UserPermissionOverride.permission_id
+    ).where(
+        UserPermissionOverride.organization_id == organization_id,
+        UserPermissionOverride.effect == "DENY",
+        UserPermissionOverride.scope_type == ScopeType.TENANT.value,
+        UserPermissionOverride.status == ACTIVE,
+        Permission.code.in_(RECOVERY_PROTECTED_PERMISSIONS),
+    )
+    if marks.started_through is not None:
+        # R2 (AC-022-07): a restriction counts from the moment it is recorded, not only once its start
+        # date arrives, so a future-dated or expiring DENY can never be the change that silently
+        # strips the last administrator when the authorization clock reaches it. Only a restriction
+        # whose end has already passed stops counting.
+        denied_admin_memberships = denied_admin_memberships.where(
+            (
+                UserPermissionOverride.ends_at.is_(None)
+                | (UserPermissionOverride.ends_at > marks.ended_through)
+            ),
+        )
     return session.scalar(
         select(func.count(func.distinct(OrganizationMembership.user_id)))
         .select_from(RoleAssignment)
@@ -147,6 +179,7 @@ def _count_administrators(session: Session, organization_id: int, conditions: tu
             RoleAssignment.status == ACTIVE,
             *conditions,
             OrganizationMembership.membership_status == ACTIVE,
+            OrganizationMembership.id.not_in(denied_admin_memberships),
             UserAccount.account_status == ACTIVE,
             not_suspended(UserAccount.id),
         )
@@ -275,6 +308,12 @@ def _require_governing_permission_grantable(
             "Reserved governance permissions cannot be granted through custom roles.",
             reason="RESERVED_GOVERNANCE",
         )
+    if set(codes) & ACCESS_ADMIN_PERMISSIONS:
+        if not resolve(session, context).allows("access_admin.manage"):
+            raise AccessDenied(
+                "Granting role.manage or role.assign requires access_admin.manage authority.",
+                reason="ACCESS_ADMIN_APPOINTMENT_REQUIRED",
+            )
 
 
 def _has_governing_principal_assignment(
@@ -398,6 +437,102 @@ def add_member(session: Session, context: AuthContext, *, login_email: str):
 
 @authority_operation
 @guarded("membership.reinstate")
+def _revoke_allow_overrides(
+    session: Session,
+    context: AuthContext,
+    membership_id: int,
+    *,
+    school_id: int | None = None,
+    reason: str,
+) -> list[int]:
+    """Permanently withdraw a member's ACTIVE individual ALLOW additions (R2 section C).
+
+    ``school_id`` limits it to additions bound to that School (SCHOOL, CAMPUS, DEPARTMENT and
+    ACADEMIC_YEAR scopes all carry the School), including those whose start is still in the future.
+    DENY restrictions and every historical row are kept: a restriction is never lifted by a lifecycle
+    event, and a REVOKED row can never be revived (status is terminal).
+    """
+    query = select(UserPermissionOverride).where(
+        UserPermissionOverride.organization_id == context.organization_id,
+        UserPermissionOverride.membership_id == membership_id,
+        UserPermissionOverride.effect == "ALLOW",
+        UserPermissionOverride.status == ACTIVE,
+    )
+    if school_id is not None:
+        query = query.where(UserPermissionOverride.school_id == school_id)
+    rows = list(session.scalars(query).all())
+    if not rows:
+        return []
+    now_utc = session.scalar(select(UTC_NOW))
+    for ov in rows:
+        ov.status = REVOKED
+        ov.revoked_at = now_utc
+        ov.revoked_by_user_id = context.actor_user_id
+        ov.revocation_reason = reason
+    session.flush()
+    for ov in rows:
+        tenant_event(
+            session,
+            context,
+            "permission_override.revoked",
+            ov,
+            changes={"reason": reason, "scope_type": ov.scope_type, "school_id": ov.school_id},
+        )
+    return [ov.id for ov in rows]
+
+
+def _carry_forward_restrictions(
+    session: Session, context: AuthContext, old_membership_id: int, new_membership_id: int
+) -> list[int]:
+    """Re-impose a removed member's still-live DENY restrictions on their new membership (R2 section C).
+
+    Removing and reinstating a person must not shed a restriction placed on them. Only restrictions
+    that are ACTIVE and not yet past their end carry over, each as a new row (with its original
+    schedule and a reason noting where it came from); the old rows are kept as history.
+    """
+    now_utc = session.scalar(select(UTC_NOW))
+    rows = list(
+        session.scalars(
+            select(UserPermissionOverride).where(
+                UserPermissionOverride.organization_id == context.organization_id,
+                UserPermissionOverride.membership_id == old_membership_id,
+                UserPermissionOverride.effect == "DENY",
+                UserPermissionOverride.status == ACTIVE,
+                or_(UserPermissionOverride.ends_at.is_(None), UserPermissionOverride.ends_at > now_utc),
+            )
+        ).all()
+    )
+    created: list[UserPermissionOverride] = []
+    for ov in rows:
+        copy = UserPermissionOverride(
+            organization_id=ov.organization_id,
+            membership_id=new_membership_id,
+            permission_id=ov.permission_id,
+            effect="DENY",
+            scope_type=ov.scope_type,
+            school_id=ov.school_id,
+            resource_id=ov.resource_id,
+            starts_at=ov.starts_at,
+            ends_at=ov.ends_at,
+            reason=f"Carried forward on reinstatement from membership {old_membership_id}: {ov.reason}"[:500],
+            granted_by_user_id=context.actor_user_id,
+        )
+        session.add(copy)
+        created.append(copy)
+    session.flush()
+    for copy in created:
+        tenant_event(
+            session,
+            context,
+            "permission_override.carried_forward",
+            copy,
+            changes={"scope_type": copy.scope_type, "school_id": copy.school_id},
+        )
+    return [c.id for c in created]
+
+
+@authority_operation
+@guarded("membership.reinstate")
 def reinstate_member(session: Session, context: AuthContext, *, membership_id: int):
     """Give a removed member a fresh membership, with no roles. The old row stays."""
     with _change(session, context) as (organization, access):
@@ -434,6 +569,7 @@ def reinstate_member(session: Session, context: AuthContext, *, membership_id: i
             membership,
             changes={"previous_membership_id": old.id},
         )
+        _carry_forward_restrictions(session, context, old.id, membership.id)
     return membership
 
 
@@ -482,6 +618,13 @@ def set_membership_status(
         restoring = status == ACTIVE and membership.membership_status != ACTIVE
         if restoring:
             _durably(session, context, {"membership.manage"})
+            # Restoring a suspended member revives everything held in suspension: mandatory SoD must
+            # still hold (R2 section D).
+            from app.authz.overrides import check_sod_for_user_all_scopes
+
+            check_sod_for_user_all_scopes(
+                session, organization.id, membership.user_id, context_label="restoring this member"
+            )
         for item in assignments:
             role = session.get(Role, item.role_id, populate_existing=True)
             _require_may_handle(session, context, access, role, item.school_id)
@@ -498,6 +641,12 @@ def set_membership_status(
                 membership.revoked_at = now
                 for item in assignments:
                     item.status = REVOKED
+        if status == REVOKED:
+            # Removal is terminal: individual ALLOW additions end with the membership instead of
+            # lingering as obsolete authority (R2 section C). DENY restrictions and history stay.
+            _revoke_allow_overrides(
+                session, context, membership.id, reason="Membership removed"
+            )
         if changes:
             if status == REVOKED:
                 changes["withdrawn_assignment_ids"] = sorted(item.id for item in assignments)
@@ -567,6 +716,16 @@ def remove_school_staff(
                 item,
                 changes={"membership_id": membership.id, "school_id": school_id, "role_id": item.role_id},
             )
+        # Withdraw every School-bound individual ALLOW addition for the removed School (SCHOOL, CAMPUS,
+        # DEPARTMENT, ACADEMIC_YEAR; effective or still scheduled) so none survives the removal or can
+        # activate later (RBAC-021; R2 section C). Other Schools, Trust access and DENYs are untouched.
+        _revoke_allow_overrides(
+            session,
+            context,
+            membership.id,
+            school_id=school_id,
+            reason="School staff removed",
+        )
     return assignments
 
 
@@ -581,7 +740,14 @@ def _require_may_handle(
             "Only an administrator can handle the administrator role.",
             reason="ADMINISTRATOR_ROLE",
         )
-    _within_ceiling(access, _role_codes(session, role.organization_id, role.id), school_id)
+    codes = _role_codes(session, role.organization_id, role.id)
+    if (codes & ACCESS_ADMIN_PERMISSIONS) and not access.allows("access_admin.manage"):
+        raise AccessDenied(
+            "Assigning or removing a role holding role.manage or role.assign requires "
+            "access_admin.manage authority.",
+            reason="ACCESS_ADMIN_APPOINTMENT_REQUIRED",
+        )
+    _within_ceiling(access, codes, school_id)
 
 
 # --- Roles ---
@@ -740,6 +906,12 @@ def update_role(
             if status == ACTIVE:
                 _not_own_role(session, context, role)
                 _durably(session, context, codes | {"role.manage"}, role.school_id)
+                # Role reinstatement must not revive a mandatory SoD conflict (R2 section D).
+                from app.authz.overrides import check_sod_for_role_holders
+
+                check_sod_for_role_holders(
+                    session, organization.id, role.id, frozenset(), reactivating=True
+                )
         for name, value in wanted.items():
             setattr(role, name, value)
         if changes:
@@ -786,6 +958,11 @@ def update_role_bundle(
             if wanted_perms - current:
                 _not_own_role(session, context, role)
                 _durably(session, context, (wanted_perms - current) | {"role.manage"}, role.school_id)
+                # SoD check across every holder of the shared role being widened (RBAC-024; R2: includes
+                # suspended holders and scheduled assignments).
+                from app.authz.overrides import check_sod_for_role_holders
+
+                check_sod_for_role_holders(session, organization.id, role.id, wanted_perms - current)
             if (current - wanted_perms) and _has_governing_principal_assignment(
                 session, organization.id, role_id=role.id
             ) and not access.allows("school_principal.manage"):
@@ -852,6 +1029,12 @@ def update_role_bundle(
             if status == ACTIVE:
                 _not_own_role(session, context, role)
                 _durably(session, context, effective_codes | {"role.manage"}, role.school_id)
+                # Role reinstatement must not revive a mandatory SoD conflict (R2 section D).
+                from app.authz.overrides import check_sod_for_role_holders
+
+                check_sod_for_role_holders(
+                    session, organization.id, role.id, frozenset(), reactivating=True
+                )
         for name, value in wanted_meta.items():
             setattr(role, name, value)
         # Advance updated_at (and therefore row_version via SQLAlchemy version_id_col) on
@@ -890,6 +1073,10 @@ def set_role_permissions(
         if wanted - current:
             _not_own_role(session, context, role)
             _durably(session, context, (wanted - current) | {"role.manage"}, role.school_id)
+            # Widening a shared role reaches every holder: mandatory SoD applies to each (R2 section D).
+            from app.authz.overrides import check_sod_for_role_holders
+
+            check_sod_for_role_holders(session, organization.id, role.id, wanted - current)
         if (current - wanted) and _has_governing_principal_assignment(
             session, organization.id, role_id=role.id
         ) and not access.allows("school_principal.manage"):
@@ -1035,6 +1222,16 @@ def assign_role(
             if _role_codes(session, organization.id, role.id) - SCHOOL_APPLICABLE:
                 raise Conflict("This role has organization-wide permissions.")
         _require_may_handle(session, context, access, role, school_id)
+        # SoD check for the target member combining existing effective permissions + new role (RBAC-024).
+        from app.authz.overrides import check_sod_for_role_change
+
+        check_sod_for_role_change(
+            session,
+            organization.id,
+            member.user_id,
+            school_id,
+            _role_codes(session, organization.id, role.id),
+        )
 
         marks = current_marks(session)
         if marks.started_through is None or (

@@ -414,6 +414,11 @@ AUTHORITY_WRITES = {
     "role": ("*", {"display_name", "description", "status"} | COMMON),
     "role_permission": ("*", {"grant_status"} | COMMON),
     "role_assignment": ("*", {"status"} | COMMON),
+    "user_permission_override": (
+        "*",
+        {"status", "ends_at", "reason", "revoked_at", "revoked_by_user_id", "revocation_reason"} | COMMON,
+    ),
+    "rbac_sod_rule": ("*", {"display_name", "description", "severity", "status"} | COMMON),
     "campus_administrator": ("*", {"status", "revoked_at"} | COMMON),
     "workspace_context": ("*", {"status", "revoked_at"} | COMMON),
     "support_access_grant": (

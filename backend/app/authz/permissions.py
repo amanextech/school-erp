@@ -68,6 +68,7 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "role.view": ("View roles and who holds them", True),
     "role.manage": ("Define roles and their permissions", True),
     "role.assign": ("Give and withdraw roles, within one's own permissions", True),
+    "access_admin.manage": ("Appoint and remove permission administrators (holders of role.manage or role.assign)", False),
     "support_grant.view": ("View support access granted to the vendor", False),
     "support_grant.authorize": ("Grant and revoke vendor support access", False),
     "audit.view": ("View the audit and security history", True),
@@ -150,7 +151,10 @@ ALL = frozenset(CATALOGUE)
 SCHOOL_APPLICABLE = frozenset(code for code, (_, school) in CATALOGUE.items() if school)
 
 # Reserved governance permissions that only a Trust Super Admin may grant or handle.
-RESERVED_GOVERNANCE = frozenset({"school_principal.manage"})
+RESERVED_GOVERNANCE = frozenset({"school_principal.manage", "access_admin.manage"})
+
+# Permissions that establish permission-administration authority (RBAC-023 carryover).
+ACCESS_ADMIN_PERMISSIONS = frozenset({"role.manage", "role.assign"})
 
 # Single authoritative default operational permission bundle for the SCHOOL_PRINCIPAL template
 # (RBAC-006 / RBAC-007, reconciled under RBAC-IMPL-001-R2). Excludes Trust-only permissions,

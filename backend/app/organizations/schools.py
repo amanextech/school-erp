@@ -181,6 +181,10 @@ def list_school_campuses_for_user(
             Campus.organization_id == organization_id,
             Campus.id.in_(_current_campus_ids(organization_id, school_id, today=today)),
         )
+        # R2: School-keyed CAMPUS DENY removes that campus from this School's campus list.
+        hidden = access.resource_denied_ids("campus.view", "CAMPUS", school_id)
+        if hidden:
+            query = query.where(Campus.id.not_in(hidden))
         total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
         rows = session.scalars(
             query.order_by(Campus.name, Campus.id).limit(limit).offset(offset)
@@ -212,6 +216,8 @@ def get_school_campus_for_user(
         )
         effective_tz = school_tz or org_tz
         today = local_date_for_timezone(effective_tz) if effective_tz else func.utc_date()
+        # R2: a CAMPUS DENY keyed to this School blocks the School-keyed detail route too.
+        access.require_resource("campus.view", school_id, "CAMPUS", campus_id)
         found = session.scalar(
             select(Campus).where(
                 Campus.organization_id == organization_id,
