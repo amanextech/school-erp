@@ -170,9 +170,9 @@ def assert_rule_supported(rule: ApprovalPolicyRule) -> None:
     than silently treated as a single-step rule. Threshold routing is allowed only when it matches
     the strict typed schema. The pinned approve permission is re-checked at use (F-03).
     """
-    if rule.required_steps != 1 or rule.allow_delegation:
+    if rule.required_steps != 1:
         raise Conflict(
-            "The governing approval rule uses unsupported multi-step or delegation "
+            "The governing approval rule uses unsupported multi-step "
             "configuration and cannot be applied; retire or replace it."
         )
     if rule.threshold_json is not None:
@@ -498,6 +498,7 @@ def close_linked_request(
     *,
     rejected: bool,
     remarks: str | None,
+    delegation_id: int | None = None,
 ) -> None:
     """F-20: the governed record left the approval path, so its request can no longer be used.
 
@@ -524,6 +525,7 @@ def close_linked_request(
     previous = req.status
     req.status = outcome
     req.row_version += 1
+    applied_delegation_id = delegation_id if outcome == REJECTED else None
     session.add(
         ApprovalDecision(
             organization_id=req.organization_id,
@@ -531,14 +533,18 @@ def close_linked_request(
             actor_user_id=context.actor_user_id,
             decision=outcome,
             remarks=(remarks or "").strip()[:500] or None,
+            delegation_id=applied_delegation_id,
         )
     )
+    audit_changes: dict[str, Any] = {"status": outcome, "previous_status": previous}
+    if applied_delegation_id is not None:
+        audit_changes["delegation_id"] = applied_delegation_id
     tenant_event(
         session,
         context,
         f"approval_request.{outcome.lower()}",
         req,
-        changes={"status": outcome, "previous_status": previous},
+        changes=audit_changes,
     )
 
 
@@ -608,7 +614,23 @@ def decide_approval_request(
                 "Requester cannot approve or reject their own request.",
                 reason="SELF_APPROVAL_FORBIDDEN",
             )
-        access.require(req.required_permission, req.school_id)
+        delegation_id: int | None = None
+        if not access.independent_allows(req.required_permission, req.school_id):
+            if req.policy_rule_id is not None:
+                from app.authz.delegations import find_valid_approval_delegation
+
+                rule = session.get(ApprovalPolicyRule, req.policy_rule_id, populate_existing=True)
+                if rule is not None and rule.status == "ACTIVE" and rule.allow_delegation:
+                    delegation_id = find_valid_approval_delegation(
+                        session,
+                        req.organization_id,
+                        context.actor_user_id,
+                        rule=rule,
+                        school_id=req.school_id,
+                        requester_user_id=req.requested_by_user_id,
+                    )
+            if delegation_id is None:
+                access.independent_require(req.required_permission, req.school_id)
         if req.status != PENDING:
             raise Conflict(f"Approval request is already {req.status}.")
 
@@ -628,6 +650,7 @@ def decide_approval_request(
                     actor_user_id=context.actor_user_id,
                     decision=decision,
                     remarks=clean_remarks,
+                    delegation_id=delegation_id,
                 )
             )
             tenant_event(
@@ -635,7 +658,7 @@ def decide_approval_request(
                 context,
                 f"approval_request.{decision.lower()}",
                 req,
-                changes={"status": decision, "remarks": clean_remarks},
+                changes={"status": decision, "remarks": clean_remarks, "delegation_id": delegation_id},
             )
             security_change(
                 session,
@@ -1104,8 +1127,6 @@ def create_approval_policy_rule(
         raise AccessDenied(f"{clean_kind} {clean_action} rules must require {pinned}.")
     if required_steps != 1:
         raise InvalidInput("Multi-step approval workflows (required_steps > 1) are not supported in this release.")
-    if allow_delegation:
-        raise InvalidInput("Approval delegation (allow_delegation=true) is not supported in this release.")
     threshold_json = validate_threshold_spec(
         threshold_json, target_kind=clean_kind, action_code=clean_action
     )
@@ -1234,8 +1255,8 @@ def activate_approval_policy_rule(
         pinned = PINNED_APPROVE_PERMISSIONS.get((row.target_kind.upper(), row.action_code.upper()))
         if pinned is not None and row.approve_permission != pinned:
             raise AccessDenied(f"{row.target_kind} {row.action_code} rules must require {pinned}.")
-        if row.required_steps != 1 or row.allow_delegation:
-            raise InvalidInput("Unsupported multi-step or delegation approval policy configuration cannot be activated.")
+        if row.required_steps != 1:
+            raise InvalidInput("Unsupported multi-step approval policy configuration cannot be activated.")
         if row.threshold_json is not None:
             validate_threshold_spec(
                 row.threshold_json, target_kind=row.target_kind, action_code=row.action_code

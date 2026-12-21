@@ -112,6 +112,11 @@ class ApprovalDecision(Created, Base):
             ["approval_request.organization_id", "approval_request.id"],
             name="fk_approval_decision_request",
         ),
+        ForeignKeyConstraint(
+            ["organization_id", "delegation_id"],
+            ["permission_delegation.organization_id", "permission_delegation.id"],
+            name="fk_approval_decision_delegation",
+        ),
         CheckConstraint(
             "decision IN ('APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'EXECUTED')",
             name="decision",
@@ -124,6 +129,7 @@ class ApprovalDecision(Created, Base):
     actor_user_id: Mapped[int] = mapped_column(ID, ForeignKey("user_account.id"))
     decision: Mapped[str] = mapped_column(String(24))
     remarks: Mapped[str | None] = mapped_column(String(500))
+    delegation_id: Mapped[int | None] = mapped_column(ID)
 
 
 class ApprovalPolicyRule(Tracked, Base):

@@ -419,6 +419,10 @@ AUTHORITY_WRITES = {
         {"status", "ends_at", "reason", "revoked_at", "revoked_by_user_id", "revocation_reason"} | COMMON,
     ),
     "rbac_sod_rule": ("*", {"display_name", "description", "severity", "status"} | COMMON),
+    "permission_delegation": (
+        "*",
+        {"status", "ends_at", "reason", "revoked_at", "revoked_by_user_id", "revocation_reason"} | COMMON,
+    ),
     "campus_administrator": ("*", {"status", "revoked_at"} | COMMON),
     "workspace_context": ("*", {"status", "revoked_at"} | COMMON),
     "support_access_grant": (

@@ -647,6 +647,9 @@ def set_membership_status(
             _revoke_allow_overrides(
                 session, context, membership.id, reason="Membership removed"
             )
+            _revoke_delegations(
+                session, context, membership.id, reason="Membership removed"
+            )
         if changes:
             if status == REVOKED:
                 changes["withdrawn_assignment_ids"] = sorted(item.id for item in assignments)
@@ -726,7 +729,58 @@ def remove_school_staff(
             school_id=school_id,
             reason="School staff removed",
         )
+        _revoke_delegations(
+            session,
+            context,
+            membership.id,
+            school_id=school_id,
+            reason="School staff removed",
+        )
     return assignments
+
+
+def _revoke_delegations(
+    session: Session,
+    context: AuthContext,
+    membership_id: int,
+    *,
+    school_id: int | None = None,
+    reason: str,
+) -> None:
+    """Soft-revoke active PermissionDelegation rows bound to a removed membership or School."""
+    from sqlalchemy import or_
+
+    from app.authz.models import PermissionDelegation
+
+    stmt = select(PermissionDelegation).where(
+        PermissionDelegation.organization_id == context.organization_id,
+        PermissionDelegation.status == ACTIVE,
+        or_(
+            PermissionDelegation.recipient_membership_id == membership_id,
+            and_(
+                PermissionDelegation.grantor_membership_id == membership_id,
+                PermissionDelegation.is_continuing.is_(False),
+            ),
+        ),
+    )
+    if school_id is not None:
+        stmt = stmt.where(PermissionDelegation.school_id == school_id)
+    rows = list(session.scalars(stmt).all())
+    if not rows:
+        return
+    now_utc = session.scalar(select(UTC_NOW))
+    for row in rows:
+        row.status = REVOKED
+        row.revoked_at = now_utc
+        row.revoked_by_user_id = context.actor_user_id
+        row.revocation_reason = reason
+        tenant_event(
+            session,
+            context,
+            f"permission_delegation.{row.delegation_kind.lower()}.revoked",
+            row,
+            changes={"reason": reason, "school_id": school_id},
+        )
 
 
 def _require_may_handle(
@@ -1256,6 +1310,21 @@ def assign_role(
             needed_for_delegation,
             None if is_governing_principal else school_id,
         )
+        # DEC-RBAC-006 / AC-023-08: prohibit onward re-delegation from derived/delegated sources.
+        if sources:
+            derived = session.scalar(
+                select(DelegationSource.id)
+                .where(
+                    DelegationSource.organization_id == organization.id,
+                    DelegationSource.dependent_assignment_id.in_(sources),
+                )
+                .limit(1)
+            )
+            if derived is not None:
+                raise AccessDenied(
+                    "Onward re-delegation from delegated authority is prohibited.",
+                    reason="REDELEGATION_FORBIDDEN",
+                )
         if cap is not None and (ends_at is None or ends_at > cap):
             raise AccessDenied(
                 f"Your authority for this ends at {cap:%Y-%m-%d %H:%M:%S} UTC; the assignment"

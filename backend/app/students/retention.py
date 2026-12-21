@@ -111,7 +111,7 @@ def activate_policy(
     rejected version can only be replaced by a new, separately approved one."""
     _, access = begin(session, ctx, organization_id, school_id, APPROVE, write=True)
     policy = _policy(session, organization_id, school_id, policy_id, for_update=True)
-    if policy.school_id is None and APPROVE not in access.tenant:
+    if policy.school_id is None and not access.independent_allows(APPROVE, None):
         raise InvalidInput("Only a trust-level administrator can activate a trust-wide policy.")
     if policy.row_version != expected_row_version:
         raise ConcurrentUpdate("The record was changed by someone else.")
@@ -149,7 +149,7 @@ def reject_policy(
     """An approver turns a draft down. It can never be activated; the preparer revises it as a new version."""
     _, access = begin(session, ctx, organization_id, school_id, APPROVE, write=True)
     policy = _policy(session, organization_id, school_id, policy_id, for_update=True)
-    if policy.school_id is None and APPROVE not in access.tenant:
+    if policy.school_id is None and not access.independent_allows(APPROVE, None):
         raise InvalidInput("Only a trust-level administrator can reject a trust-wide policy.")
     if policy.row_version != expected_row_version:
         raise ConcurrentUpdate("The record was changed by someone else.")

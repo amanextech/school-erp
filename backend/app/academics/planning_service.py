@@ -1491,22 +1491,51 @@ def approve_capacity_plan(
     lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
     _enforce_school_ctx(ctx, school_id)
     access = resolve(session, ctx)
-    # F-18: the protected permission is checked before the plan is looked up, so a caller
-    # without it cannot distinguish an existing plan from a missing one.
-    access.require("academic_capacity.approve", school_id)
+    # F-18: check direct permission or a valid APPROVAL_AUTHORITY delegation under an active
+    # delegation-enabled governing rule BEFORE looking up the plan (never widens operational access).
     school = _require_school(session, organization_id, school_id, require_active=True)
     org = session.get(Organization, organization_id)
     today = local_date_for_timezone(school.timezone or (org.timezone if org is not None else "Asia/Kolkata"))
-
-    row = session.scalar(
-        select(AcademicCapacityPlan)
-        .where(
-            AcademicCapacityPlan.organization_id == organization_id,
-            AcademicCapacityPlan.school_id == school_id,
-            AcademicCapacityPlan.id == plan_id,
+    row = None
+    delegation_id: int | None = None
+    if not access.independent_allows("academic_capacity.approve", school_id):
+        row = session.scalar(
+            select(AcademicCapacityPlan)
+            .where(
+                AcademicCapacityPlan.organization_id == organization_id,
+                AcademicCapacityPlan.school_id == school_id,
+                AcademicCapacityPlan.id == plan_id,
+            )
+            .with_for_update()
         )
-        .with_for_update()
-    )
+        if row is not None and row.approval_request_id is not None:
+            linked_req = session.get(ApprovalRequest, row.approval_request_id, populate_existing=True)
+            if linked_req is not None and linked_req.policy_rule_id is not None:
+                linked_rule = session.get(ApprovalPolicyRule, linked_req.policy_rule_id, populate_existing=True)
+                if linked_rule is not None and linked_rule.status == "ACTIVE" and linked_rule.allow_delegation:
+                    from app.authz.delegations import find_valid_approval_delegation
+
+                    delegation_id = find_valid_approval_delegation(
+                        session,
+                        organization_id,
+                        ctx.actor_user_id,
+                        rule=linked_rule,
+                        school_id=school_id,
+                        requester_user_id=linked_req.requested_by_user_id,
+                    )
+        if delegation_id is None:
+            access.independent_require("academic_capacity.approve", school_id)
+
+    if row is None:
+        row = session.scalar(
+            select(AcademicCapacityPlan)
+            .where(
+                AcademicCapacityPlan.organization_id == organization_id,
+                AcademicCapacityPlan.school_id == school_id,
+                AcademicCapacityPlan.id == plan_id,
+            )
+            .with_for_update()
+        )
     if row is None:
         raise NotFound("Capacity plan not found.")
     if row.row_version != expected_row_version:
@@ -1552,7 +1581,10 @@ def approve_capacity_plan(
             raise Conflict("Linked ApprovalRequest approval has expired and can no longer be executed.")
         if req.requested_by_user_id == ctx.actor_user_id:
             raise AccessDenied("Requester cannot finalize their own policy-governed capacity plan approval.")
-        access.require(req.required_permission, school_id)
+        if delegation_id is None:
+            access.independent_require(req.required_permission, school_id)
+        elif rule is not None and req.policy_rule_id != rule.id:
+            raise Conflict("Governing approval policy changed; delegated approval is no longer valid.")
         record_execution(session, ctx, req, now)
         row.approved_by_user_id = req.decided_by_user_id or ctx.actor_user_id
     else:
@@ -1598,12 +1630,18 @@ def approve_capacity_plan(
     row.status = APPROVED
     row.row_version += 1
     session.flush()
+    approved_changes: dict[str, Any] = {
+        "approved_capacity": row.approved_capacity,
+        "revision_number": row.revision_number,
+    }
+    if delegation_id is not None:
+        approved_changes["delegation_id"] = delegation_id
     tenant_event(
         session,
         ctx,
         "academic_capacity_plan.approved",
         row,
-        changes={"approved_capacity": row.approved_capacity, "revision_number": row.revision_number},
+        changes=approved_changes,
     )
     return row
 
@@ -1620,18 +1658,48 @@ def reject_capacity_plan(
 ) -> AcademicCapacityPlan:
     lock_organization(session, organization_id, exclusive=False)  # F-49: before any read
     _enforce_school_ctx(ctx, school_id)
-    resolve(session, ctx).require("academic_capacity.approve", school_id)
+    access = resolve(session, ctx)
     _require_school(session, organization_id, school_id, require_active=True)
-
-    row = session.scalar(
-        select(AcademicCapacityPlan)
-        .where(
-            AcademicCapacityPlan.organization_id == organization_id,
-            AcademicCapacityPlan.school_id == school_id,
-            AcademicCapacityPlan.id == plan_id,
+    row = None
+    delegation_id: int | None = None
+    if not access.independent_allows("academic_capacity.approve", school_id):
+        row = session.scalar(
+            select(AcademicCapacityPlan)
+            .where(
+                AcademicCapacityPlan.organization_id == organization_id,
+                AcademicCapacityPlan.school_id == school_id,
+                AcademicCapacityPlan.id == plan_id,
+            )
+            .with_for_update()
         )
-        .with_for_update()
-    )
+        if row is not None and row.approval_request_id is not None:
+            linked_req = session.get(ApprovalRequest, row.approval_request_id, populate_existing=True)
+            if linked_req is not None and linked_req.policy_rule_id is not None:
+                linked_rule = session.get(ApprovalPolicyRule, linked_req.policy_rule_id, populate_existing=True)
+                if linked_rule is not None and linked_rule.status == "ACTIVE" and linked_rule.allow_delegation:
+                    from app.authz.delegations import find_valid_approval_delegation
+
+                    delegation_id = find_valid_approval_delegation(
+                        session,
+                        organization_id,
+                        ctx.actor_user_id,
+                        rule=linked_rule,
+                        school_id=school_id,
+                        requester_user_id=linked_req.requested_by_user_id,
+                    )
+        if delegation_id is None:
+            access.independent_require("academic_capacity.approve", school_id)
+
+    if row is None:
+        row = session.scalar(
+            select(AcademicCapacityPlan)
+            .where(
+                AcademicCapacityPlan.organization_id == organization_id,
+                AcademicCapacityPlan.school_id == school_id,
+                AcademicCapacityPlan.id == plan_id,
+            )
+            .with_for_update()
+        )
     if row is None:
         raise NotFound("Capacity plan not found.")
     if row.row_version != expected_row_version:
@@ -1650,14 +1718,37 @@ def reject_capacity_plan(
             .with_for_update()
         )
         if req is not None:
-            close_linked_request(session, ctx, req, rejected=True, remarks=remarks)
+            if delegation_id is not None:
+                school = _require_school(session, organization_id, school_id, require_active=True)
+                org = session.get(Organization, organization_id)
+                today = local_date_for_timezone(
+                    school.timezone or (org.timezone if org is not None else "Asia/Kolkata")
+                )
+                active_rule = _active_capacity_approval_rule(
+                    session, organization_id, school_id, today, planned_capacity=row.planned_capacity
+                )
+                if active_rule is not None and req.policy_rule_id != active_rule.id:
+                    raise Conflict(
+                        "Governing approval policy changed; delegated rejection is no longer valid."
+                    )
+            close_linked_request(
+                session,
+                ctx,
+                req,
+                rejected=True,
+                remarks=remarks,
+                delegation_id=delegation_id,
+            )
 
     row.status = REJECTED
     if remarks is not None:
         row.remarks = remarks.strip() or row.remarks
     row.row_version += 1
     session.flush()
-    tenant_event(session, ctx, "academic_capacity_plan.rejected", row, changes={"status": REJECTED})
+    rejected_changes: dict[str, Any] = {"status": REJECTED}
+    if delegation_id is not None:
+        rejected_changes["delegation_id"] = delegation_id
+    tenant_event(session, ctx, "academic_capacity_plan.rejected", row, changes=rejected_changes)
     return row
 
 
@@ -1805,7 +1896,7 @@ def retire_capacity_plan(
     if row.status in (SUPERSEDED, RETIRED):
         raise Conflict("Capacity plan is already retired or superseded.")
     if row.status == APPROVED:
-        access.require("academic_capacity.approve", school_id)
+        access.independent_require("academic_capacity.approve", school_id)
 
     if row.approval_request_id is not None:
         req = session.scalar(

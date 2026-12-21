@@ -156,6 +156,20 @@ RESERVED_GOVERNANCE = frozenset({"school_principal.manage", "access_admin.manage
 # Permissions that establish permission-administration authority (RBAC-023 carryover).
 ACCESS_ADMIN_PERMISSIONS = frozenset({"role.manage", "role.assign"})
 
+# Centralized classification of governed approval and protected decision permissions
+# (RBAC-IMPL-003-R2, AC-R2-01..05). Cannot be delegated via GENERAL_PERMISSION (temporary or
+# continuing) or ACTING_AUTHORITY. Active ApprovalPolicyRule.approve_permission entries are
+# additionally enforced dynamically at grant time in app.authz.delegations.
+GOVERNED_APPROVAL_PERMISSIONS = frozenset(
+    {
+        "academic_capacity.approve",
+        "student_register.decide",
+        "student_transfer.decide",
+        "student_privacy.approve",
+        "student_retention.approve",
+    }
+)
+
 # Single authoritative default operational permission bundle for the SCHOOL_PRINCIPAL template
 # (RBAC-006 / RBAC-007, reconciled under RBAC-IMPL-001-R2). Excludes Trust-only permissions,
 # approval_policy.manage, membership.manage, school_lifecycle.manage, student_government_id.reveal,

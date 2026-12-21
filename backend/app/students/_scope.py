@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.authz.access import Access, lock_organization, resolve
 from app.authz.context import AuthContext
+from app.authz.permissions import GOVERNED_APPROVAL_PERMISSIONS
 from app.errors import AccessDenied, Conflict, NotFound
 from app.organizations.models import ACTIVE, School
 from app.organizations.school_scope import enforce_school_context
@@ -40,8 +41,16 @@ def begin(
     enforce_school_context(ctx, school_id)
     access = resolve(session, ctx)
     if isinstance(permission, str):
-        access.require(permission, school_id)
-    elif not any(access.allows(code, school_id) for code in permission):
+        if permission in GOVERNED_APPROVAL_PERMISSIONS:
+            access.independent_require(permission, school_id)
+        else:
+            access.require(permission, school_id)
+    elif not any(
+        access.independent_allows(code, school_id)
+        if code in GOVERNED_APPROVAL_PERMISSIONS
+        else access.allows(code, school_id)
+        for code in permission
+    ):
         raise AccessDenied(f"Not permitted: one of {', '.join(permission)}.")
     query = select(School).where(School.organization_id == organization_id, School.id == school_id)
     if lock_school:

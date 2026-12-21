@@ -19,7 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.mysql import INTEGER, TINYINT
+from sqlalchemy.dialects.mysql import INTEGER, TINYINT, VARCHAR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -495,3 +495,138 @@ class RbacSodRule(Tracked, Base):
     severity: Mapped[str] = mapped_column(STATUS, default="ADVISORY")
     status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
     created_by_user_id: Mapped[int | None] = _creator()
+
+
+class PermissionDelegation(Tracked, Base):
+    """Unified permission-level delegation record (RBAC-016..020, SCH-014, DEC-RBAC-006/009).
+
+    Supports three distinct kinds on one authoritative table:
+    - ``GENERAL_PERMISSION``: temporary or continuing operational permission delegation.
+    - ``ACTING_AUTHORITY``: School-scoped temporary acting authority (explicit operational
+      permissions only; never transfers governing Principal, system roles, or access_admin.manage).
+    - ``APPROVAL_AUTHORITY``: delegated approval authority governed by an ``ApprovalPolicyRule``
+      with ``allow_delegation = 1``. Never enters the ordinary operational permission union.
+
+    Onward re-delegation is prohibited (DEC-RBAC-006 / AC-023-08).
+    """
+
+    __tablename__ = "permission_delegation"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "grantor_membership_id"],
+            ["organization_membership.organization_id", "organization_membership.id"],
+            name="fk_perm_delegation_grantor",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "recipient_membership_id"],
+            ["organization_membership.organization_id", "organization_membership.id"],
+            name="fk_perm_delegation_recipient",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "acting_for_membership_id"],
+            ["organization_membership.organization_id", "organization_membership.id"],
+            name="fk_perm_delegation_acting_for",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "school_id"],
+            ["school.organization_id", "school.id"],
+            name="fk_perm_delegation_school",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "source_assignment_id"],
+            ["role_assignment.organization_id", "role_assignment.id"],
+            name="fk_perm_delegation_source_assignment",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "approval_policy_rule_id"],
+            ["approval_policy_rule.organization_id", "approval_policy_rule.id"],
+            name="fk_perm_delegation_approval_rule",
+        ),
+        UniqueConstraint("organization_id", "id", name="uq_perm_delegation_org_id"),
+        CheckConstraint(
+            "delegation_kind IN ('GENERAL_PERMISSION', 'ACTING_AUTHORITY', 'APPROVAL_AUTHORITY')",
+            name="kind",
+        ),
+        CheckConstraint(
+            "scope_type IN ('TENANT', 'SCHOOL', 'CAMPUS', 'DEPARTMENT', 'ACADEMIC_YEAR')",
+            name="scope_type",
+        ),
+        CheckConstraint(
+            "(scope_type = 'TENANT' AND school_id IS NULL AND resource_id IS NULL)"
+            " OR (scope_type = 'SCHOOL' AND school_id IS NOT NULL AND resource_id IS NULL)"
+            " OR (scope_type IN ('CAMPUS', 'DEPARTMENT', 'ACADEMIC_YEAR') AND school_id IS NOT NULL AND resource_id IS NOT NULL)",
+            name="scope_shape",
+        ),
+        CheckConstraint("status IN ('ACTIVE', 'REVOKED')", name="status"),
+        CheckConstraint("grantor_membership_id <> recipient_membership_id", name="no_self"),
+        CheckConstraint(
+            "(is_continuing = 1 AND ends_at IS NULL) OR (is_continuing = 0 AND ends_at IS NOT NULL)",
+            name="duration",
+        ),
+        CheckConstraint("ends_at IS NULL OR ends_at > starts_at", name="dates"),
+        CheckConstraint("CHAR_LENGTH(TRIM(reason)) > 0", name="reason_not_blank"),
+        CheckConstraint(
+            "(status = 'ACTIVE' AND revoked_at IS NULL AND revoked_by_user_id IS NULL)"
+            " OR (status = 'REVOKED' AND revoked_at IS NOT NULL AND revoked_by_user_id IS NOT NULL)",
+            name="revoked",
+        ),
+        CheckConstraint(
+            "(delegation_kind <> 'ACTING_AUTHORITY')"
+            " OR (scope_type IN ('SCHOOL', 'CAMPUS', 'DEPARTMENT', 'ACADEMIC_YEAR') AND acting_for_membership_id IS NOT NULL AND is_continuing = 0)",
+            name="acting_shape",
+        ),
+        CheckConstraint(
+            "(delegation_kind <> 'APPROVAL_AUTHORITY')"
+            " OR (approval_policy_rule_id IS NOT NULL AND approval_target_kind IS NOT NULL AND approval_action_code IS NOT NULL)",
+            name="approval_shape",
+        ),
+        Index(
+            "ix_perm_delegation_recipient_lookup",
+            "organization_id",
+            "recipient_membership_id",
+            "delegation_kind",
+            "status",
+        ),
+        Index(
+            "ix_perm_delegation_grantor_lookup",
+            "organization_id",
+            "grantor_membership_id",
+            "status",
+        ),
+        Index(
+            "ix_perm_delegation_approval_lookup",
+            "organization_id",
+            "approval_policy_rule_id",
+            "recipient_membership_id",
+            "status",
+        ),
+        TABLE_OPTIONS,
+    )
+
+    organization_id: Mapped[int] = mapped_column(ID)
+    delegation_kind: Mapped[str] = mapped_column(STATUS)
+    grantor_membership_id: Mapped[int] = mapped_column(ID)
+    recipient_membership_id: Mapped[int] = mapped_column(ID)
+    permission_id: Mapped[int] = mapped_column(ID, ForeignKey("permission.id"))
+    scope_type: Mapped[str] = mapped_column(STATUS)
+    school_id: Mapped[int | None] = mapped_column(ID)
+    resource_id: Mapped[int | None] = mapped_column(ID)
+    acting_for_membership_id: Mapped[int | None] = mapped_column(ID)
+    approval_policy_rule_id: Mapped[int | None] = mapped_column(ID)
+    approval_target_kind: Mapped[str | None] = mapped_column(
+        VARCHAR(64, charset="utf8mb4", collation="utf8mb4_nopad_bin")
+    )
+    approval_action_code: Mapped[str | None] = mapped_column(
+        VARCHAR(64, charset="utf8mb4", collation="utf8mb4_nopad_bin")
+    )
+    is_continuing: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    source_assignment_id: Mapped[int | None] = mapped_column(ID)
+    source_permission_changed_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    starts_at: Mapped[datetime] = mapped_column(INSTANT)
+    ends_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    reason: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(STATUS, default="ACTIVE")
+    granted_by_user_id: Mapped[int | None] = _creator()
+    revoked_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    revoked_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    revocation_reason: Mapped[str | None] = mapped_column(String(500))

@@ -106,7 +106,7 @@ BY_SEGMENT = {
 # Path parameters that are not row ids: a real report kind, a published exchange schema and
 # the first row of the seeded import job.
 PATH_LITERALS = {"template_code": "SCHOOL_PRINCIPAL", "entity_type": "ACADEMIC_DEPARTMENT", "kind": "REGISTER", "code": "student.core",
-                 "version": "1", "row_number": "1", "override_id": "1", "rule_id": "1"}
+                 "version": "1", "row_number": "1", "override_id": "1", "rule_id": "1", "delegation_id": "1"}
 # Student documents share the ``document_id`` name with institutional documents.
 STUDENT_DOCUMENT = "student_document"
 STUDENT_EXTRA = {STUDENT_DOCUMENT, "related_person"}

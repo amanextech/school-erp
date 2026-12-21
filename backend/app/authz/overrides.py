@@ -340,6 +340,40 @@ def _potential_permissions(
             denied.add(code)
     if extra_allows:
         granted |= set(extra_allows)
+    # Include active/scheduled GENERAL_PERMISSION and ACTING_AUTHORITY delegations (never
+    # APPROVAL_AUTHORITY) so mandatory SoD cannot be bypassed via delegation (RBAC-016..020 / 024).
+    from app.authz.models import PermissionDelegation
+
+    del_rows = session.execute(
+        select(
+            Permission.code,
+            PermissionDelegation.scope_type,
+            PermissionDelegation.school_id,
+        )
+        .select_from(OrganizationMembership)
+        .join(
+            PermissionDelegation,
+            and_(
+                PermissionDelegation.organization_id == OrganizationMembership.organization_id,
+                PermissionDelegation.recipient_membership_id == OrganizationMembership.id,
+            ),
+        )
+        .join(Permission, Permission.id == PermissionDelegation.permission_id)
+        .where(
+            OrganizationMembership.organization_id == organization_id,
+            OrganizationMembership.user_id == user_id,
+            OrganizationMembership.membership_status != REVOKED,
+            PermissionDelegation.status == ACTIVE,
+            PermissionDelegation.delegation_kind.in_(("GENERAL_PERMISSION", "ACTING_AUTHORITY")),
+            _not_ended(PermissionDelegation.ends_at),
+        )
+    ).all()
+    for code, scope_type, row_school in del_rows:
+        if scope_type == "TENANT":
+            if school_id is None or code in SCHOOL_APPLICABLE:
+                granted.add(code)
+        elif school_id is not None and row_school == school_id and code in SCHOOL_APPLICABLE:
+            granted.add(code)
     return granted - denied
 
 
@@ -892,8 +926,36 @@ def explain_effective_access(
         "role_sources": role_sources,
         "allow_overrides": allow_ovs,
         "deny_overrides": deny_ovs,
+        "delegations": _explain_delegations(
+            session, context.organization_id, member.user_id, permission_code, school_id
+        ),
         "blocked_reasons": blocked_reasons,
     }
+
+
+def _explain_delegations(
+    session: Session,
+    organization_id: int,
+    user_id: int,
+    permission_code: str,
+    school_id: int | None,
+) -> list[dict[str, Any]]:
+    from app.authz.delegations import effective_delegations
+
+    return [
+        {
+            "delegation_id": did,
+            "delegation_kind": kind,
+            "scope_type": st,
+            "school_id": sid,
+            "resource_id": rid,
+            "ends_at": ends_at,
+        }
+        for did, code, st, sid, rid, kind, ends_at in effective_delegations(
+            session, organization_id, user_id
+        )
+        if code == permission_code and (st == "TENANT" or sid == school_id)
+    ]
 
 
 def list_sod_rules(session: Session, context: AuthContext) -> list[dict[str, Any]]:

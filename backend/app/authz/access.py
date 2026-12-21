@@ -57,6 +57,8 @@ class Access:
 
     tenant: frozenset[str] = frozenset()
     schools: Mapping[int, frozenset[str]] = field(default_factory=dict)
+    independent_tenant: frozenset[str] = frozenset()
+    independent_schools: Mapping[int, frozenset[str]] = field(default_factory=dict)
     denied_tenant: frozenset[str] = frozenset()
     denied_schools: Mapping[int, frozenset[str]] = field(default_factory=dict)
     resource_allows: Mapping[tuple[str, int, int], frozenset[str]] = field(default_factory=dict)
@@ -70,6 +72,25 @@ class Access:
         if permission in self.tenant:
             return True
         return school_id is not None and permission in self.schools.get(school_id, ())
+
+    def independent_allows(self, permission: str, school_id: int | None = None) -> bool:
+        """True only if ``permission`` is held via an independent (non-delegated) source.
+
+        Excludes ``GENERAL_PERMISSION``, ``ACTING_AUTHORITY``, ``APPROVAL_AUTHORITY`` and
+        derived ``RoleAssignment.delegation_source`` assignments (RBAC-IMPL-003-R2).
+        Respects explicit ``DENY`` overrides.
+        """
+        if permission in self.denied_tenant:
+            return False
+        if school_id is not None and permission in self.denied_schools.get(school_id, ()):
+            return False
+        if permission in self.independent_tenant:
+            return True
+        return school_id is not None and permission in self.independent_schools.get(school_id, ())
+
+    def independent_require(self, permission: str, school_id: int | None = None) -> None:
+        if not self.independent_allows(permission, school_id):
+            raise AccessDenied(f"Not permitted: {permission}.")
 
     def allows_resource(
         self,
@@ -481,20 +502,37 @@ def _access_from(
     held: Iterable[Held],
     *,
     overrides: Iterable[EffectiveOverride] = (),
+    delegations: Iterable[tuple[int, str, str, int | None, int | None, str, datetime | None]] = (),
+    delegated_assignment_ids: frozenset[int] = frozenset(),
     inactive_schools: frozenset[int] = frozenset(),
 ) -> Access:
     tenant: set[str] = set()
     schools: dict[int, set[str]] = {}
+    ind_tenant: set[str] = set()
+    ind_schools: dict[int, set[str]] = {}
     for item in held:
+        is_ind = item.assignment_id not in delegated_assignment_ids
         if item.scope == ScopeType.TENANT.value:
             tenant |= item.codes
+            if is_ind:
+                ind_tenant |= item.codes
         else:
             schools.setdefault(item.school_id, set()).update(item.codes)
+            if is_ind:
+                ind_schools.setdefault(item.school_id, set()).update(item.codes)
 
     denied_tenant: set[str] = set()
     denied_schools: dict[int, set[str]] = {}
     resource_allows: dict[tuple[str, int, int], set[str]] = {}
     resource_denies: dict[tuple[str, int, int], set[str]] = {}
+
+    for _did, code, scope_type, school_id, resource_id, _kind, _ends_at in delegations:
+        if scope_type == ScopeType.TENANT.value:
+            tenant.add(code)
+        elif scope_type == ScopeType.SCHOOL.value and school_id is not None:
+            schools.setdefault(school_id, set()).add(code)
+        elif school_id is not None and resource_id is not None:
+            resource_allows.setdefault((scope_type, school_id, resource_id), set()).add(code)
 
     for ov in overrides:
         if ov.scope_type == ScopeType.TENANT.value:
@@ -502,11 +540,13 @@ def _access_from(
                 denied_tenant.add(ov.code)
             else:
                 tenant.add(ov.code)
+                ind_tenant.add(ov.code)
         elif ov.scope_type == ScopeType.SCHOOL.value and ov.school_id is not None:
             if ov.effect == "DENY":
                 denied_schools.setdefault(ov.school_id, set()).add(ov.code)
             else:
                 schools.setdefault(ov.school_id, set()).add(ov.code)
+                ind_schools.setdefault(ov.school_id, set()).add(ov.code)
         elif ov.school_id is not None and ov.resource_id is not None:
             key = (ov.scope_type, ov.school_id, ov.resource_id)
             if ov.effect == "DENY":
@@ -516,15 +556,27 @@ def _access_from(
 
     # Apply DENY precedence against TENANT and SCHOOL allows (DEC-RBAC-004).
     tenant -= denied_tenant
+    ind_tenant -= denied_tenant
     for sid in list(schools):
         schools[sid] -= denied_tenant
         schools[sid] -= denied_schools.get(sid, set())
+    for sid in list(ind_schools):
+        ind_schools[sid] -= denied_tenant
+        ind_schools[sid] -= denied_schools.get(sid, set())
 
     if context.scope is ScopeType.SCHOOL:
         inherited = tenant & SCHOOL_APPLICABLE
         view_only = frozenset(p for p in inherited if is_inactive_school_readable(p))
         schools = {
             i: ((view_only if i in inactive_schools else inherited) | schools.get(i, set()))
+            - denied_tenant
+            - denied_schools.get(i, set())
+            for i in context.school_ids
+        }
+        ind_inherited = ind_tenant & SCHOOL_APPLICABLE
+        ind_view_only = frozenset(p for p in ind_inherited if is_inactive_school_readable(p))
+        ind_schools = {
+            i: ((ind_view_only if i in inactive_schools else ind_inherited) | ind_schools.get(i, set()))
             - denied_tenant
             - denied_schools.get(i, set())
             for i in context.school_ids
@@ -537,8 +589,10 @@ def _access_from(
         resource_denies = {k: v for k, v in resource_denies.items() if k[1] in context.school_ids}
         denied_schools = {k: v for k, v in denied_schools.items() if k in context.school_ids}
         tenant = set()
+        ind_tenant = set()
     elif context.tenant_only:
         schools = {}
+        ind_schools = {}
         resource_allows = {}
         resource_denies = {}
         denied_schools = {}
@@ -552,6 +606,8 @@ def _access_from(
     return Access(
         tenant=frozenset(tenant),
         schools={i: frozenset(codes) for i, codes in schools.items() if codes},
+        independent_tenant=frozenset(ind_tenant),
+        independent_schools={i: frozenset(codes) for i, codes in ind_schools.items() if codes},
         denied_tenant=frozenset(denied_tenant),
         denied_schools={i: frozenset(codes) for i, codes in denied_schools.items() if codes},
         resource_allows={k: v for k, v in cleaned_res_allows.items() if v},
@@ -618,10 +674,25 @@ def delegation_sources(
 def resolve(session: Session, context: object) -> Access:
     """The actor's access for this request. Unknown context types are refused."""
     if type(context) is AuthContext:
+        from app.authz.delegations import effective_delegations
+
+        held = _held_by(session, context)
+        delegated_ids: frozenset[int] = frozenset()
+        if held:
+            delegated_ids = frozenset(
+                session.scalars(
+                    select(DelegationSource.dependent_assignment_id).where(
+                        DelegationSource.organization_id == context.organization_id,
+                        DelegationSource.dependent_assignment_id.in_([h.assignment_id for h in held]),
+                    )
+                ).all()
+            )
         return _access_from(
             context,
-            _held_by(session, context),
+            held,
             overrides=effective_overrides(session, context.organization_id, context.actor_user_id),
+            delegations=effective_delegations(session, context.organization_id, context.actor_user_id),
+            delegated_assignment_ids=delegated_ids,
             inactive_schools=_inactive_school_ids(session, context),
         )
     if type(context) is SupportContext:

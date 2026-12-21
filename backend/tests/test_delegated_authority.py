@@ -139,23 +139,27 @@ def test_giving_the_source_again_does_not_revive_what_was_delegated(
 
 
 def test_chains_end_together_and_never_lengthen(sessions: Sessions, world) -> None:
+    """DEC-RBAC-006 / AC-023-08: onward re-delegation from delegated authority is prohibited."""
     tenant, boss, source, viewer = world
     second = make_person(sessions, tenant, "second")
     third = make_person(sessions, tenant, "third")
     passing_on = make_role(sessions, tenant, "PASS", ["role.assign", "school.view"])
-    # Under RBAC-IMPL-002 (DEC-RBAC-002), delegating role.assign requires access_admin.manage.
+    # Under DEC-RBAC-002, handing out role.assign requires access_admin.manage.
+    with pytest.raises(AccessDenied):
+        give(sessions, boss.context, second, passing_on, ends_at=_soon(days=1))
+    # Even if a delegated assignment already holds role.assign, DEC-RBAC-006 blocks onward delegation.
+    give(sessions, tenant.context, second, passing_on, ends_at=_soon(days=1))
     sql(
         sessions,
-        "INSERT INTO role_permission (organization_id, role_id, permission_id, grant_status, row_version, created_at, updated_at) "
-        "SELECT :o, :r, id, 'ACTIVE', 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) FROM permission WHERE code = 'access_admin.manage'",
+        "INSERT INTO delegation_source (organization_id, source_assignment_id, dependent_assignment_id, created_at) "
+        "SELECT :o, :s, id, UTC_TIMESTAMP(6) FROM role_assignment WHERE organization_id = :o AND membership_id = :m AND status = 'ACTIVE' LIMIT 1",
         o=tenant.organization.id,
-        r=source.role_id,
+        s=source.id,
+        m=second.membership.id,
     )
-    give(sessions, boss.context, second, passing_on, ends_at=_soon(days=1))
-    with pytest.raises(AccessDenied, match="must end no later"):
-        give(sessions, second.context, third, viewer, ends_at=_soon(days=1, hours=1))
-    give(sessions, second.context, third, viewer, ends_at=_soon(hours=1))
-    assert _schools(sessions, third) == 2
+    with pytest.raises(AccessDenied, match="re-delegation"):
+        give(sessions, second.context, third, viewer, ends_at=_soon(hours=1))
+    # Revoking source still stops second's delegated access.
     _revoke(sessions, tenant, source)
     _refused(sessions, second)
     _refused(sessions, third)

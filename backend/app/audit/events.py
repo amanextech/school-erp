@@ -58,6 +58,7 @@ TENANT_SUBJECTS = frozenset(
         "role_assignment",
         "user_permission_override",
         "rbac_sod_rule",
+        "permission_delegation",
         "support_access_grant",
         "user_invitation",
         "approval_request",
