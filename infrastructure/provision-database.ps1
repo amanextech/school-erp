@@ -135,6 +135,7 @@ $authorityWrites = [ordered]@{
     user_permission_override    = '*', 'status, ends_at, reason, revoked_at, revoked_by_user_id, revocation_reason, updated_at, row_version'
     rbac_sod_rule               = '*', 'display_name, description, severity, status, updated_at, row_version'
     permission_delegation       = '*', 'status, ends_at, reason, revoked_at, revoked_by_user_id, revocation_reason, updated_at, row_version'
+    organization_module_entitlement = '*', 'status, ends_at, reason, revoked_at, revoked_by_operator_id, revocation_reason, updated_at, row_version'
     campus_administrator        = '*', 'status, revoked_at, updated_at, row_version'
     workspace_context           = '*', 'status, revoked_at, updated_at, row_version'
     support_access_grant        = '*', 'status, revoked_at, revoked_by_membership_id, updated_at, row_version'

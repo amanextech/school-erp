@@ -23,6 +23,8 @@ from sqlalchemy.orm import Session
 
 from app.audit.events import tenant_event
 from app.authz.context import AuthContext
+from app.entitlements.catalogue import STUDENT_MANAGEMENT
+from app.entitlements.service import require_module_entitlement
 from app.errors import CodedConflict, ConcurrentUpdate, InvalidInput, NotFound
 from app.organizations.models import ACTIVE, School
 from app.students import enrollment as enr_svc
@@ -327,6 +329,9 @@ def request_transfer(
         raise NotFound("Destination school not found.")
     if destination.status != ACTIVE:
         raise CodedConflict("The destination school is not active.", reason="DESTINATION_NOT_ACTIVE")
+    require_module_entitlement(
+        session, organization_id, STUDENT_MANAGEMENT, school_id=destination_school_id, write=True
+    )
     if student.status != "ACTIVE":
         raise CodedConflict("An inactive student cannot be transferred.", reason="STUDENT_NOT_ACTIVE")
     record = _live_record(session, organization_id, school_id, student.id)
@@ -372,6 +377,9 @@ def decide_transfer(
     begin(session, ctx, organization_id, school_id, T_DECIDE, write=True)
     row = _transfer_row(session, organization_id, transfer_id, for_update=True)
     _own_transfer(row, school_id, side="destination")
+    require_module_entitlement(
+        session, organization_id, STUDENT_MANAGEMENT, school_id=row.source_school_id, write=True
+    )
     if row.row_version != expected_row_version:
         raise ConcurrentUpdate("The record was changed by someone else.")
     why = _clean(reason, "reason", 240, required=True)
@@ -454,6 +462,9 @@ def complete_transfer(
         access.require(enr_svc.PLACE, school_id)
     source = session.scalar(
         select(School).where(School.organization_id == organization_id, School.id == row.source_school_id)
+    )
+    require_module_entitlement(
+        session, organization_id, STUDENT_MANAGEMENT, school_id=row.source_school_id, write=True
     )
     record = _live_record(session, organization_id, row.source_school_id, student.id)
     if source is None or record is None or record.id != row.source_record_id:

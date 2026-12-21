@@ -18,6 +18,8 @@ from sqlalchemy.orm import Session
 from app.authz.access import Access, lock_organization, resolve
 from app.authz.context import AuthContext
 from app.authz.permissions import GOVERNED_APPROVAL_PERMISSIONS
+from app.entitlements.catalogue import STUDENT_MANAGEMENT, is_expiry_exempt_permission
+from app.entitlements.service import require_module_entitlement
 from app.errors import AccessDenied, Conflict, NotFound
 from app.organizations.models import ACTIVE, School
 from app.organizations.school_scope import enforce_school_context
@@ -60,6 +62,14 @@ def begin(
         raise NotFound("School not found.")
     if write and school.status != ACTIVE:
         raise Conflict("School is not active.")
+    require_module_entitlement(
+        session,
+        organization_id,
+        STUDENT_MANAGEMENT,
+        school_id=school_id,
+        write=write,
+        allow_expired_write=is_expiry_exempt_permission(permission),
+    )
     return school, access
 
 

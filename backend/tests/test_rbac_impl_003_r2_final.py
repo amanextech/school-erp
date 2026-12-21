@@ -33,9 +33,13 @@ from sqlalchemy import select
 
 from app.authz import delegations as del_service
 from app.authz import overrides as ov_service
+from app.authz.context import PlatformContext
 from app.authz.models import Permission, PermissionDelegation
+from app.entitlements import service as ent_service
+from app.entitlements.catalogue import STUDENT_MANAGEMENT
 from app.errors import AccessDenied
 from app.organizations.models import ACTIVE
+from app.platform.models import OWNER, PlatformOperator, PlatformRoleAssignment
 from app.students._scope import begin
 
 pytestmark = pytest.mark.integration
@@ -52,12 +56,44 @@ def _hours(n: float) -> datetime:
     return datetime.now(UTC) + timedelta(hours=n)
 
 
+def _grant_student_mgmt(sessions: Sessions, org_id: int, label: str = "r2f") -> None:
+    """Grant active TENANT STUDENT_MANAGEMENT entitlement in disposable test DB."""
+    import uuid
+    from app.entitlements.models import ModuleCatalogue, OrganizationModuleEntitlement
+    from sqlalchemy import select
+
+    op_tenant = make_tenant(sessions, f"Plat{label}")
+    now = datetime.now(UTC)
+    with sessions.kw["info"]["migrator"]() as s, s.begin():
+        op = PlatformOperator(user_id=op_tenant.admin.user_id, status="ACTIVE")
+        s.add(op)
+        s.flush()
+        s.add(PlatformRoleAssignment(operator_id=op.id, role_code=OWNER, status="ACTIVE"))
+        mod_id = s.scalar(
+            select(ModuleCatalogue.id).where(ModuleCatalogue.module_code == STUDENT_MANAGEMENT)
+        )
+        s.add(
+            OrganizationModuleEntitlement(
+                organization_id=org_id,
+                module_id=mod_id,
+                scope_type="TENANT",
+                school_id=None,
+                status="ACTIVE",
+                starts_at=now - timedelta(minutes=5),
+                ends_at=None,
+                reason=f"Test entitlement ({uuid.uuid4().hex[:8]})",
+                granted_by_operator_id=op.id,
+            )
+        )
+
+
 def test_student_begin_refuses_delegation_for_governed_decisions(sessions: Sessions):
     """Defense-in-depth fixture: pre-existing GENERAL_PERMISSION rows cannot pass begin()."""
     tenant = make_tenant(sessions, "R3R2FinDel")
     org_id = tenant.organization.id
     school_a = tenant.schools[0]
     admin = tenant.admin.context
+    _grant_student_mgmt(sessions, org_id, "r2fdel")
 
     base_role = make_role(sessions, tenant, "R3R2F_BASE", ("school.view",))
     recip = make_person(sessions, tenant, "r3r2f_recip")
@@ -123,6 +159,7 @@ def test_student_begin_preserves_independent_allow_deny_and_scope(sessions: Sess
     org_id = tenant.organization.id
     school_a, school_b = tenant.schools[0], tenant.schools[1]
     admin = tenant.admin.context
+    _grant_student_mgmt(sessions, org_id, "r2find")
 
     # Role-based independent authority on school_a
     decider_role = make_role(sessions, tenant, "R3R2F_DEC", ("school.view",) + STUDENT_DECISION_PERMS)

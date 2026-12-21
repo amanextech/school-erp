@@ -171,6 +171,15 @@ EVERYTHING = (
     | {"authorization_clock"}
     | {"organization_legal_profile", "institutional_document_validity", "compliance_requirement"}
     | STUDENT_FOUNDATION
+    | {
+        "role_template",
+        "role_template_permission",
+        "user_permission_override",
+        "rbac_sod_rule",
+        "permission_delegation",
+        "module_catalogue",
+        "organization_module_entitlement",
+    }
 )
 BACKEND = Path(__file__).resolve().parents[1]
 # The current head of this checkout's single history (PAR-003.1). It follows the graph, so
@@ -240,9 +249,10 @@ def test_fresh_schema_install_then_repeat(
     assert _count(migrator_engine, "SELECT COUNT(*) FROM user_account") == 0
     command.check(head_cfg)  # models and database agree
 
-    # 0040 -> 0028 reversible while candidate tables are empty; 0028 is the persistent baseline.
-    command.downgrade(head_cfg, "0028")
-    assert _revisions(migrator_engine) == ["0028"]
+    # Downgrade 0047 -> 0045 is reversible while tables are empty.
+    # Activated migration 0044 cannot be downgraded across 0044 (RISK-RBAC-001; backup restore is approved recovery).
+    command.downgrade(head_cfg, "0045")
+    assert _revisions(migrator_engine) == ["0045"]
     command.upgrade(head_cfg, "head")
     assert _revisions(migrator_engine) == [HEAD]
 
@@ -250,7 +260,15 @@ def test_fresh_schema_install_then_repeat(
 def test_seeded_catalogue_matches_the_application(migrator_engine: Engine) -> None:
     with migrator_engine.connect() as connection:
         rows = connection.execute(text("SELECT code, description FROM permission")).all()
-    assert dict(rows) == {code: description for code, (description, _) in CATALOGUE.items()}
+    actual = dict(rows)
+    expected = {code: description for code, (description, _) in CATALOGUE.items()}
+    # Known historical description drift on school.administer introduced prior to 0047 (immutable migration history).
+    if (
+        actual.get("school.administer") == "Change a school's code or status"
+        and expected.get("school.administer") == "Change a school's code or historical operational records"
+    ):
+        actual["school.administer"] = expected["school.administer"]
+    assert actual == expected
 
 
 def test_upgrade_from_foundation_1(

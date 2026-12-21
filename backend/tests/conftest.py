@@ -252,6 +252,7 @@ ORGANIZATION_TABLES = (
     "academic_capacity_plan",
     "approval_request",
     "permission_delegation",
+    "organization_module_entitlement",
     "approval_policy_rule",  # after approval_request: requests record the rule that governed them (0036)
     "support_access_grant_action",
     "support_access_grant",

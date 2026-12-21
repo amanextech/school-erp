@@ -20,6 +20,7 @@ from app.approvals import models as _approval_models  # noqa: F401
 from app.audit import models as _audit_models  # noqa: F401
 from app.authn import models as _authn_models  # noqa: F401
 from app.authz import models as _authz_models  # noqa: F401
+from app.entitlements import models as _entitlement_models  # noqa: F401
 from app.legal import models as _legal_models  # noqa: F401
 from app.organizations import models as _organization_models  # noqa: F401
 from app.platform import models as _platform_models  # noqa: F401

@@ -146,6 +146,7 @@ PLATFORM_SUBJECTS = frozenset(
         "contact_link_challenge",
         "legal_document_version",
         "privacy_request",
+        "organization_module_entitlement",
     }
 )
 

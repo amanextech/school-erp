@@ -423,6 +423,10 @@ AUTHORITY_WRITES = {
         "*",
         {"status", "ends_at", "reason", "revoked_at", "revoked_by_user_id", "revocation_reason"} | COMMON,
     ),
+    "organization_module_entitlement": (
+        "*",
+        {"status", "ends_at", "reason", "revoked_at", "revoked_by_operator_id", "revocation_reason"} | COMMON,
+    ),
     "campus_administrator": ("*", {"status", "revoked_at"} | COMMON),
     "workspace_context": ("*", {"status", "revoked_at"} | COMMON),
     "support_access_grant": (

@@ -356,3 +356,45 @@ def create_setting_as_recorded(sessions: Sessions, client, url: str, *, json, he
         sql(sessions, "UPDATE school_setting SET effective_from = :d WHERE id = :i",
             d=json["effective_from"], i=response.json()["id"])
     return response
+
+
+def grant_module_entitlement(
+    sessions: Sessions,
+    organization_id: int,
+    module_code: str = "STUDENT_MANAGEMENT",
+    *,
+    school_id: int | None = None,
+) -> None:
+    """Explicit disposable-DB helper granting an active module entitlement for test fixtures.
+
+    Reuses existing platform_operator records or creates one in the disposable DB.
+    Never introduces any production bypass or blanket environment exemption.
+    """
+    from datetime import UTC, datetime, timedelta
+    from sqlalchemy import select
+    from app.entitlements.models import ModuleCatalogue, OrganizationModuleEntitlement
+    from app.platform.models import OWNER, PlatformOperator, PlatformRoleAssignment
+
+    now = datetime.now(UTC)
+    with sessions.kw["info"]["migrator"]() as s, s.begin():
+        op = s.scalar(select(PlatformOperator).where(PlatformOperator.status == "ACTIVE").limit(1))
+        if op is None:
+            owner_id = s.scalar(select(UserAccount.id).order_by(UserAccount.id).limit(1))
+            op = PlatformOperator(user_id=owner_id, status="ACTIVE")
+            s.add(op)
+            s.flush()
+            s.add(PlatformRoleAssignment(operator_id=op.id, role_code=OWNER, status="ACTIVE"))
+        mod_id = s.scalar(select(ModuleCatalogue.id).where(ModuleCatalogue.module_code == module_code))
+        s.add(
+            OrganizationModuleEntitlement(
+                organization_id=organization_id,
+                module_id=mod_id,
+                scope_type="TENANT" if school_id is None else "SCHOOL",
+                school_id=school_id,
+                status="ACTIVE",
+                starts_at=now - timedelta(minutes=5),
+                ends_at=None,
+                reason=f"Disposable test fixture entitlement ({module_code})",
+                granted_by_operator_id=op.id,
+            )
+        )

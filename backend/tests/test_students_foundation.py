@@ -48,6 +48,8 @@ class World:
         self.other = sup.make_tenant(sessions, "StuOther")
         self.org = self.t.organization.id
         self.s0, self.s1 = self.t.schools[0].id, self.t.schools[1].id
+        sup.grant_module_entitlement(sessions, self.org)
+        sup.grant_module_entitlement(sessions, self.other.organization.id)
         self.people = {
             "mgr": sup.make_principal(sessions, self.t, "mgr", 0, permissions=FULL),
             "viewer": sup.make_principal(sessions, self.t, "viewer", 0, permissions=("student.view",)),
