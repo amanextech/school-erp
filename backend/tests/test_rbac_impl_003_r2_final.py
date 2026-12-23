@@ -133,7 +133,7 @@ def test_student_begin_refuses_delegation_for_governed_decisions(sessions: Sessi
                 begin(s, recip_ctx, org_id, school_a.id, (code,), write=True)
 
     # Ordinary non-governed Student permission (student.view) via GENERAL_PERMISSION STILL WORKS
-    viewer_role = make_role(sessions, tenant, "R3R2F_VIEW", ("school.view", "student.view"))
+    viewer_role = make_role(sessions, tenant, "R3R2F_VIEW", ("school.view", "student.view", "role.assign"))
     grantor = make_person(sessions, tenant, "r3r2f_grantor")
     give(sessions, admin, grantor, viewer_role, school=school_a)
     run(

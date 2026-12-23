@@ -836,6 +836,90 @@ export function handle(data, method, url, body, headers) {
       const found = find(data.roles);
       return expected_row_version === found.row_version ? bump(found, changes) : stale();
     }
+    case "GET /organizations/:id/role-templates":
+      return list([
+        {
+          template_code: "SCHOOL_PRINCIPAL",
+          display_name: "School Principal",
+          description: "Default school leader template",
+          scope_type: "SCHOOL",
+          version: 1,
+          status: "ACTIVE",
+          is_product_template: true,
+          permissions: ["organization.view", "membership.view"],
+        },
+      ]);
+    case "POST /organizations/:id/role-templates/:id/copy": {
+      const created = {
+        ...data.roles[1],
+        id: 10 + data.roles.length,
+        role_code: body.role_code,
+        display_name: body.display_name,
+        description: body.description ?? null,
+        scope_type: body.scope_type ?? "SCHOOL",
+        school_id: body.school_id ?? null,
+        template_code: "SCHOOL_PRINCIPAL",
+        source_template_version: 1,
+        permissions: ["organization.view", "membership.view"],
+        row_version: 1,
+      };
+      data.roles.push(created);
+      return ok(created, 201);
+    }
+    case "POST /organizations/:id/roles/:id/copy": {
+      const found = find(data.roles);
+      if (!found) return missing();
+      const created = {
+        ...found,
+        id: 10 + data.roles.length,
+        role_code: body.role_code,
+        display_name: body.display_name,
+        description: body.description ?? found.description ?? null,
+        scope_type: body.scope_type ?? found.scope_type ?? "TENANT",
+        school_id: body.school_id ?? null,
+        source_role_id: found.id,
+        row_version: 1,
+      };
+      data.roles.push(created);
+      return ok(created, 201);
+    }
+    case "POST /organizations/:id/roles/:id/impact-preview": {
+      const found = find(data.roles);
+      if (!found) return missing();
+      const next = new Set(body.permissions ?? found.permissions);
+      const curr = new Set(found.permissions);
+      const added = [...next].filter((p) => !curr.has(p)).sort();
+      const removed = [...curr].filter((p) => !next.has(p)).sort();
+      return ok({
+        role_id: found.id,
+        role_code: found.role_code,
+        current_row_version: found.row_version,
+        current_status: found.status,
+        proposed_status: body.status ?? found.status,
+        current_permissions: found.permissions,
+        added_permissions: added,
+        removed_permissions: removed,
+        affected_assignment_count: data.assignments.filter((a) => a.role_id === found.id && a.status === "ACTIVE").length,
+        affected_school_ids: [],
+        has_tenant_assignments: true,
+        has_governing_principal_assignment: false,
+        prohibited_or_protected_issues: [],
+        can_apply: true,
+      });
+    }
+    case "GET /organizations/:id/module-entitlements":
+      return list([
+        {
+          module_code: "STUDENT_MANAGEMENT",
+          display_name: "Student Management",
+          is_mandatory: false,
+          commercial_package_code: "STD",
+          state: "ACTIVE",
+          read_allowed: true,
+          write_allowed: true,
+          read_only: false,
+        },
+      ]);
     case "GET /organizations/:id/role-assignments": {
       const member = Number(query.get("membership_id"));
       return page(

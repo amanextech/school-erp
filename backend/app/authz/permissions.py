@@ -170,6 +170,48 @@ GOVERNED_APPROVAL_PERMISSIONS = frozenset(
     }
 )
 
+# Permissions that open data otherwise withheld from holders of the ordinary view permission.
+SENSITIVE_DATA_PERMISSIONS = frozenset(
+    {
+        "student_sensitive.view",
+        "student_sensitive.manage",
+        "student_government_id.reveal",
+        "student_relationship.contact_view",
+    }
+)
+
+
+def describe_permission(code: str, governed_by_rule: frozenset[str] = frozenset()) -> dict:
+    """Classification from the controls that are actually enforced. Eligibility describes
+    the permission, never whether a particular person may delegate it.
+
+    ``governed_by_rule`` are the approve permissions of the organization's active approval
+    policy rules, which delegation treats as governed.
+    """
+    school = code in SCHOOL_APPLICABLE
+    governed = code in GOVERNED_APPROVAL_PERMISSIONS or code in governed_by_rule
+    if code in RESERVED_GOVERNANCE or governed:
+        general = "PROHIBITED"
+    elif code in ACCESS_ADMIN_PERMISSIONS:
+        general = "REQUIRES_ACCESS_ADMIN_MANAGE"
+    else:
+        general = "ELIGIBLE"
+    return {
+        "scope_applicability": "SCHOOL_APPLICABLE" if school else "TRUST_ONLY",
+        "protected_governance": code in RESERVED_GOVERNANCE,
+        "access_administration": code in ACCESS_ADMIN_PERMISSIONS,
+        "sensitive_data": code in SENSITIVE_DATA_PERMISSIONS,
+        "governed_approval": governed,
+        "general_delegation": general,
+        "acting_authority_eligible": bool(
+            school
+            and general != "PROHIBITED"
+            and code not in ACCESS_ADMIN_PERMISSIONS
+        ),
+        "approval_delegation": "UNDER_APPROVAL_POLICY" if governed else "NOT_APPLICABLE",
+    }
+
+
 # Single authoritative default operational permission bundle for the SCHOOL_PRINCIPAL template
 # (RBAC-006 / RBAC-007, reconciled under RBAC-IMPL-001-R2). Excludes Trust-only permissions,
 # approval_policy.manage, membership.manage, school_lifecycle.manage, student_government_id.reveal,

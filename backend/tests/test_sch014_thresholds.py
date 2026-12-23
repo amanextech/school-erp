@@ -76,9 +76,29 @@ def test_threshold_validation_and_unsupported_flags(sessions: Sessions) -> None:
         threshold={"metric": "planned_capacity", "operator": "GT", "value": 50},
         status=422, activate=False,
     )
-    # Delegation and multi-step remain refused
-    _make_rule(env, "NO_DEL", delegation=True, status=422, activate=False)
+    # Multi-step remains refused, with or without delegation.
     _make_rule(env, "NO_MS", steps=2, status=422, activate=False)
+    _make_rule(env, "NO_MS_DEL", steps=2, delegation=True, status=422, activate=False)
+    # Migration 0046 (RBAC-IMPL-003) supports governed approval delegation on a rule.
+    allowed = _make_rule(env, "DEL_OK", delegation=True, threshold=None)
+    assert allowed["allow_delegation"] is True and allowed["status"] == "ACTIVE"
+    # Delegation does not relax the threshold rules or the pinned approval permission.
+    _make_rule(env, "DEL_BAD", delegation=True, status=422, activate=False,
+               threshold={"metric": "planned_capacity", "operator": "EQ", "value": 10})
+    body = {
+        "scope_type": "SCHOOL", "school_id": env.s1.id, "rule_code": "DEL_PIN",
+        "target_kind": "CAPACITY_PLAN", "action_code": "APPROVE", "create_permission": "academic.manage",
+        "approve_permission": "policy.manage", "allow_delegation": True,
+        "effective_from": iso(YESTERDAY), "change_reason": "Pinned",
+    }
+    env.post(f"{env.org_url}/approval-policy-rules", body, 403)
+    body.update(rule_code="DEL_RESERVED", target_kind="CUSTOM_RECORD", approve_permission="school_principal.manage")
+    env.post(f"{env.org_url}/approval-policy-rules", body, 403)
+
+
+def test_delegable_rule_needs_policy_administration(sessions: Sessions) -> None:
+    env = Env(sessions, "THR9", tuple(p for p in PERMS if p != "approval_policy.manage"))
+    _make_rule(env, "NO_AUTH", delegation=True, status=403, activate=False, threshold=None)
 
 
 def test_threshold_routing_boundary_fallback_audit_and_preview(sessions: Sessions) -> None:

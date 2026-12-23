@@ -78,9 +78,71 @@ class EntitlementRevokeIn(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
-@platform_router.get("/modules")
+class ModuleCatalogueItemOut(BaseModel):
+    module_code: str
+    display_name: str
+    description: str
+    is_mandatory: bool
+    commercial_package_code: str | None
+
+
+class ModuleCatalogueListOut(BaseModel):
+    items: list[ModuleCatalogueItemOut]
+    total: int
+
+
+class EntitlementOut(BaseModel):
+    id: int
+    organization_id: int
+    module_code: str
+    scope_type: Literal["TENANT", "SCHOOL"]
+    school_id: int | None
+    status: Literal["ACTIVE", "REVOKED", "RESTRICTED"]
+    starts_at: datetime
+    ends_at: datetime | None
+    reason: str
+    granted_by_operator_id: int
+    revoked_at: datetime | None
+    revoked_by_operator_id: int | None
+    revocation_reason: str | None
+    created_at: datetime
+    updated_at: datetime
+    row_version: int
+
+
+class EntitlementListOut(BaseModel):
+    items: list[EntitlementOut]
+    total: int
+
+
+class InstitutionModuleStatusOut(BaseModel):
+    module_code: str
+    display_name: str
+    is_mandatory: bool
+    commercial_package_code: str | None
+    state: Literal[
+        "MANDATORY",
+        "ACTIVE",
+        "SCHEDULED",
+        "EXPIRED",
+        "RESTRICTED",
+        "REVOKED",
+        "NEVER_ENTITLED",
+        "TIME_UNVERIFIED",
+    ]
+    read_allowed: bool
+    write_allowed: bool
+    read_only: bool
+
+
+class InstitutionModuleStatusListOut(BaseModel):
+    items: list[InstitutionModuleStatusOut]
+    total: int
+
+
+@platform_router.get("/modules", response_model=ModuleCatalogueListOut)
 def list_modules_endpoint(
-    auth_session: AuthSession = Depends(require_session_token),
+    auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     ctx = _platform_ctx(auth_session)
@@ -101,12 +163,15 @@ def list_modules_endpoint(
     }
 
 
-@platform_router.get("/organizations/{organization_id}/entitlements")
+@platform_router.get(
+    "/organizations/{organization_id}/entitlements",
+    response_model=EntitlementListOut,
+)
 def list_entitlements_endpoint(
     organization_id: int,
     module_code: str | None = Query(default=None, max_length=64),
     school_id: int | None = Query(default=None, ge=1),
-    auth_session: AuthSession = Depends(require_session_token),
+    auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     ctx = _platform_ctx(auth_session)
@@ -120,11 +185,12 @@ def list_entitlements_endpoint(
 @platform_router.post(
     "/organizations/{organization_id}/entitlements",
     status_code=status.HTTP_201_CREATED,
+    response_model=EntitlementOut,
 )
 def grant_entitlement_endpoint(
     organization_id: int,
     payload: EntitlementGrantIn,
-    auth_session: AuthSession = Depends(require_session_token),
+    auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> dict[str, Any]:
     return ent_service.grant_entitlement(
@@ -140,12 +206,15 @@ def grant_entitlement_endpoint(
     )
 
 
-@platform_router.patch("/organizations/{organization_id}/entitlements/{entitlement_id}")
+@platform_router.patch(
+    "/organizations/{organization_id}/entitlements/{entitlement_id}",
+    response_model=EntitlementOut,
+)
 def amend_entitlement_endpoint(
     organization_id: int,
     entitlement_id: int,
     payload: EntitlementAmendIn,
-    auth_session: AuthSession = Depends(require_session_token),
+    auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> dict[str, Any]:
     return ent_service.amend_entitlement(
@@ -160,12 +229,15 @@ def amend_entitlement_endpoint(
     )
 
 
-@platform_router.post("/organizations/{organization_id}/entitlements/{entitlement_id}/revoke")
+@platform_router.post(
+    "/organizations/{organization_id}/entitlements/{entitlement_id}/revoke",
+    response_model=EntitlementOut,
+)
 def revoke_entitlement_endpoint(
     organization_id: int,
     entitlement_id: int,
     payload: EntitlementRevokeIn,
-    auth_session: AuthSession = Depends(require_session_token),
+    auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> dict[str, Any]:
     return ent_service.revoke_entitlement(
@@ -179,7 +251,10 @@ def revoke_entitlement_endpoint(
     )
 
 
-@tenant_router.get("/{organization_id}/module-entitlements")
+@tenant_router.get(
+    "/{organization_id}/module-entitlements",
+    response_model=InstitutionModuleStatusListOut,
+)
 def get_institution_entitlements_endpoint(
     organization_id: int,
     school_id: int | None = Query(default=None, ge=1),

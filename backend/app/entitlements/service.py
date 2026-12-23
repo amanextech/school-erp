@@ -28,6 +28,9 @@ from app.entitlements.catalogue import (
     MODULE_CATALOGUE,
     MODULES_BY_CODE,
     OPTIONAL_MODULES,
+    PARTNER_SCHOOL_PERMISSIONS,
+    is_expiry_exempt_permission,
+    module_for_permission,
 )
 from app.entitlements.models import ModuleCatalogue, OrganizationModuleEntitlement
 from app.errors import AccessDenied, Conflict, ConcurrentUpdate, InvalidInput, NotFound
@@ -159,6 +162,43 @@ def resolve_module_state(
     if has_revoked:
         return STATE_REVOKED
     return STATE_NEVER_ENTITLED
+
+
+def operational_entitlement(
+    session: Session,
+    organization_id: int,
+    permission_code: str,
+    *,
+    school_id: int | None,
+    states: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Whether the institution's entitlement lets this permission be used. It says nothing
+    about whether the person holds the permission; ``require_module_entitlement`` enforces.
+
+    ``AVAILABLE``; ``HISTORICAL_READ_ONLY`` (expired: reads and exports only);
+    ``BLOCKED``; ``DEPENDS_ON_SCHOOL`` (no School chosen and not entitled Trust-wide).
+    """
+    module = module_for_permission(permission_code)
+    states = {} if states is None else states
+    if module not in states:
+        states[module] = resolve_module_state(session, organization_id, module, school_id=school_id)
+    state = states[module]
+    exempt = is_expiry_exempt_permission(permission_code)
+    if state in (STATE_MANDATORY, STATE_ACTIVE):
+        availability = "AVAILABLE"
+    elif state == STATE_EXPIRED:
+        availability = "AVAILABLE" if exempt else "HISTORICAL_READ_ONLY"
+    elif school_id is None:
+        availability = "DEPENDS_ON_SCHOOL"
+    else:
+        availability = "BLOCKED"
+    return {
+        "module_code": module,
+        "state": state,
+        "availability": availability,
+        "expiry_exempt": exempt,
+        "requires_partner_school": permission_code in PARTNER_SCHOOL_PERMISSIONS,
+    }
 
 
 def require_module_entitlement(

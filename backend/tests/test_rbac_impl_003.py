@@ -52,7 +52,7 @@ def test_general_permission_temporary_and_continuing_delegation_lifecycle(sessio
     school_a = tenant.schools[0]
     admin = tenant.admin.context
 
-    grantor_role = make_role(sessions, tenant, "R3_GRANTOR", ("school.view", "campus.view"))
+    grantor_role = make_role(sessions, tenant, "R3_GRANTOR", ("school.view", "campus.view", "role.assign"))
     grantor = make_person(sessions, tenant, "r3_grantor")
     give(sessions, admin, grantor, grantor_role, school=school_a)
 
@@ -71,6 +71,22 @@ def test_general_permission_temporary_and_continuing_delegation_lifecycle(sessio
             scope_type="SCHOOL",
             school_id=school_a.id,
             reason="Self attempt",
+            ends_at=_hours(4),
+        )
+
+    # Holding the permission without access-administration authority is not enough (PO-1, PO-4)
+    plain = make_person(sessions, tenant, "r3_plain")
+    give(sessions, admin, plain, make_role(sessions, tenant, "R3_PLAIN", ("school.view", "campus.view")), school=school_a)
+    with pytest.raises(AccessDenied):
+        run(
+            sessions,
+            del_service.grant_delegation,
+            school_context(org_id, plain.user_id, school_a.id),
+            recipient_membership_id=recip.membership.id,
+            permission_code="campus.view",
+            scope_type="SCHOOL",
+            school_id=school_a.id,
+            reason="Not an administrator",
             ends_at=_hours(4),
         )
 
@@ -206,7 +222,7 @@ def test_acting_authority_scoped_and_no_governance_transfer(sessions: Sessions):
 
     principal_role = make_role(sessions, tenant, "R3_PR", ("school.view", "campus.view", "role.manage"))
     principal = make_person(sessions, tenant, "r3_pr")
-    give(sessions, admin, principal, principal_role, school=school_a)
+    give(sessions, admin, principal, principal_role, school=school_a, is_governing_principal=True)
 
     acting = make_person(sessions, tenant, "r3_acting")
     base = make_role(sessions, tenant, "R3_BASE", ("school.view",))

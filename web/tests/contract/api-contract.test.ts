@@ -31,6 +31,7 @@ import * as policies from "@/lib/api/policies";
 import * as foundationOps from "@/lib/api/foundation-ops";
 import * as platform from "@/lib/api/platform";
 import * as workspaces from "@/lib/api/workspaces";
+import * as rbac from "@/lib/api/rbac";
 import { updateOwnName } from "@/lib/api/platform";
 import { forgetLoginCsrf } from "@/lib/api/client";
 import { formatDate, parseInstant } from "@/lib/format";
@@ -567,6 +568,37 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ["createEmergencySuspension", () => platform.createEmergencySuspension({ organization_id: 9001, user_id: 1, incident_reference: "INC-1", reason: "r", confidential: false })],
   ["reviewEmergencySuspension", () => platform.reviewEmergencySuspension(1, { outcome: "CONTINUE", reason: "r" })],
   ["listPlatformApprovals", () => platform.listPlatformApprovals({ status: "PENDING", offset: 0 })],
+  // RBAC-FE-001: all 29 new RBAC operations (migrations 0044-0047)
+  ["listRoleTemplates", () => rbac.listRoleTemplates(9001, { scopeType: "SCHOOL", schoolId: 1 })],
+  ["getRoleTemplate", () => rbac.getRoleTemplate(9001, "SCHOOL_PRINCIPAL", 1)],
+  ["copyRoleFromTemplate", () => rbac.copyRoleFromTemplate(9001, "SCHOOL_PRINCIPAL", { role_code: "PRINCIPAL_COPY", display_name: "Principal Copy", description: "d", scope_type: "SCHOOL", school_id: 1, permissions: ["student.view"] })],
+  ["copyExistingRole", () => rbac.copyExistingRole(9001, 2, { role_code: "ROLE_COPY", display_name: "Role Copy", description: "d", scope_type: "SCHOOL", school_id: 1 })],
+  ["previewRoleImpact", () => rbac.previewRoleImpact(9001, 2, { permissions: ["student.view"], status: "ACTIVE", school_id: 1 })],
+  ["listPermissionOverrides", () => rbac.listPermissionOverrides(9001, 1, { schoolId: 1, includeRevoked: false })],
+  ["grantPermissionOverride", () => rbac.grantPermissionOverride(9001, 1, { permission_code: "student.view", effect: "ALLOW", scope_type: "SCHOOL", school_id: 1, resource_id: null, reason: "r", starts_at: null, ends_at: null })],
+  ["updatePermissionOverride", () => rbac.updatePermissionOverride(9001, 1, 5, { expected_row_version: 1, reason: "r", ends_at: null })],
+  ["revokePermissionOverride", () => rbac.revokePermissionOverride(9001, 1, 5, { expected_row_version: 1, reason: "r" })],
+  ["explainEffectiveAccess", () => rbac.explainEffectiveAccess(9001, 1, { permission: "student.view", schoolId: 1, scopeType: "SCHOOL", resourceId: 1 })],
+  ["effectiveAccessInventory", () => rbac.effectiveAccessInventory(9001, 1, 1)],
+  ["listSodRules", () => rbac.listSodRules(9001)],
+  ["createSodRule", () => rbac.createSodRule(9001, { rule_code: "SOD_1", display_name: "SoD 1", description: "d", permission_a_code: "student.view", permission_b_code: "student.manage", severity: "ADVISORY" })],
+  ["retireSodRule", () => rbac.retireSodRule(9001, 1, 1)],
+  ["listDelegations", () => rbac.listDelegations(9001, { recipientMembershipId: 2, schoolId: 1, includeRevoked: false })],
+  ["grantDelegation", () => rbac.grantDelegation(9001, { recipient_membership_id: 2, permission_code: "student.view", scope_type: "SCHOOL", school_id: 1, resource_id: null, reason: "r", starts_at: null, ends_at: "2027-01-01T00:00:00Z", is_continuing: false })],
+  ["revokeDelegation", () => rbac.revokeDelegation(9001, 1, { expected_row_version: 1, reason: "r" })],
+  ["listActingAuthority", () => rbac.listActingAuthority(9001, 1, { includeRevoked: false })],
+  ["grantActingAuthority", () => rbac.grantActingAuthority(9001, 1, { acting_for_membership_id: 1, recipient_membership_id: 2, permission_code: "student.view", scope_type: "SCHOOL", resource_id: null, reason: "r", starts_at: null, ends_at: "2027-01-01T00:00:00Z" })],
+  ["revokeActingAuthority", () => rbac.revokeActingAuthority(9001, 1, 1, { expected_row_version: 1, reason: "r" })],
+  ["listApprovalDelegations", () => rbac.listApprovalDelegations(9001, { recipientMembershipId: 2, schoolId: 1, includeRevoked: false })],
+  ["grantApprovalDelegation", () => rbac.grantApprovalDelegation(9001, { approval_policy_rule_id: 1, recipient_membership_id: 2, permission_code: "academic_capacity.approve", scope_type: "SCHOOL", school_id: 1, reason: "r", starts_at: null, ends_at: "2027-01-01T00:00:00Z", is_continuing: false })],
+  ["revokeApprovalDelegation", () => rbac.revokeApprovalDelegation(9001, 1, { expected_row_version: 1, reason: "r" })],
+  ["listAuthorizationAudit", () => rbac.listAuthorizationAudit(9001, { schoolId: 1, subjectType: "role", limit: 50 })],
+  ["getInstitutionModuleEntitlements", () => rbac.getInstitutionModuleEntitlements(9001, 1)],
+  ["listPlatformModules", () => rbac.listPlatformModules()],
+  ["listPlatformEntitlements", () => rbac.listPlatformEntitlements(9001, { moduleCode: "STUDENT_MANAGEMENT", schoolId: 1 })],
+  ["grantPlatformEntitlement", () => rbac.grantPlatformEntitlement(9001, { module_code: "STUDENT_MANAGEMENT", scope_type: "SCHOOL", school_id: 1, starts_at: null, ends_at: null, reason: "r" })],
+  ["amendPlatformEntitlement", () => rbac.amendPlatformEntitlement(9001, 1, { expected_row_version: 1, ends_at: null, clear_ends_at: true, reason: "r" })],
+  ["revokePlatformEntitlement", () => rbac.revokePlatformEntitlement(9001, 1, { expected_row_version: 1, target_status: "REVOKED", reason: "r" })],
 ];
 
 /** The published operation a request resolves to; literal segments beat parameters. */

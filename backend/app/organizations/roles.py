@@ -12,13 +12,15 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.approvals.models import ApprovalPolicyRule
 from app.audit.denials import record_refusal
 from app.authz import service as authz_service
 from app.authz.access import resolve
 from app.authz.context import ScopeType
 from app.authz.models import Permission, Role, RoleAssignment, RolePermission
-from app.authz.permissions import CATALOGUE, SCHOOL_APPLICABLE
+from app.authz.permissions import CATALOGUE, SCHOOL_APPLICABLE, describe_permission
 from app.db.transaction import authority_operation
+from app.entitlements.catalogue import module_for_permission
 from app.errors import AccessDenied, InvalidInput, NotFound
 from app.organizations._guards import require_active_tenant_user
 from app.organizations.models import ACTIVE
@@ -98,6 +100,14 @@ def list_permissions_for_user(
             if allowed
             else []
         )
+        governed = frozenset(
+            session.scalars(
+                select(ApprovalPolicyRule.approve_permission).where(
+                    ApprovalPolicyRule.organization_id == organization_id,
+                    ApprovalPolicyRule.status == ACTIVE,
+                )
+            )
+        )
     if not allowed:
         record_refusal(session, ctx, "permission.list", "NOT_PERMITTED")
         raise AccessDenied("Not permitted.")
@@ -110,16 +120,25 @@ def list_permissions_for_user(
             "resource": p.resource,
             "action": p.action,
             "description": p.description,
+            "module_code": module_for_permission(p.code),
+            **describe_permission(p.code, governed),
             "school_applicable": CATALOGUE.get(p.code, ("", False))[1],
         }
         for p in rows
     ]
 
 
-def _school_role(role: Role, permissions: list[str], school_id: int) -> bool:
+def _school_role(
+    role: Role, permissions: list[str], school_id: int, *, manage: bool = False
+) -> bool:
+    """``manage``: the viewer holds role.manage at the School, so its own inactive roles
+    are shown too. Visibility only; an inactive role is never assignable or effective."""
     return (
         not role.is_system_role
-        and role.status == ACTIVE
+        and (
+            role.status == ACTIVE
+            or (manage and role.scope_type == ScopeType.SCHOOL.value and role.school_id == school_id)
+        )
         and set(permissions) <= SCHOOL_APPLICABLE
         and (role.scope_type == ScopeType.TENANT.value or role.school_id == school_id)
     )
@@ -150,6 +169,7 @@ def list_roles_for_user(
             if school_id is not None
             else access.allows("role.view")
         )
+        manage = school_id is not None and access.allows("role.manage", school_id)
         if allowed:
             roles = list(
                 session.scalars(
@@ -176,7 +196,7 @@ def list_roles_for_user(
         roles = [
             r
             for r in roles
-            if _school_role(r, by_role.get(r.id, []), school_id)
+            if _school_role(r, by_role.get(r.id, []), school_id, manage=manage)
         ]
     total = len(roles)
     page = roles[offset : offset + limit]
@@ -203,6 +223,7 @@ def get_role_for_user(
     with session.begin():
         access = resolve(session, ctx)
         allowed = access.allows("role.view", school_id)
+        manage = school_id is not None and access.allows("role.manage", school_id)
         role = None
         codes: list[str] = []
         if allowed:
@@ -227,7 +248,9 @@ def get_role_for_user(
     if not allowed:
         record_refusal(session, ctx, "role.get", "NOT_PERMITTED")
         raise AccessDenied("Not permitted.")
-    if role is None or (school_id is not None and not _school_role(role, codes, school_id)):
+    if role is None or (
+        school_id is not None and not _school_role(role, codes, school_id, manage=manage)
+    ):
         raise NotFound("Role not found.")
     return _role_payload(role, codes)
 
@@ -473,20 +496,26 @@ def update_role_for_user(
         status=status,
         permissions=permissions,
     )
+    # The caller was authorized to make the change, so report what was saved. Authorizing a
+    # second read could answer "not found" after the change had committed.
     with session.begin():
-        role_school_id = session.scalar(
-            select(Role.school_id).where(
-                Role.organization_id == organization_id, Role.id == role_id
+        role = session.scalar(
+            select(Role)
+            .where(Role.organization_id == organization_id, Role.id == role_id)
+            .execution_options(populate_existing=True)
+        )
+        codes = list(
+            session.scalars(
+                select(Permission.code)
+                .join(RolePermission, RolePermission.permission_id == Permission.id)
+                .where(
+                    RolePermission.organization_id == organization_id,
+                    RolePermission.role_id == role_id,
+                    RolePermission.grant_status == ACTIVE,
+                )
             )
         )
-    return get_role_for_user(
-        session,
-        actor_user_id,
-        organization_id,
-        role_id,
-        school_id=role_school_id,
-        correlation_id=correlation_id,
-    )
+        return _role_payload(role, codes)
 
 
 def list_role_assignments_for_user(

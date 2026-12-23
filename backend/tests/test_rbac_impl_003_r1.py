@@ -293,7 +293,7 @@ def test_r1_delegation_lifecycle_and_sod_integration(sessions: Sessions):
     school_a, school_b = tenant.schools[0], tenant.schools[1]
     admin = tenant.admin.context
 
-    grantor_role = make_role(sessions, tenant, "R3R1_G", ("school.view", "campus.view", "campus.manage"))
+    grantor_role = make_role(sessions, tenant, "R3R1_G", ("school.view", "campus.view", "campus.manage", "role.assign"))
     grantor = make_person(sessions, tenant, "r3r1_g")
     give(sessions, admin, grantor, grantor_role, school=school_a)
     give(sessions, admin, grantor, grantor_role, school=school_b)

@@ -102,6 +102,31 @@ EXPIRY_EXEMPT_PERMISSIONS: frozenset[str] = frozenset(
 )
 
 
+_GOVERNANCE_RESOURCES = frozenset({"role", "access_admin", "approval_policy", "membership", "audit"})
+
+
+def module_for_permission(code: str) -> str:
+    """The technical module a permission belongs to. Only Student Management permissions are
+    in an optional module today; the rest classify mandatory foundation areas."""
+    resource = code.split(".", 1)[0]
+    if resource.startswith("student"):
+        return STUDENT_MANAGEMENT
+    if resource in _GOVERNANCE_RESOURCES:
+        return RBAC_GOVERNANCE
+    if resource.startswith("trust_") or resource in ("organization", "privacy_request"):
+        return TRUST_FOUNDATION
+    if resource == "support_grant":
+        return PLATFORM_ADMIN
+    return SCHOOL_FOUNDATION
+
+
+# Operations under these also need the module at the other School of a transfer
+# (students/lifecycle.py: request, decide and complete).
+PARTNER_SCHOOL_PERMISSIONS: frozenset[str] = frozenset(
+    {"student_transfer.request", "student_transfer.decide", "student_transfer.complete"}
+)
+
+
 def is_expiry_exempt_permission(permission: str | tuple[str, ...]) -> bool:
     codes = (permission,) if isinstance(permission, str) else permission
     return bool(codes) and all(c in EXPIRY_EXEMPT_PERMISSIONS for c in codes)

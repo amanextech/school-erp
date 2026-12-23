@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, false, or_, select
+from sqlalchemy import and_, false, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.approvals.models import ApprovalPolicyRule
@@ -24,14 +24,16 @@ from app.audit.events import tenant_event
 from app.audit.models import AuditEvent
 from app.authz.access import (
     _held_by,
-    _override_in_force,
+    current_school_memberships,
     effective_assignments,
+    effective_overrides,
     lock_organization,
     not_suspended,
     resolve,
 )
 from app.authz.clock import Marks, TimeUnverified, assignment_in_force, current_marks
 from app.authz.context import AuthContext, ScopeType
+from app.authz.delegation_lapse import historical_loss
 from app.authz.models import (
     DelegationSource,
     OrganizationMembership,
@@ -100,9 +102,179 @@ def _lifecycle_state(row: PermissionDelegation, marks: Marks) -> str:
         return "UNVERIFIED_TIME"
     if row.starts_at > marks.started_through:
         return "SCHEDULED"
-    if row.ends_at is not None and row.ends_at <= marks.ended_through:
-        return "EXPIRED"
+    if row.ends_at is not None:
+        if marks.ended_through is not None and row.ends_at <= marks.ended_through:
+            return "EXPIRED"
+        if not marks.verified:
+            return "UNVERIFIED_TIME"
     return "ACTIVE"
+
+
+def _independent_codes(
+    session: Session,
+    organization_id: int,
+    membership_id: int,
+    school_id: int | None,
+    *,
+    resource: tuple[str, int] | None = None,
+) -> frozenset[str]:
+    """What a member holds now, in their own right, at this scope (``None`` is Trust-wide).
+
+    Derived (delegated) role assignments and delegations never count, and an individual
+    DENY removes the permission. It does not call ``resolve``, so it cannot recurse
+    through the delegations it is used to judge.
+    """
+    held = effective_assignments(session, organization_id, OrganizationMembership.id == membership_id)
+    if not held:
+        return frozenset()
+    derived = set(
+        session.scalars(
+            select(DelegationSource.dependent_assignment_id).where(
+                DelegationSource.organization_id == organization_id,
+                DelegationSource.dependent_assignment_id.in_([h.assignment_id for h in held]),
+            )
+        )
+    )
+    codes: set[str] = set()
+    for item in held:
+        if item.assignment_id not in derived and (
+            item.scope == ScopeType.TENANT.value
+            or (school_id is not None and item.school_id == school_id)
+        ):
+            codes |= item.codes
+    user_id = session.scalar(
+        select(OrganizationMembership.user_id).where(OrganizationMembership.id == membership_id)
+    )
+    for override in effective_overrides(session, organization_id, user_id):
+        if override.effect != "DENY":
+            continue
+        if override.scope_type == ScopeType.TENANT.value:
+            codes.discard(override.code)
+        elif override.school_id == school_id and (
+            override.resource_id is None
+            or (override.scope_type, override.resource_id) == resource
+        ):
+            codes.discard(override.code)
+    return frozenset(codes)
+
+
+def _is_school_member(
+    session: Session, organization_id: int, school_id: int, membership_id: int, marks: Marks
+) -> bool:
+    """PO-15: an in-force role at this School. Trust-wide roles alone do not count."""
+    linked = current_school_memberships(marks, organization_id, school_id).where(
+        RoleAssignment.membership_id == membership_id
+    )
+    return bool(session.scalar(select(linked.exists())))
+
+
+def _is_working_member(session: Session, organization_id: int, membership_id: int) -> bool:
+    return (
+        session.scalar(
+            select(OrganizationMembership.id)
+            .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
+            .where(
+                OrganizationMembership.organization_id == organization_id,
+                OrganizationMembership.id == membership_id,
+                OrganizationMembership.membership_status == ACTIVE,
+                UserAccount.account_status == ACTIVE,
+                not_suspended(UserAccount.id),
+            )
+        )
+        is not None
+    )
+
+
+def _principal_refusal(
+    session: Session,
+    organization_id: int,
+    school_id: int,
+    membership_id: int,
+    permission_code: str,
+    marks: Marks,
+    resource: tuple[str, int] | None,
+) -> str | None:
+    """PO-13, PO-17, PO-18: why this member cannot be acted for at this School, or None."""
+    appointed = set(
+        session.scalars(
+            select(RoleAssignment.membership_id).where(
+                RoleAssignment.organization_id == organization_id,
+                RoleAssignment.school_id == school_id,
+                RoleAssignment.is_governing_principal.is_(True),
+                RoleAssignment.status == ACTIVE,
+                *assignment_in_force(marks),
+            )
+        )
+    )
+    if len(appointed) > 1:
+        return "PRINCIPAL_AMBIGUOUS"
+    if appointed != {membership_id} or not _is_working_member(session, organization_id, membership_id):
+        return "PRINCIPAL_NOT_APPOINTED"
+    if permission_code not in _independent_codes(
+        session, organization_id, membership_id, school_id, resource=resource
+    ):
+        return "PRINCIPAL_AUTHORITY_LOST"
+    return None
+
+
+def _ineffective_reason(
+    session: Session, row: PermissionDelegation, permission_code: str, marks: Marks
+) -> str | None:
+    """Why an unrevoked, in-date delegation gives nothing now, or ``None`` if it works.
+
+    The one test used both to resolve access and to report a delegation's state.
+    Codes name a condition only, never another person's or School's details.
+    """
+    # PO-20: a continuing delegation that ever lost what it stands on stays lost.
+    if row.is_continuing and historical_loss(session, row, permission_code, marks):
+        return "AUTHORITY_LAPSED"
+    organization_id = row.organization_id
+    school_id = None if row.scope_type == ScopeType.TENANT.value else row.school_id
+    resource = None if row.resource_id is None else (row.scope_type, row.resource_id)
+    if not _is_working_member(session, organization_id, row.recipient_membership_id):
+        return "RECIPIENT_INACTIVE"
+    inactive_school = False
+    if school_id is not None:
+        status = session.scalar(
+            select(School.status).where(
+                School.organization_id == organization_id, School.id == school_id
+            )
+        )
+        inactive_school = status != ACTIVE
+        if inactive_school and not is_inactive_school_readable(permission_code):
+            return "SCHOOL_INACTIVE"
+        if not _is_school_member(
+            session, organization_id, school_id, row.recipient_membership_id, marks
+        ):
+            return "RECIPIENT_NOT_IN_SCHOOL"
+    # PO-19, AC-24: the grantor must still be able to make this grant.
+    if not _source_still_valid(
+        session,
+        organization_id,
+        row.source_assignment_id,
+        permission_code,
+        row.source_permission_changed_at,
+        row.is_continuing,
+    ) or not {"role.assign", permission_code} <= _independent_codes(
+        session, organization_id, row.grantor_membership_id, school_id, resource=resource
+    ):
+        # At an inactive School a School-level grantor keeps view access only: name the cause.
+        return "SCHOOL_INACTIVE" if inactive_school else "GRANTOR_AUTHORITY_LOST"
+    if row.delegation_kind == ACTING_AUTHORITY:
+        return _principal_refusal(
+            session,
+            organization_id,
+            row.school_id,
+            row.acting_for_membership_id,
+            permission_code,
+            marks,
+            resource,
+        )
+    if row.delegation_kind == APPROVAL_AUTHORITY:
+        rule = session.get(ApprovalPolicyRule, row.approval_policy_rule_id)
+        if rule is None or rule.status != ACTIVE or not rule.allow_delegation:
+            return "APPROVAL_RULE_UNAVAILABLE"
+    return None
 
 
 def _independent_source_assignment(
@@ -160,7 +332,37 @@ def _independent_source_assignment(
     return best.assignment_id, best.ends_at, best.changed[permission_code]
 
 
-def _serialize(row: PermissionDelegation, perm_code: str, marks: Marks) -> dict[str, Any]:
+def _recipient_denied(session: Session, row: PermissionDelegation, perm_code: str) -> bool:
+    user_id = session.scalar(
+        select(OrganizationMembership.user_id).where(
+            OrganizationMembership.id == row.recipient_membership_id
+        )
+    )
+    return any(
+        o.effect == "DENY"
+        and o.code == perm_code
+        and (
+            o.scope_type == ScopeType.TENANT.value
+            or (
+                o.school_id == row.school_id
+                and (o.resource_id is None or o.resource_id == row.resource_id)
+            )
+        )
+        for o in effective_overrides(session, row.organization_id, user_id)
+    )
+
+
+def _serialize(
+    session: Session, row: PermissionDelegation, perm_code: str, marks: Marks
+) -> dict[str, Any]:
+    state = _lifecycle_state(row, marks)
+    ineffective = None
+    if state == "ACTIVE":
+        ineffective = _ineffective_reason(session, row, perm_code, marks) or (
+            "RECIPIENT_RESTRICTED" if _recipient_denied(session, row, perm_code) else None
+        )
+        if ineffective is not None:
+            state = "INEFFECTIVE"
     return {
         "id": row.id,
         "organization_id": row.organization_id,
@@ -181,7 +383,8 @@ def _serialize(row: PermissionDelegation, perm_code: str, marks: Marks) -> dict[
         "ends_at": row.ends_at,
         "reason": row.reason,
         "status": row.status,
-        "effective_state": _lifecycle_state(row, marks),
+        "effective_state": state,
+        "ineffective_reason": ineffective,
         "granted_by_user_id": row.granted_by_user_id,
         "revoked_at": row.revoked_at,
         "revoked_by_user_id": row.revoked_by_user_id,
@@ -200,7 +403,11 @@ def _source_still_valid(
     source_changed_at: datetime | None,
     is_continuing: bool,
 ) -> bool:
-    """Continuing grants survive grantor departure (AC-017-07); temporary delegations depend on source."""
+    """A temporary delegation is tied to the assignment it came from; a continuing one is not.
+
+    The grantor's present standing is checked separately in ``_ineffective_reason`` (PO-19,
+    which supersedes AC-017-07).
+    """
     if is_continuing or source_assignment_id is None:
         return True
     held = effective_assignments(session, organization_id, RoleAssignment.id == source_assignment_id)
@@ -228,21 +435,8 @@ def effective_delegations(
     """
     marks = current_marks(session)
     rows = session.execute(
-        select(
-            PermissionDelegation.id,
-            Permission.code,
-            PermissionDelegation.scope_type,
-            PermissionDelegation.school_id,
-            PermissionDelegation.resource_id,
-            PermissionDelegation.delegation_kind,
-            PermissionDelegation.ends_at,
-            PermissionDelegation.source_assignment_id,
-            PermissionDelegation.source_permission_changed_at,
-            PermissionDelegation.is_continuing,
-            School.status,
-        )
+        select(PermissionDelegation, Permission.code)
         .select_from(OrganizationMembership)
-        .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
         .join(
             PermissionDelegation,
             and_(
@@ -251,46 +445,31 @@ def effective_delegations(
             ),
         )
         .join(Permission, Permission.id == PermissionDelegation.permission_id)
-        .outerjoin(
-            School,
-            and_(
-                School.organization_id == PermissionDelegation.organization_id,
-                School.id == PermissionDelegation.school_id,
-            ),
-        )
         .where(
             OrganizationMembership.organization_id == organization_id,
             OrganizationMembership.user_id == user_id,
-            OrganizationMembership.membership_status == ACTIVE,
-            UserAccount.account_status == ACTIVE,
-            not_suspended(UserAccount.id),
             PermissionDelegation.status == ACTIVE,
             PermissionDelegation.delegation_kind.in_(kinds),
             *_delegation_in_force(marks),
         )
     ).all()
     out = []
-    for (
-        did,
-        code,
-        scope_type,
-        school_id,
-        resource_id,
-        kind,
-        ends_at,
-        src_assign_id,
-        src_changed,
-        is_cont,
-        school_status,
-    ) in rows:
-        if scope_type != ScopeType.TENANT.value:
-            if code not in SCHOOL_APPLICABLE:
-                continue
-            if school_status != ACTIVE and not is_inactive_school_readable(code):
-                continue
-        if not _source_still_valid(session, organization_id, src_assign_id, code, src_changed, is_cont):
+    for row, code in rows:
+        if row.scope_type != ScopeType.TENANT.value and code not in SCHOOL_APPLICABLE:
             continue
-        out.append((did, code, scope_type, school_id, resource_id, kind, ends_at))
+        if _ineffective_reason(session, row, code, marks) is not None:
+            continue
+        out.append(
+            (
+                row.id,
+                code,
+                row.scope_type,
+                row.school_id,
+                row.resource_id,
+                row.delegation_kind,
+                row.ends_at,
+            )
+        )
     return out
 
 
@@ -309,18 +488,8 @@ def find_valid_approval_delegation(
     marks = current_marks(session)
     grantor_member = OrganizationMembership.__table__.alias("grantor_m")
     rows = session.execute(
-        select(
-            PermissionDelegation.id,
-            Permission.code,
-            PermissionDelegation.scope_type,
-            PermissionDelegation.school_id,
-            PermissionDelegation.source_assignment_id,
-            PermissionDelegation.source_permission_changed_at,
-            PermissionDelegation.is_continuing,
-            grantor_member.c.user_id.label("grantor_user_id"),
-        )
+        select(PermissionDelegation, Permission.code, grantor_member.c.user_id)
         .select_from(OrganizationMembership)
-        .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
         .join(
             PermissionDelegation,
             and_(
@@ -339,9 +508,6 @@ def find_valid_approval_delegation(
         .where(
             OrganizationMembership.organization_id == organization_id,
             OrganizationMembership.user_id == user_id,
-            OrganizationMembership.membership_status == ACTIVE,
-            UserAccount.account_status == ACTIVE,
-            not_suspended(UserAccount.id),
             PermissionDelegation.status == ACTIVE,
             PermissionDelegation.delegation_kind == APPROVAL_AUTHORITY,
             PermissionDelegation.approval_policy_rule_id == rule.id,
@@ -351,16 +517,21 @@ def find_valid_approval_delegation(
             *_delegation_in_force(marks),
         )
     ).all()
-    for did, code, scope_type, row_school, src_id, src_changed, is_cont, grantor_uid in rows:
+    for row, code, grantor_uid in rows:
         if grantor_uid == requester_user_id:
             # Requester's own delegation cannot be used to approve their own request.
             continue
-        if scope_type == ScopeType.SCHOOL.value and row_school != school_id:
+        if row.scope_type == ScopeType.SCHOOL.value and row.school_id != school_id:
             continue
-        if scope_type == ScopeType.TENANT.value and rule.scope_type == ScopeType.SCHOOL.value and row_school is not None:
+        if (
+            row.scope_type == ScopeType.TENANT.value
+            and rule.scope_type == ScopeType.SCHOOL.value
+            and row.school_id is not None
+        ):
             continue
-        if not _source_still_valid(session, organization_id, src_id, code, src_changed, is_cont):
+        if _ineffective_reason(session, row, code, marks) is not None:
             continue
+        did = row.id
         # Respect explicit DENY on recipient for the approve_permission
         recipient_ctx = AuthContext(
             actor_user_id=user_id,
@@ -450,9 +621,18 @@ def grant_delegation(
         _validate_scope_and_resource(
             session, org.id, scope_type, school_id, resource_id, permission_code
         )
+        # PO-1, PO-16: only an access administrator, in their own right, may delegate.
+        access = resolve(session, context)
+        access.require("role.assign", target_school)
+        _admin_id, admin_ends_at, _ = _independent_source_assignment(
+            session, context, "role.assign", target_school, require_durable=is_continuing
+        )
+        marks = current_marks(session)
         if target_school is not None:
             if _owned(session, School, org.id, target_school).status != ACTIVE:
                 raise Conflict("The school is not active.")
+            if not _is_school_member(session, org.id, target_school, recipient_member.id, marks):
+                raise Conflict("The recipient is not a current member of the school.")
 
         # Protected governance, approval-authority separation & permission-admin guards
         if delegation_kind in (GENERAL_PERMISSION, ACTING_AUTHORITY) and _is_governed_approval_permission(
@@ -479,6 +659,25 @@ def grant_delegation(
                 )
         else:
             _require_governing_permission_grantable(session, context, {permission_code})
+
+        if delegation_kind == ACTING_AUTHORITY:
+            refusal = _principal_refusal(
+                session,
+                org.id,
+                target_school,
+                acting_for_membership_id,
+                permission_code,
+                marks,
+                None if resource_id is None else (scope_type, resource_id),
+            )
+            if refusal == "PRINCIPAL_AUTHORITY_LOST":
+                raise AccessDenied(
+                    "The Principal does not hold this permission.", reason="PRINCIPAL_AUTHORITY"
+                )
+            if refusal == "PRINCIPAL_AMBIGUOUS":
+                raise Conflict("The school has more than one governing Principal in force.")
+            if refusal is not None:
+                raise Conflict("Acting authority must be for the school's appointed governing Principal.")
 
         rule: ApprovalPolicyRule | None = None
         if delegation_kind == APPROVAL_AUTHORITY:
@@ -509,7 +708,6 @@ def grant_delegation(
             target_school,
             require_durable=is_continuing,
         )
-        access = resolve(session, context)
         _within_ceiling(access, {permission_code}, target_school)
 
         marks = current_marks(session)
@@ -528,6 +726,12 @@ def grant_delegation(
                 raise TimeUnverified("Time cannot be verified for temporary delegation.")
             if ends_at <= max(marks.ended_through, eff_start):
                 raise InvalidInput("ends_at must be in the future and after starts_at.")
+            if admin_ends_at is not None and ends_at > admin_ends_at:
+                raise AccessDenied(
+                    f"Your authority to delegate ends at {admin_ends_at:%Y-%m-%d %H:%M:%S} UTC;"
+                    " delegation must end no later.",
+                    reason="TEMPORARY_AUTHORITY",
+                )
             if src_ends_at is not None and ends_at > src_ends_at:
                 raise AccessDenied(
                     f"Your authority ends at {src_ends_at:%Y-%m-%d %H:%M:%S} UTC; delegation must end no later.",
@@ -588,9 +792,46 @@ def grant_delegation(
                 "reason": clean_reason,
             },
         )
-        result = _serialize(row, permission_code, marks)
+        result = _serialize(session, row, permission_code, marks)
         result["advisory_sod_warnings"] = advisory_sod
         return result
+
+
+def _require_may_revoke(
+    session: Session, context: AuthContext, row: PermissionDelegation
+) -> None:
+    """PO-6, PO-14, PO-19: the original grantor while still associated, or an access
+    administrator at the scope. A delegation made on Trust authority needs Trust authority."""
+    organization_id = context.organization_id
+    actor = session.scalar(
+        select(OrganizationMembership.id).where(
+            OrganizationMembership.organization_id == organization_id,
+            OrganizationMembership.user_id == context.actor_user_id,
+            OrganizationMembership.membership_status == ACTIVE,
+        )
+    )
+    if actor is None:
+        raise AccessDenied("Not permitted.")
+    source_scope = session.scalar(
+        select(RoleAssignment.scope_type).where(
+            RoleAssignment.organization_id == organization_id,
+            RoleAssignment.id == row.source_assignment_id,
+        )
+    )
+    trust_level = ScopeType.TENANT.value in (row.scope_type, source_scope)
+    target_school = None if trust_level else row.school_id
+    if actor == row.grantor_membership_id:
+        if trust_level:
+            held = effective_assignments(session, organization_id, OrganizationMembership.id == actor)
+            if any(item.scope == ScopeType.TENANT.value for item in held):
+                return
+        elif _is_school_member(session, organization_id, target_school, actor, current_marks(session)):
+            return
+    if resolve(session, context).allows("role.assign", target_school) and (
+        "role.assign" in _independent_codes(session, organization_id, actor, target_school)
+    ):
+        return
+    raise AccessDenied("Not permitted.")
 
 
 @authority_operation
@@ -602,7 +843,11 @@ def revoke_delegation(
     delegation_id: int,
     expected_row_version: int,
     reason: str,
+    delegation_kind: str | None = None,
+    school_id: int | None = None,
 ) -> dict[str, Any]:
+    """``delegation_kind`` and ``school_id`` bind a route: a row that does not match them
+    is reported as not found."""
     _user_context(context)
     clean_reason = text_value(reason, "reason", 500)
     with service_transaction(session):
@@ -610,11 +855,12 @@ def revoke_delegation(
         if org is None or org.status != ACTIVE:
             raise AccessDenied("Not permitted.")
         row = _owned(session, PermissionDelegation, org.id, delegation_id)
-        access = resolve(session, context)
-        target_school = None if row.scope_type == ScopeType.TENANT.value else row.school_id
+        if (delegation_kind is not None and row.delegation_kind != delegation_kind) or (
+            school_id is not None and row.school_id != school_id
+        ):
+            raise NotFound("PermissionDelegation not found.")
         perm_code = session.scalar(select(Permission.code).where(Permission.id == row.permission_id))
-        if not (access.allows("role.manage", target_school) or access.allows(perm_code, target_school)):
-            raise AccessDenied("Not permitted.")
+        _require_may_revoke(session, context, row)
         _check_version(row, expected_row_version)
         if row.status != ACTIVE:
             raise Conflict("Delegation is already revoked.")
@@ -631,7 +877,7 @@ def revoke_delegation(
             row,
             changes={"permission_code": perm_code, "reason": clean_reason},
         )
-        return _serialize(row, perm_code, current_marks(session))
+        return _serialize(session, row, perm_code, current_marks(session))
 
 
 def list_delegations(
@@ -662,7 +908,7 @@ def list_delegations(
     if not include_revoked:
         stmt = stmt.where(PermissionDelegation.status == ACTIVE)
     rows = session.execute(stmt.order_by(PermissionDelegation.id.desc())).all()
-    return [_serialize(r, code, marks) for r, code in rows]
+    return [_serialize(session, r, code, marks) for r, code in rows]
 
 
 def list_authorization_audit(
@@ -674,17 +920,42 @@ def list_authorization_audit(
     limit: int = 100,
 ) -> list[dict[str, Any]]:
     """Scoped authorization audit history for RBAC-026."""
+    return search_authorization_audit(
+        session, context, school_id=school_id, subject_type=subject_type, limit=limit
+    )[0]
+
+
+def search_authorization_audit(
+    session: Session,
+    context: AuthContext,
+    *,
+    school_id: int | None = None,
+    subject_type: str | None = None,
+    subject_id: int | None = None,
+    membership_id: int | None = None,
+    role_id: int | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> tuple[list[dict[str, Any]], int]:
+    """One page, newest first, and the number of events matching within the caller's scope.
+
+    Member and role filters follow recorded rows (the assignment, override or delegation an
+    event is about), never text inside an event.
+    """
     _user_context(context)
+    if subject_id is not None and subject_type is None:
+        raise InvalidInput("subject_id needs subject_type.")
     access = resolve(session, context)
-    if school_id is not None:
-        if not access.allows("audit.view", school_id):
-            raise AccessDenied("Not permitted: audit.view.")
-    elif "audit.view" not in access.tenant:
-        allowed_schools = [sid for sid, perms in access.schools.items() if "audit.view" in perms]
-        if not allowed_schools:
-            raise AccessDenied("Not permitted: audit.view.")
-    else:
-        allowed_schools = None
+    if school_id is not None and not access.allows("audit.view", school_id):
+        raise AccessDenied("Not permitted: audit.view.")
+    trust_wide = school_id is None and access.allows("audit.view")
+    allowed_schools = (
+        []
+        if trust_wide or school_id is not None
+        else [sid for sid in access.schools if access.allows("audit.view", sid)]
+    )
+    if school_id is None and not trust_wide and not allowed_schools:
+        raise AccessDenied("Not permitted: audit.view.")
     authz_subjects = (
         "role",
         "role_assignment",
@@ -699,17 +970,67 @@ def list_authorization_audit(
         "support_access_grant",
         "campus_administrator",
     )
-    stmt = select(AuditEvent).where(
-        AuditEvent.organization_id == context.organization_id,
+    organization_id = context.organization_id
+    conditions = [
+        AuditEvent.organization_id == organization_id,
         AuditEvent.subject_kind.in_(authz_subjects),
-    )
+    ]
     if school_id is not None:
-        stmt = stmt.where(AuditEvent.school_id == school_id)
-    elif allowed_schools is not None:
-        stmt = stmt.where(AuditEvent.school_id.in_(allowed_schools))
+        conditions.append(AuditEvent.school_id == school_id)
+    elif not trust_wide:
+        conditions.append(AuditEvent.school_id.in_(allowed_schools))
+    else:
+        denied = access.denied_school_ids("audit.view")
+        if denied:
+            conditions.append(or_(AuditEvent.school_id.is_(None), AuditEvent.school_id.not_in(denied)))
     if subject_type is not None:
-        stmt = stmt.where(AuditEvent.subject_kind == subject_type)
-    rows = session.scalars(stmt.order_by(AuditEvent.id.desc()).limit(min(limit, 500))).all()
+        conditions.append(AuditEvent.subject_kind == subject_type)
+    if subject_id is not None:
+        conditions.append(AuditEvent.subject_id == subject_id)
+
+    def about(kind: str, model, *where):
+        ids = select(model.id).where(model.organization_id == organization_id, *where)
+        return and_(AuditEvent.subject_kind == kind, AuditEvent.subject_id.in_(ids))
+
+    if membership_id is not None:
+        conditions.append(
+            or_(
+                and_(
+                    AuditEvent.subject_kind == "organization_membership",
+                    AuditEvent.subject_id == membership_id,
+                ),
+                about("role_assignment", RoleAssignment, RoleAssignment.membership_id == membership_id),
+                about(
+                    "user_permission_override",
+                    UserPermissionOverride,
+                    UserPermissionOverride.membership_id == membership_id,
+                ),
+                about(
+                    "permission_delegation",
+                    PermissionDelegation,
+                    or_(
+                        PermissionDelegation.recipient_membership_id == membership_id,
+                        PermissionDelegation.grantor_membership_id == membership_id,
+                        PermissionDelegation.acting_for_membership_id == membership_id,
+                    ),
+                ),
+            )
+        )
+    if role_id is not None:
+        conditions.append(
+            or_(
+                and_(AuditEvent.subject_kind == "role", AuditEvent.subject_id == role_id),
+                about("role_assignment", RoleAssignment, RoleAssignment.role_id == role_id),
+            )
+        )
+    total = session.scalar(select(func.count()).select_from(AuditEvent).where(*conditions))
+    rows = session.scalars(
+        select(AuditEvent)
+        .where(*conditions)
+        .order_by(AuditEvent.id.desc())
+        .limit(min(limit, 500))
+        .offset(offset)
+    ).all()
     return [
         {
             "id": r.id,
@@ -723,4 +1044,4 @@ def list_authorization_audit(
             "changes_json": r.changes_json,
         }
         for r in rows
-    ]
+    ], total

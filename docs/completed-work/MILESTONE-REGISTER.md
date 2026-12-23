@@ -6,6 +6,7 @@ Chronological register of executed milestones, audits, migrations, and verificat
 
 | Activity ID | Date | Workstream | Agent | Result | Baseline | Related Doc |
 |---|---|---|---|---|---|---|
+| `AGENT-GOVERNANCE-REMEDIATION-001` | 2026-12-22 | Agent roles, execution and progress rules, bounded runner corrections | Claude Code | Synthetic runner self-test `21/21`; tracked background completion observed; no application tests run; uncommitted | `f4f3ab3` + uncommitted | [AGENTS.md](../../AGENTS.md) |
 | `SCHOOL-REGRESSION-001` | 2026-12-20 | Comprehensive School Foundation milestone regression (DB, Backend, Frontend, Build, E2E, Security, Integration) | Antigravity | **Implemented scope `PASS`; milestone `PARTIAL` (`104/105`, `SCH-014` FE `Pending` on `RISK-SF-010`).** DB `0043` read-only exact match; fresh disposable `school-erp-verify-8b1cabb6`: **`1,370/1,370` passed** (42 files, backup/restore/restart/damaged-backup OK); unit/structural **`209` passed / `1` skipped**; `tsc` `0`, ESLint `0`, full Vitest **`1,106/1,106`** (`51/51` files; fixed `6` raw `<input>`s + `1`-line test race), `next build` **`92/92`**; E2E **`15/15`** (`1859ffe6`, `7d057e77`, `25e694a2`). Evidence saved outside Git; uncommitted | `15d16aa` + working tree | [SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md) |
 | `SCH-CONSOLIDATED-ACCEPTANCE-001` | 2026-12-20 | Consolidated School Foundation acceptance verification + `SCH-014` threshold browser journey + API coverage & `RISK-SF-010` RBAC handover | Antigravity | **`PARTIAL` — `104/105` ready (`35/35` DB, `35/35` BE, `34/35` FE); `SCH-014` stays `Pending` solely on delegation lifecycle (`RISK-SF-010`).** Extended `school-settings.spec.ts` **`6/6`** (`eb59ed77`). Uncovered APIs reconciled: `122`/`579` (`15` School/Campus/governance redundant GETs or RBAC ops; `107` Student/future ops). Tracker locked externally; `0043` unchanged; uncommitted | `15d16aa` + working tree | [SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md) |
 | `SCH-014-EXT-001` | 2026-12-20 | `SCH-014` typed capacity approval thresholds (`planned_capacity`; `GT`/`GTE`/`LT`/`LTE`/`BETWEEN`), overlap conflict check, preview metric, capacity audit evidence | Antigravity | **Thresholds implemented & verified; `SCH-014` stays `Pending`** (delegation grant lifecycle depends on comprehensive RBAC; `allow_delegation=true` and `required_steps!=1` remain fail-closed). Backend: `test_sch014_thresholds.py` **`3/3`** (`task-507`), precedence + `SCH-026` passed (`task-493`). Frontend: `tsc` 0, ESLint 0, Vitest `7/7` + `450/450` contract, Playwright E2E **`5/5`** (`6bcaf70f`). No migration (`0043`); uncovered `122`; uncommitted | `15d16aa` + working tree | [SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md) |
@@ -138,6 +139,7 @@ Chronological register of executed milestones, audits, migrations, and verificat
 | `SCH-FE-027` | 2026-12-20 | Working patterns and School shifts (Frontend); run-status correction | Claude Code | Focused and browser verified; Technical Architect review, PO acceptance and commit pending | [SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md) |
 | `SCH-FE-027-R1` | 2026-12-20 | Campus reassignment working-pattern applicability (L-6) | Claude Code | Focused and browser verified; Technical Architect review, PO acceptance and commit pending | [SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md) |
 | `SCH-FE-027-R2` | 2026-12-20 | Campus shift lifecycle and reassignment integrity | Claude Code | Focused, browser and India-time verification passed; one consumer-suite confirmation, review, acceptance and commit pending | [SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md) |
+| `RBAC-PO20-IMPLEMENTATION-001` | 2026-12-22 | RBAC delegation lifecycle (PO-20) | Claude Code | Developer-verified; independent acceptance pending; no migration | uncommitted | [ARCHITECTURE-DECISIONS.md](../ARCHITECTURE-DECISIONS.md) |
 
 ## Detailed Milestone Entries (Recent Verified Executions)
 ### 18 December 2026 — `TRUST-FE-019` — Trust Branding & Official Institutional Identity Frontend (Claude Code)
@@ -424,3 +426,16 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 - **`FOUNDATION-UI-REGRESSION-001` (2026-12-10, Claude):** `283/283` Vitest + TypeScript/ESLint/Next.js build passed (agent-reported).
 - **`CLOUDFLARE-PQC-POC` (2026-12-08, Antigravity/ChatGPT):** Separate POC passed 4 gates (`X25519MLKEM768`, 700/700 requests); production adoption not approved.
 - **`SCHOOL-ERP-MIGRATION-001`:** Workstation/environment restoration baseline on `D:\School-ERP` (`school-erp-mariadb` + external `%LOCALAPPDATA%\SchoolERP\*.env`), with persistent `school_erp_dev` originally at `0005` and `school_erp_test` at `0019`.
+
+### `RBAC-DB-BE-REMEDIATION-001` — RBAC Database and Backend closure remediation (22 December 2026, Claude Code)
+
+- Closes, in developer verification, gaps G-01 to G-19 of `RBAC-DB-BE-CLOSURE-ASSESSMENT-001`: delegation administration and association rules, governing Principal uniqueness, lifecycle state, School role lifecycle, cross-School read isolation, effective-access inventory and entitlement explanation, impact preview, audit filtering, permission metadata, records.
+- Also fixed: five platform entitlement handlers returned `500` (they received the token string). Two test expectations that predated this work were reconciled in `R1`.
+- No migration, permission or template change; `school_erp_dev` unchanged at `0047`. One new read operation (effective-access inventory); contract 608 to 609.
+- Independent acceptance (Package D), Product Owner acceptance and commit: pending. Evidence: Reports\RBAC.
+
+### `RBAC-DB-BE-REMEDIATION-001-R1` — Focused acceptance closure (22 December 2026, Claude Code)
+
+- Reconciled the Principal-composition and SCH-014 delegation test expectations with `0044` and `0046`; added lifecycle, HTTP entitlement, conditional-authority and platform-route tests; refined the permission-to-API mapping.
+- Corrections: conditional `CampusAdministrator` authority listed completely; `entitlement.requires_partner_school` added. No migration, permission or template change.
+- Independent acceptance pending. Evidence: Reports\RBAC (`R1`).

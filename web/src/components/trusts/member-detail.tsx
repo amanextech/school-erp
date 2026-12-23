@@ -30,8 +30,10 @@ export function MemberDetail() {
   const canViewRoles = can("role.view", schoolId);
   const canSeeAdmins = !isSchoolWorkspace && canViewRoles && can("membership.view");
   // The server never lets people give themselves a role.
+  // Align with assignments.tsx: allow school-scoped role.assign when authorized for this school.
   const canAssign =
-    !isSchoolWorkspace && (can("role.assign") || schoolsWith("role.assign").length > 0) &&
+    (can("role.assign", schoolId) ||
+      (schoolId === undefined && schoolsWith("role.assign").length > 0)) &&
     membership?.membership_id !== id;
 
   const member = useResource(async () => {
@@ -146,7 +148,6 @@ export function MemberDetail() {
                     trustId={trust.id}
                     assignments={data.assignments}
                     roles={data.roles}
-                    readOnly={isSchoolWorkspace}
                     onChanged={() => void access.reload()}
                   />
                 )}
@@ -157,6 +158,7 @@ export function MemberDetail() {
             {assigning && access.resource.state === "ready" && (
               <AssignRoleDialog
                 organizationId={trust.id}
+                schoolId={schoolId}
                 members={[record]}
                 fixed
                 roles={access.resource.data.roles}

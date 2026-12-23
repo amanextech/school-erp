@@ -17,7 +17,7 @@ Rules that hold for every function here:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -44,6 +44,7 @@ from app.authz.clock import (
     assignment_started,
     current_marks,
 )
+from app.authz.delegation_lapse import ending_lapsed
 from app.authz.context import AuthContext, ScopeType
 from app.authz.models import (
     DelegationSource,
@@ -73,6 +74,7 @@ from app.errors import (
     InvalidInput,
     LastAdministrator,
     NotFound,
+    ServiceError,
 )
 from app.organizations.models import ACTIVE, INACTIVE, Organization, School
 from app.platform.models import EmergencySuspension
@@ -314,6 +316,33 @@ def _require_governing_permission_grantable(
                 "Granting role.manage or role.assign requires access_admin.manage authority.",
                 reason="ACCESS_ADMIN_APPOINTMENT_REQUIRED",
             )
+
+
+def _require_no_other_principal(
+    session: Session,
+    organization_id: int,
+    school_id: int,
+    membership_id: int,
+    starts_at: datetime,
+    ends_at: datetime | None,
+) -> None:
+    """PO-17: no two people's appointments may overlap. The caller holds the organization's
+    exclusive lock, so concurrent appointments are serialised."""
+    clash = select(RoleAssignment.id).where(
+        RoleAssignment.organization_id == organization_id,
+        RoleAssignment.school_id == school_id,
+        RoleAssignment.is_governing_principal.is_(True),
+        RoleAssignment.status == ACTIVE,
+        RoleAssignment.membership_id != membership_id,
+        or_(RoleAssignment.ends_at.is_(None), RoleAssignment.ends_at > starts_at),
+    )
+    if ends_at is not None:
+        clash = clash.where(RoleAssignment.starts_at < ends_at)
+    if session.scalar(clash.limit(1)) is not None:
+        raise Conflict(
+            "Another person is appointed governing Principal of this school for some of this"
+            " period. End or revoke that appointment first."
+        )
 
 
 def _has_governing_principal_assignment(
@@ -635,7 +664,9 @@ def set_membership_status(
         # Read the time first: a query would flush a half-updated row.
         now = session.scalar(select(UTC_NOW))
         changes = changes_between(membership, {"membership_status": status})
-        with keeping_an_administrator(session, [organization.id]):
+        with ending_lapsed(session, context, [organization.id]), keeping_an_administrator(
+            session, [organization.id]
+        ):
             membership.membership_status = status
             if status == REVOKED:
                 membership.revoked_at = now
@@ -710,15 +741,16 @@ def remove_school_staff(
                 )
             role = session.get(Role, item.role_id, populate_existing=True)
             _require_may_handle(session, context, access, role, school_id)
-        for item in assignments:
-            item.status = REVOKED
-            tenant_event(
-                session,
-                context,
-                "school_staff.removed",
-                item,
-                changes={"membership_id": membership.id, "school_id": school_id, "role_id": item.role_id},
-            )
+        with ending_lapsed(session, context, [organization.id]):
+            for item in assignments:
+                item.status = REVOKED
+                tenant_event(
+                    session,
+                    context,
+                    "school_staff.removed",
+                    item,
+                    changes={"membership_id": membership.id, "school_id": school_id, "role_id": item.role_id},
+                )
         # Withdraw every School-bound individual ALLOW addition for the removed School (SCHOOL, CAMPUS,
         # DEPARTMENT, ACADEMIC_YEAR; effective or still scheduled) so none survives the removal or can
         # activate later (RBAC-021; R2 section C). Other Schools, Trust access and DENYs are untouched.
@@ -975,6 +1007,82 @@ def update_role(
 
 
 
+def _protect_principal_role(
+    session: Session, access: Access, role: Role, message: str
+) -> None:
+    if _has_governing_principal_assignment(
+        session, role.organization_id, role_id=role.id
+    ) and not access.allows("school_principal.manage"):
+        raise AccessDenied(message, reason="GOVERNING_PRINCIPAL")
+
+
+def _require_school_applicable(
+    session: Session, role: Role, wanted: frozenset[str]
+) -> None:
+    if (wanted - SCHOOL_APPLICABLE) and (
+        role.scope_type == ScopeType.SCHOOL.value or _has_school_assignments(session, role)
+    ):
+        raise Conflict(
+            "This role is school-scoped, so it cannot gain organization-wide"
+            f" permissions: {sorted(wanted - SCHOOL_APPLICABLE)}."
+        )
+
+
+def _require_no_sod_conflict(
+    session: Session, role: Role, added: frozenset[str], *, reactivating: bool = False
+) -> None:
+    # Across every holder, including suspended holders and scheduled assignments (RBAC-024).
+    from app.authz.overrides import check_sod_for_role_holders
+
+    check_sod_for_role_holders(
+        session, role.organization_id, role.id, added, reactivating=reactivating
+    )
+
+
+def _permission_change_checks(
+    session: Session,
+    context: AuthContext,
+    access: Access,
+    role: Role,
+    current: frozenset[str],
+    wanted: frozenset[str],
+) -> Iterator[tuple[str | None, Callable[[], None]]]:
+    """The rules for changing a role's permissions, in the order amendment applies them.
+    Amendment stops at the first refusal; the impact preview reports each."""
+    added = wanted - current
+    yield None, lambda: _require_governing_permission_grantable(session, context, added)
+    yield None, lambda: _within_ceiling(access, wanted ^ current, role.school_id)
+    if added:
+        yield None, lambda: _not_own_role(session, context, role)
+        yield None, lambda: _durably(session, context, added | {"role.manage"}, role.school_id)
+        yield None, lambda: _require_no_sod_conflict(session, role, added)
+    if current - wanted:
+        yield "GOVERNING_PRINCIPAL_PROTECTED", lambda: _protect_principal_role(
+            session, access, role, "Cannot remove permissions from a role held by a governing Principal."
+        )
+    yield "OUT_OF_SCOPE_PERMISSIONS", lambda: _require_school_applicable(session, role, wanted)
+
+
+def _status_change_checks(
+    session: Session,
+    context: AuthContext,
+    access: Access,
+    role: Role,
+    status: str,
+    codes: frozenset[str],
+) -> Iterator[tuple[str | None, Callable[[], None]]]:
+    yield None, lambda: _within_ceiling(access, codes, role.school_id)
+    if status == INACTIVE:
+        yield "GOVERNING_PRINCIPAL_PROTECTED", lambda: _protect_principal_role(
+            session, access, role, "Cannot deactivate a role held by a governing Principal."
+        )
+    if status == ACTIVE:
+        yield None, lambda: _not_own_role(session, context, role)
+        yield None, lambda: _durably(session, context, codes | {"role.manage"}, role.school_id)
+        # Role reinstatement must not revive a mandatory SoD conflict (R2 section D).
+        yield None, lambda: _require_no_sod_conflict(session, role, frozenset(), reactivating=True)
+
+
 @authority_operation
 @guarded("role.update")
 def update_role_bundle(
@@ -998,7 +1106,9 @@ def update_role_bundle(
         raise InvalidInput("status must be ACTIVE or INACTIVE.")
     wanted_perms = _codes(permissions) if permissions is not None else None
 
-    with _change(session, context) as (organization, access):
+    with _change(session, context) as (organization, access), ending_lapsed(
+        session, context, [organization.id], role_edit=True
+    ):
         access.require_somewhere("role.manage")
         role = _editable_role(session, organization.id, role_id, expected_row_version)
         if not access.allows("role.manage", role.school_id):
@@ -1007,30 +1117,10 @@ def update_role_bundle(
         perms_changed = False
         if wanted_perms is not None:
             current = _role_codes(session, organization.id, role.id)
-            _require_governing_permission_grantable(session, context, wanted_perms - current)
-            _within_ceiling(access, wanted_perms ^ current, role.school_id)
-            if wanted_perms - current:
-                _not_own_role(session, context, role)
-                _durably(session, context, (wanted_perms - current) | {"role.manage"}, role.school_id)
-                # SoD check across every holder of the shared role being widened (RBAC-024; R2: includes
-                # suspended holders and scheduled assignments).
-                from app.authz.overrides import check_sod_for_role_holders
-
-                check_sod_for_role_holders(session, organization.id, role.id, wanted_perms - current)
-            if (current - wanted_perms) and _has_governing_principal_assignment(
-                session, organization.id, role_id=role.id
-            ) and not access.allows("school_principal.manage"):
-                raise AccessDenied(
-                    "Cannot remove permissions from a role held by a governing Principal.",
-                    reason="GOVERNING_PRINCIPAL",
-                )
-            if (wanted_perms - SCHOOL_APPLICABLE) and (
-                role.scope_type == ScopeType.SCHOOL.value or _has_school_assignments(session, role)
+            for _issue, check in _permission_change_checks(
+                session, context, access, role, current, wanted_perms
             ):
-                raise Conflict(
-                    "This role is school-scoped, so it cannot gain organization-wide"
-                    f" permissions: {sorted(wanted_perms - SCHOOL_APPLICABLE)}."
-                )
+                check()
             ids = _permission_ids(session, wanted_perms | current)
             existing = {
                 row.permission_id: row
@@ -1072,23 +1162,10 @@ def update_role_bundle(
             effective_codes = wanted_perms if wanted_perms is not None else _role_codes(
                 session, organization.id, role.id
             )
-            _within_ceiling(access, effective_codes, role.school_id)
-            if status == INACTIVE and _has_governing_principal_assignment(
-                session, organization.id, role_id=role.id
-            ) and not access.allows("school_principal.manage"):
-                raise AccessDenied(
-                    "Cannot deactivate a role held by a governing Principal.",
-                    reason="GOVERNING_PRINCIPAL",
-                )
-            if status == ACTIVE:
-                _not_own_role(session, context, role)
-                _durably(session, context, effective_codes | {"role.manage"}, role.school_id)
-                # Role reinstatement must not revive a mandatory SoD conflict (R2 section D).
-                from app.authz.overrides import check_sod_for_role_holders
-
-                check_sod_for_role_holders(
-                    session, organization.id, role.id, frozenset(), reactivating=True
-                )
+            for _issue, check in _status_change_checks(
+                session, context, access, role, status, effective_codes
+            ):
+                check()
         for name, value in wanted_meta.items():
             setattr(role, name, value)
         # Advance updated_at (and therefore row_version via SQLAlchemy version_id_col) on
@@ -1116,7 +1193,9 @@ def set_role_permissions(
     """Replace what a role grants. Applies to everyone holding it, immediately."""
     _user_context(context)
     wanted = _codes(permissions)
-    with _change(session, context) as (organization, access):
+    with _change(session, context) as (organization, access), ending_lapsed(
+        session, context, [organization.id], role_edit=True
+    ):
         access.require_somewhere("role.manage")
         role = _editable_role(session, organization.id, role_id, expected_row_version)
         if not access.allows("role.manage", role.school_id):
@@ -1301,6 +1380,10 @@ def assign_role(
             raise InvalidInput("The administrator role is held without a start or end date.")
         if ends_at is not None and ends_at <= max(marks.ended_through, starts_at or marks.started_through):
             raise InvalidInput("ends_at must be in the future and after starts_at.")
+        if is_governing_principal:
+            _require_no_other_principal(
+                session, organization.id, school_id, member.id, starts_at or marks.started_through, ends_at
+            )
         needed_for_delegation = _role_codes(session, organization.id, role.id) | (
             {"school_principal.manage"} if is_governing_principal else {"role.assign"}
         )
@@ -1402,7 +1485,9 @@ def revoke_assignment(
 ) -> RoleAssignment:
     """Withdraw an assignment. Existence and kind are disclosed only after the
     caller's ``role.assign`` authority has been checked."""
-    with _change(session, context) as (organization, access):
+    with _change(session, context) as (organization, access), ending_lapsed(
+        session, context, [organization.id]
+    ):
         if refuse_governing_principal:
             access.require_somewhere("role.assign")
         else:
@@ -1745,23 +1830,69 @@ def preview_role_change_impact(
             )
         ).all()
     )
-    affected_schools = sorted({a.school_id for a in active_assignments if a.school_id is not None})
-    has_tenant_assignments = any(a.scope_type == ScopeType.TENANT.value for a in active_assignments)
-    has_governing = any(a.is_governing_principal for a in active_assignments)
+    marks = current_marks(session)
+    working = set(
+        session.scalars(
+            select(OrganizationMembership.id)
+            .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
+            .where(
+                OrganizationMembership.organization_id == context.organization_id,
+                OrganizationMembership.membership_status == ACTIVE,
+                UserAccount.account_status == ACTIVE,
+                not_suspended(UserAccount.id),
+            )
+        )
+    )
+    in_force = set(
+        session.scalars(
+            select(RoleAssignment.id).where(
+                RoleAssignment.organization_id == context.organization_id,
+                RoleAssignment.role_id == role.id,
+                RoleAssignment.status == ACTIVE,
+                *assignment_in_force(marks),
+            )
+        )
+    )
+    counts = {"effective": 0, "scheduled": 0, "inactive": 0, "lapsed": 0}
+    live = []
+    for item in active_assignments:
+        if marks.ended_through is not None and item.ends_at is not None and item.ends_at <= marks.ended_through:
+            counts["lapsed"] += 1
+            continue
+        live.append(item)
+        if marks.started_through is not None and item.starts_at > marks.started_through:
+            counts["scheduled"] += 1
+        elif item.id in in_force and item.membership_id in working and role.status == ACTIVE:
+            counts["effective"] += 1
+        else:
+            counts["inactive"] += 1
+    affected_schools = sorted({a.school_id for a in live if a.school_id is not None})
+    has_tenant_assignments = any(a.scope_type == ScopeType.TENANT.value for a in live)
+    has_governing = any(a.is_governing_principal for a in live)
 
     issues: list[str] = []
+
+    def probe(issue: str | None, check: Callable[[], None]) -> None:
+        try:
+            check()
+        except ServiceError as refusal:
+            message = f"{issue or refusal.reason}: {refusal}"
+            if message not in issues:
+                issues.append(message)
+
     if role.is_system_role:
         issues.append("PROTECTED_SYSTEM_ROLE: System roles cannot be modified through ordinary management.")
-    if (wanted - SCHOOL_APPLICABLE) and (
-        role.scope_type == ScopeType.SCHOOL.value or bool(affected_schools)
-    ):
-        issues.append(
-            f"OUT_OF_SCOPE_PERMISSIONS: {sorted(wanted - SCHOOL_APPLICABLE)} cannot be held on school-scoped roles/assignments."
-        )
-    if (removed or proposed_status == INACTIVE) and has_governing and not access.allows("school_principal.manage"):
-        issues.append("GOVERNING_PRINCIPAL_PROTECTED: Removing permissions or deactivating requires school_principal.manage.")
+    probe(None, lambda: access.require("role.manage", role.school_id))
     if proposed_status not in (None, ACTIVE, INACTIVE):
         issues.append("INVALID_STATUS: Status must be ACTIVE or INACTIVE.")
+    if proposed_permissions is not None and not role.is_system_role:
+        for issue, check in _permission_change_checks(session, context, access, role, current, wanted):
+            probe(issue, check)
+    if proposed_status in (ACTIVE, INACTIVE) and proposed_status != role.status and not role.is_system_role:
+        for issue, check in _status_change_checks(
+            session, context, access, role, proposed_status, wanted
+        ):
+            probe(issue, check)
 
     return {
         "role_id": role.id,
@@ -1772,7 +1903,11 @@ def preview_role_change_impact(
         "current_permissions": sorted(current),
         "added_permissions": added,
         "removed_permissions": removed,
-        "affected_assignment_count": len(active_assignments),
+        "affected_assignment_count": len(live),
+        "effective_assignment_count": counts["effective"],
+        "scheduled_assignment_count": counts["scheduled"],
+        "inactive_assignment_count": counts["inactive"],
+        "lapsed_assignment_count": counts["lapsed"],
         "affected_school_ids": affected_schools,
         "has_tenant_assignments": has_tenant_assignments,
         "has_governing_principal_assignment": has_governing,

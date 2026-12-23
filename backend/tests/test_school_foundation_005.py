@@ -167,7 +167,7 @@ def test_sch014_school_settings_and_approval_policy_rules(sessions: Sessions) ->
 
     p1 = sup.make_person(sessions, tenant, "p1_set")
     p1_approver = sup.make_person(sessions, tenant, "p1_appr")
-    role = sup.make_role(sessions, tenant, "principal_set", tuple(DEFAULT_PRINCIPAL_PERMISSIONS))
+    role = sup.make_role(sessions, tenant, "principal_set", tuple(DEFAULT_PRINCIPAL_PERMISSIONS | {"approval_policy.manage"}))
     sup.give(sessions, tenant.context, p1, role, s1)
     sup.give(sessions, tenant.context, p1_approver, role, s1)
 

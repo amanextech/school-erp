@@ -27,7 +27,13 @@ import {
   type ReactNode,
 } from "react";
 
-import { workspaceContext, type ActiveWorkspaceInfo, type ApiFailure } from "./api/client";
+import {
+  onAccessMayHaveChanged,
+  sessionState,
+  workspaceContext,
+  type ActiveWorkspaceInfo,
+  type ApiFailure,
+} from "./api/client";
 import { listWorkspaces, selectWorkspace, type Workspace } from "./api/workspaces";
 import { useSession } from "./session";
 
@@ -43,6 +49,8 @@ type WorkspaceValue = {
   status: WorkspaceState;
   /** True while a selection request is on its way. */
   busy: boolean;
+  /** True while refreshing the active workspace's permissions after an access change. */
+  refreshing: boolean;
   /** Enter a workspace the server listed; goes to its dashboard. */
   choose: (workspace: Workspace) => Promise<boolean>;
   /** Leave the active workspace and show the choices again. */
@@ -53,6 +61,7 @@ type WorkspaceValue = {
 const NONE: WorkspaceValue = {
   status: { state: "idle" },
   busy: false,
+  refreshing: false,
   choose: async () => false,
   chooseAgain: () => {},
   retry: () => {},
@@ -96,12 +105,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [institutional, held, sessionKey],
   );
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const generation = useRef(0);
+  const refreshInFlight = useRef(false);
   const pathRef = useRef(pathname);
   const faults = useRef<number[]>([]);
+  const activeRef = useRef<WorkspaceState>({ state: "idle" });
   useEffect(() => {
     pathRef.current = pathname;
   });
+  useEffect(() => {
+    activeRef.current = heldStatus;
+  }, [heldStatus]);
 
   useEffect(() => {
     workspaceContext.require(institutional);
@@ -112,7 +127,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const enter = useCallback(
     async (workspace: Workspace, all: Workspace[], run: number): Promise<boolean> => {
       const result = await selectWorkspace(workspace);
-      if (run !== generation.current) return false;
+      if (run !== generation.current || sessionState.isEnded()) return false;
       if (!result.ok) {
         workspaceContext.clear();
         const rest = all.filter((w) => !sameWorkspace(w, workspace));
@@ -277,9 +292,58 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const retry = useCallback(() => void bootstrap(), [bootstrap]);
 
+  // Refresh the active workspace's server-issued permissions after any authorization change
+  // or 403 refusal, preventing stale workspaceInfo.permissions from overriding /auth/me.
+  // Uses a single-flight ref guard and generation counter so concurrent events never loop
+  // or overwrite a newer workspace selection.
+  useEffect(() => {
+    if (!institutional) return;
+    return onAccessMayHaveChanged(() => {
+      const current = activeRef.current;
+      if (current.state !== "ready" || refreshInFlight.current) return;
+      const run = generation.current;
+      const target = current.active;
+      const all = current.workspaces;
+      refreshInFlight.current = true;
+      setRefreshing(true);
+      void selectWorkspace(target)
+        .then((result) => {
+          if (run !== generation.current || sessionState.isEnded()) return;
+          if (!result.ok) {
+            if (result.kind === "forbidden" || result.kind === "not_found") {
+              workspaceContext.clear();
+              const rest = all.filter((w) => !sameWorkspace(w, target));
+              setStatus(
+                rest.length
+                  ? { state: "choose", workspaces: rest, notice: ACCESS_LOST }
+                  : { state: "failed", failure: result },
+              );
+            }
+            return;
+          }
+          const granted = result.data;
+          const changed = workspaceContext.refresh({
+            token: granted.context_token,
+            organizationId: granted.organization_id,
+            scopeType: granted.scope_type,
+            schoolId: granted.school_id,
+            permissions: granted.permissions,
+          });
+          if (changed) {
+            const info = workspaceContext.current()!;
+            setStatus({ state: "ready", workspaces: all, active: target, info });
+          }
+        })
+        .finally(() => {
+          refreshInFlight.current = false;
+          setRefreshing(false);
+        });
+    });
+  }, [institutional, setStatus]);
+
   const value = useMemo(
-    () => ({ status, busy, choose, chooseAgain, retry }),
-    [status, busy, choose, chooseAgain, retry],
+    () => ({ status, busy, refreshing, choose, chooseAgain, retry }),
+    [status, busy, refreshing, choose, chooseAgain, retry],
   );
   return <WorkspaceContextValue.Provider value={value}>{children}</WorkspaceContextValue.Provider>;
 }

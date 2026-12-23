@@ -650,3 +650,23 @@ Base `G` = `/api/v1/organizations/{organization_id}/governance-register`. Trust-
 **Frontend handling (`SCH-FE-023-024`, 18 December 2026):** `web/src/lib/api/curriculum.ts` covers teaching mediums, medium assignments and effective mediums, subjects, curriculum offerings and subject groups (19 operations; coverage baseline 142 → 123). Group item retirement is deferred until item ids can be read (`RISK-SF-009`). Observed behaviour: teaching mediums carry no language attribute; a subject's department can be changed but not cleared; deactivating or retiring a medium or subject leaves existing assignments and offerings in place; assignments and offerings have no effective dates; mutations are refused on locked or archived configurations.
 
 **Subject group members (`SCH-FE-024-R1`, 18 December 2026):** every subject group response (list, create, update, retire) now carries `items`: the group's ACTIVE memberships (`id`, `group_id`, `offering_id`, `display_order`, `status`, scope ids) ordered by `display_order`, read in one query. Removal is the existing `POST .../subject-groups/{group_id}/items/{item_id}/retire` (no body; `409` if an active configuration's group would fall below `min_select`, or the configuration is locked or archived). This supersedes the deferral recorded above; coverage baseline 123 → 122.
+
+## Part IX — RBAC APIs (`RBAC-025`–`030`, `RBAC-DB-BE-REMEDIATION-001`, `0044`–`0047`)
+
+Base `B` = `/api/v1/organizations/{organization_id}`. Request and response schemas: `web/tests/contract/openapi.json`. Permission relationships: the permission-to-API mapping in the Reports folder.
+
+| Method | Path | Authorization | Notes |
+|---|---|---|---|
+| `GET` | `B/permissions` | `role.view` | Adds module, scope applicability, sensitivity and delegation eligibility. Static metadata is not a guarantee |
+| `GET` `POST` `PATCH` | `B/roles`, `B/roles/{id}` | `role.view` / `role.manage` + ceiling | `role.manage` holders see and may reactivate their School's inactive roles |
+| `POST` | `B/roles/{id}/impact-preview` | `role.manage` | Same checks as the amendment; read-only; counts effective, scheduled, inactive and lapsed assignments. Not a guarantee under concurrent change |
+| `GET` `POST` `PATCH` | `B/members/{id}/permission-overrides` | `role.view` / `role.assign` + ceiling | Adds `effective_state`. School viewers: current School members only, Trust reasons withheld (`reason: null`) |
+| `GET` | `B/members/{id}/effective-access?permission=` | `role.view` | Adds `independent_allowed` and `entitlement`. `entitlement.requires_partner_school` is true for transfer request, decide and complete, which also need the module at the other School |
+| `GET` | `B/members/{id}/effective-access-inventory?school_id=` | `role.view` | All permissions; `authority_level`, sources, resource authority, approval delegations, conditional CampusAdministrator authority |
+| `GET` `POST` | `B/delegations`, `B/approval-delegations`, `B/schools/{id}/acting-authority` | list: access read; create: `role.assign` + the permission | `effective_state` may be `INEFFECTIVE` with `ineffective_reason`. `403` without authority; `409` for non-member recipient or unappointed Principal |
+| `POST` | `.../{delegation_id}/revoke` | original grantor while associated, or `role.assign` | Each route accepts only its own kind and School (`404` otherwise) |
+| `GET` | `B/authorization-audit` | `audit.view` | `subject_type`, `subject_id` (needs type), `membership_id`, `role_id`, `limit`, `offset`; `total` is the full match count |
+| `GET` `POST` | `B/sod-rules` | `role.view` / `role.manage` | |
+| `GET` | `B/module-entitlements` | tenant member | Platform grant and revoke operations are under `/api/v1/platform` |
+
+**PO-20 (22 December 2026).** A continuing delegation that lost required authority or association never resumes. Ended by an administrative change: `status` `REVOKED`, `revocation_reason` starting `Ended automatically (PO-20, ...)`, audit action `permission_delegation.<kind>.lapsed`. Lost by time, account deactivation or a past emergency suspension: `effective_state` `INEFFECTIVE`, `ineffective_reason` `AUTHORITY_LAPSED`. A role edit may be refused with the time-unverified error while the clock cannot prove a past gap.

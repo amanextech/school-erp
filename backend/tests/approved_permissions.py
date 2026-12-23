@@ -137,4 +137,14 @@ STUDENT_FOUNDATION_PERMISSIONS = frozenset({
     "student_withdrawal.manage",
 })
 
-APPROVED_PERMISSIONS = BASELINE_PERMISSIONS | TRUST_FOUNDATION_PERMISSIONS | STUDENT_FOUNDATION_PERMISSIONS
+# Added by the RBAC foundation (migration 0044).
+RBAC_PERMISSIONS = frozenset(
+    {"access_admin.manage", "membership.remove_school", "school_lifecycle.manage"}
+)
+
+APPROVED_PERMISSIONS = (
+    BASELINE_PERMISSIONS
+    | TRUST_FOUNDATION_PERMISSIONS
+    | STUDENT_FOUNDATION_PERMISSIONS
+    | RBAC_PERMISSIONS
+)

@@ -45,6 +45,46 @@ const MESSAGES: Record<string, string> = {
   LEGAL_PUBLICATION_PENDING:
     "Registration is temporarily unavailable while required legal documents are pending publication.",
   SELF_HANDLING: "You cannot handle your own privacy request.",
+  // RBAC-FE-001: authorization, governance, delegation and entitlement codes.
+  ACCESS_ADMIN_APPOINTMENT_REQUIRED:
+    "This action changes protected permission-administration authority and requires an authorized Trust administrator holding access administration rights.",
+  ADMINISTRATOR_ROLE:
+    "This action affects a protected administrator role and cannot be completed through standard role editing.",
+  APPROVAL_AUTHORITY_REQUIRED:
+    "Governed approval permissions cannot be delegated as ordinary operational authority. Use an approval delegation tied to an active approval policy rule.",
+  DELEGATION_CEILING:
+    "You cannot grant or delegate permissions that you do not hold yourself in this scope.",
+  GOVERNING_PRINCIPAL:
+    "This change affects a governing Principal appointment and requires protected Trust governance authority.",
+  MANDATORY_TRUST_POLICY:
+    "A School-level action cannot override or weaken a mandatory Trust-level approval policy.",
+  REDELEGATION_FORBIDDEN:
+    "Onward re-delegation from delegated authority is not permitted. Only independent authority can be delegated.",
+  RESERVED_GOVERNANCE:
+    "Reserved governance permissions cannot be granted, copied, or delegated through this workflow.",
+  RESOURCE_RESTRICTION_FAIL_CLOSED:
+    "Access was refused because the required resource-level restriction could not be safely verified.",
+  SELF_ASSIGNMENT: "You cannot assign a role to yourself.",
+  SELF_DELEGATION: "You cannot delegate permissions to yourself.",
+  SELF_OVERRIDE: "You cannot grant or restrict your own individual permissions.",
+  SELF_RESTRICTION_REVOKE: "You cannot revoke an explicit DENY restriction placed on your own account.",
+  SELF_ROLE_WIDENING: "You cannot add permissions to a role that you currently hold yourself.",
+  TEMPORARY_AUTHORITY:
+    "Temporary authority cannot grant permanent access or extend past your own authority end date.",
+  ENTITLEMENT_REQUIRED:
+    "This module is not enabled for this institution or school. Contact your platform administrator to review module entitlements.",
+  ENTITLEMENT_EXPIRED:
+    "This module’s entitlement has expired. Authorized historical read-only access remains available, but new changes are blocked.",
+  ENTITLEMENT_TIME_UNVERIFIED:
+    "Module entitlement could not be verified because trusted authorization time is currently unavailable.",
+  ENTITLEMENT_RESTRICTED:
+    "Access to this module is currently restricted by platform governance. This is distinct from normal subscription expiry.",
+  SOD_CONFLICT:
+    "This change violates a mandatory separation-of-duties rule. Remove the conflicting permission before retrying.",
+  CONCURRENT_UPDATE:
+    "This record was changed by someone else. Reload the latest version to review it before saving again.",
+  CONFLICT:
+    "This change conflicts with the current record. Reload the latest version and review before retrying.",
 };
 
 export const messageForCode = (code: string | undefined): string | null =>

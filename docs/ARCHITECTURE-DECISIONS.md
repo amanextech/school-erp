@@ -849,3 +849,59 @@ Scope and isolation are unchanged: the role stays School-scoped to *VEENAKSHARA 
 - Readiness counts only records that apply today.
 
 The Technical Architect approved (20 December 2026) both the rollover correction above and showing the assignment warning without counts to a caller who cannot read the School's academic setup.
+
+## DEC-RBAC-CLOSURE-001 — Delegation, institutional association and governing Principal rules (22 December 2026, APPROVED by the Product Owner; implemented under `RBAC-DB-BE-REMEDIATION-001`)
+
+PO-1 to PO-16 were approved with the closure assessment `RBAC-DB-BE-CLOSURE-ASSESSMENT-001`; PO-17 to PO-19 with the remediation assignment. No migration, permission code or role-template change. Implementation is developer-verified; independent acceptance is a separate assignment.
+
+| ID | Decision |
+|---|---|
+| PO-1 | Creating temporary, continuing and scheduled delegations is restricted to authorized institutional access administrators. |
+| PO-2 | Use existing scoped administrative permissions, including `role.assign`. No business-role names. |
+| PO-3 | Administrative authority alone is not enough: independent ownership of the permission, ceilings, scope, protected restrictions, clock validity, separation of duties and anti-escalation all still apply. |
+| PO-4 | Holding the underlying permission without administrative authority does not allow creating a delegation. |
+| PO-5 | Revoking another person's delegation needs institutional access-management authority; holding the permission is insufficient. |
+| PO-6 | The original grantor may revoke their own, subject to institutional, membership and lifecycle safeguards. |
+| PO-7 | School-scoped recipients must belong to the School; Trust-wide delegation respects Trust membership and applicability. |
+| PO-8 | School administrators do not inspect or manage unrelated Schools' access; relevant Trust-originated authority may be shown, minimized. |
+| PO-9 | Admissions and Finance roles may be documented as configurable future-module references only: no permissions, records, templates or entitlements. |
+| PO-10 | Sensitivity is reconciled against the catalogue, operation, data sensitivity and existing controls; Principal permissions unchanged. |
+| PO-11 | No onward re-delegation; general delegation, acting authority and governed approval authority stay distinct. |
+| PO-12 | Protected administration, independent approval, mandatory Trust precedence, last-administrator recovery and separation of duties are preserved. |
+| PO-13 | Acting authority relates to the School's officially designated (governing) Principal, identified from the appointment relationship, never a role name or label. It is permission-specific and time-limited and does not transfer the Principal's permission set. |
+| PO-14 | Revoking another's delegation uses appropriately scoped `role.assign`. `role.manage` stays for role definitions. No cross-institution revocation and no School-level revocation of Trust authority. |
+| PO-15 | Trust membership or a Trust-wide assignment alone is not School membership. A School-scoped recipient needs a current School association. |
+| PO-16 | An approver without access-administration authority may approve but not delegate; an access administrator without independent authority for the governed permission may not delegate it. |
+| PO-17 | A School has no more than one distinct governing Principal in force at a time. History, scheduled appointments, replacement and one person serving several Schools are preserved. |
+| PO-18 | Acting authority needs an in-force governing Principal of the School. The permission must be held independently by that Principal and by the authorized grantor, re-checked at every use. |
+| PO-19 | A former School-associated grantor keeps no self-revocation privilege. An authorized access administrator may revoke. A delegation whose grantor lost association or authority ceases to have effect; history and audit are kept. |
+
+**Consequences of the implementation, to be noted.**
+
+1. **Supersedes `AC-017-07` behaviour, under PO-19.** "Continuing" means only that no expiry date is set; it is never unconditional or irrevocable. A continuing delegation no longer survives its grantor losing `role.assign`, the permission or the School association. It is not deleted; it reports `INEFFECTIVE`. A temporary delegation stays tied to the assignment it came from: it works again after a suspension or a denial is lifted, but not after that assignment or its permission grant is replaced. A continuing delegation does not work again when the grantor's standing returns (PO-20). Revoked and expired delegations never revive.
+2. A grantor must hold both `role.assign` and the delegated permission independently, at grant and at each use. A Trust-level grantor needs no School assignment.
+3. A School-scoped temporary delegation cannot outlast the grantor's time-limited administrative authority.
+4. "School membership" is an in-force, active role assignment naming the School. There is no staff record independent of roles.
+5. PO-17 is enforced in the service under the organization lock. The database has no constraint for it, so a direct database write can still create a contradiction; acting authority then fails closed.
+
+### PO-20 — Continuing delegation reauthorization (22 December 2026, APPROVED by the Product Owner; implemented under `RBAC-PO20-IMPLEMENTATION-001`, developer-verified, independent acceptance pending)
+
+**Policy.**
+- **PO-20A, scope.** Continuing delegations only. Temporary, scheduled temporary and acting authority keep their existing authorization, expiry and source checks.
+- **PO-20B, qualifying loss.** A continuing delegation must not revive after: the grantor loses independently effective `role.assign` or the delegated permission; required School membership is revoked, expires or is suspended; required Trust membership is revoked or suspended; the recipient loses required institutional membership; the grantor's account is suspended; the grantor is under emergency suspension. A new authorized grant is required.
+- **PO-20C, reversible.** Recipient account suspension, a recipient `DENY` that removes no membership, School inactivity, a disabled approval policy and authorization-clock unavailability fail closed while they apply and end nothing. A qualifying loss during one of them still counts.
+- **PO-20D, audit.** An identifiable user's change may name that actor. Manual revocation, automatic termination by an administrative change and historical loss are distinguished. No user is invented for a system event.
+- **PO-20E, clock.** Uncertainty fails closed; an outage alone ends nothing; proven historical losses still count once time is verified.
+
+**Relationship to `M1A-CLOSE-04`.** Suspension and resumption remains the rule for role assignments made on time-limited authority, support grants and temporary delegations. PO-20 is a narrower exception for continuing delegations only. No historical record is changed.
+
+**Implementation (no migration).** `app/authz/delegation_lapse.py`.
+- A change that removes authority ends the affected continuing delegations in its own transaction (`status` `REVOKED`, reason `Ended automatically (PO-20, ...)`, audit action `permission_delegation.<kind>.lapsed`). A manual revocation stays `.revoked`.
+- Losses by time, account deactivation by administrative tooling, and past emergency suspensions are read from records that are never rewritten; the delegation reports `INEFFECTIVE` / `AUTHORITY_LAPSED` and nothing is written by a read.
+- A role edit first records any past assignment gap, because role permissions are not versioned. While the clock is unverified, a role edit is refused if a gap may exist that cannot yet be proven.
+
+**Limits.**
+- Account deactivation has no user, so its delegations are not marked `REVOKED` and have no `lapsed` event; the account status audit record is the evidence.
+- A past gap recorded by a role edit is stored under the editor's user id, because the schema requires one; the reason and event say it was historical.
+- Account history is read from `platform_audit_event`. Any future retention process must keep `user_account.status_changed` records.
+- A direct database write bypasses these rules.

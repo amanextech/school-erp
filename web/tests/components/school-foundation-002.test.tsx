@@ -106,6 +106,9 @@ const member: orgApi.Member = {
 const protectedRole: orgApi.Role = { ...role, id: 9, display_name: "Protected role", is_system_role: true };
 const permission: orgApi.Permission = {
   id: 1, code: "school.view", resource: "school", action: "view", description: "View schools", school_applicable: true,
+  module_code: "SCHOOL_FOUNDATION", scope_applicability: "SCHOOL_APPLICABLE", protected_governance: false,
+  access_administration: false, sensitive_data: false, governed_approval: false,
+  general_delegation: "ELIGIBLE", acting_authority_eligible: true, approval_delegation: "NOT_APPLICABLE",
 };
 
 function schoolChoices() {

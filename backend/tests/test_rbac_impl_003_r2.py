@@ -61,7 +61,7 @@ def test_r2_grant_time_refuses_governed_approval_permissions(sessions: Sessions)
         sessions,
         tenant,
         "R3R2_ALL",
-        tuple(sorted(GOVERNED_APPROVAL_PERMISSIONS | {"school.view", "campus.view", "campus.manage"})),
+        tuple(sorted(GOVERNED_APPROVAL_PERMISSIONS | {"school.view", "campus.view", "campus.manage", "role.assign"})),
     )
     grantor = make_person(sessions, tenant, "r3r2_grantor")
     give(sessions, admin, grantor, grantor_role, school=school_a)

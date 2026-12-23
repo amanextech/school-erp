@@ -109,10 +109,12 @@ def test_f03_f16_approval_escalation_and_unsupported_policy_refused(sessions: Se
     )
     assert r.status_code == 403
 
-    # F-16: Multi-step, delegation, or threshold policies refused
+    # F-16: multi-step rules and unsupported threshold specs are refused. Delegable rules are
+    # supported since migration 0046; their safeguards are covered by test_rbac_impl_003*.py,
+    # test_sch014_thresholds.py and test_sch014_approval_precedence.py (mandatory Trust rules);
+    # requester self-approval refusal is asserted in test_sch026_capacity_approval_bg1.py.
     for bad_fields in (
         {"required_steps": 2},
-        {"allow_delegation": True},
         {"threshold_json": {"min_seats": 100}},
     ):
         payload = {

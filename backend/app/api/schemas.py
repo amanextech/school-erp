@@ -400,6 +400,15 @@ class PermissionOut(BaseModel):
     action: str
     description: str
     school_applicable: bool
+    module_code: str
+    scope_applicability: Literal["SCHOOL_APPLICABLE", "TRUST_ONLY"]
+    protected_governance: bool
+    access_administration: bool
+    sensitive_data: bool
+    governed_approval: bool
+    general_delegation: Literal["ELIGIBLE", "REQUIRES_ACCESS_ADMIN_MANAGE", "PROHIBITED"]
+    acting_authority_eligible: bool
+    approval_delegation: Literal["UNDER_APPROVAL_POLICY", "NOT_APPLICABLE"]
 
 
 class PermissionListOut(BaseModel):
@@ -510,6 +519,10 @@ class RoleImpactPreviewOut(BaseModel):
     added_permissions: list[str]
     removed_permissions: list[str]
     affected_assignment_count: int
+    effective_assignment_count: int
+    scheduled_assignment_count: int
+    inactive_assignment_count: int
+    lapsed_assignment_count: int
     affected_school_ids: list[int]
     has_tenant_assignments: bool
     has_governing_principal_assignment: bool

@@ -7,6 +7,8 @@ app.authz.service locking/ceiling/durability/last-admin safeguards, and app.audi
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
@@ -16,13 +18,16 @@ from sqlalchemy.orm import Session
 from app.audit.denials import guarded
 from app.audit.events import tenant_event
 from app.authz.access import (
+    Access,
     _held_by,
+    current_school_memberships,
     durable_access,
     effective_overrides,
     lock_organization,
     resolve,
 )
-from app.authz.clock import TimeUnverified, current_marks
+from app.authz.clock import Marks, TimeUnverified, current_marks
+from app.authz.delegation_lapse import ending_lapsed
 from app.authz.context import AuthContext, ScopeType
 from app.authz.models import (
     OrganizationMembership,
@@ -51,7 +56,14 @@ from app.authz.service import (
 from app.db.columns import UTC_NOW
 from app.db.transaction import authority_operation, service_transaction
 from app.errors import AccessDenied, Conflict, InvalidInput, NotFound
-from app.organizations.models import ACTIVE, Organization, School
+from app.entitlements.service import operational_entitlement
+from app.organizations.models import (
+    ACTIVE,
+    CampusAdministrator,
+    Organization,
+    School,
+    SchoolCampusAssignment,
+)
 from app.validation import code_value, instant_value, text_value
 
 VALID_OVERRIDE_SCOPES = frozenset({"TENANT", "SCHOOL", "CAMPUS", "DEPARTMENT", "ACADEMIC_YEAR"})
@@ -167,8 +179,26 @@ def _validate_scope_and_resource(
             raise NotFound("AcademicYear not found.")
 
 
-def _serialize_override(row: UserPermissionOverride, code: str) -> dict[str, Any]:
+def _override_state(row: UserPermissionOverride, marks: Marks) -> str:
+    """Lifecycle only, on the authorization clock (as ``_override_in_force``). Whether the
+    person can use the permission is what effective access answers."""
+    if row.status != ACTIVE:
+        return "REVOKED"
+    if marks.started_through is None:
+        return "UNVERIFIED_TIME"
+    if row.starts_at > marks.started_through:
+        return "SCHEDULED"
+    if row.ends_at is not None:
+        if marks.ended_through is not None and row.ends_at <= marks.ended_through:
+            return "EXPIRED"
+        if not marks.verified:
+            return "UNVERIFIED_TIME"
+    return "ACTIVE"
+
+
+def _serialize_override(row: UserPermissionOverride, code: str, marks: Marks) -> dict[str, Any]:
     return {
+        "effective_state": _override_state(row, marks),
         "id": row.id,
         "organization_id": row.organization_id,
         "membership_id": row.membership_id,
@@ -205,6 +235,7 @@ def list_permission_overrides(
     if not access.allows("role.view", school_id):
         raise AccessDenied("Not permitted: role.view.")
     member = _owned(session, OrganizationMembership, context.organization_id, membership_id)
+    trust_view = _require_visible_member(session, access, context, member.id, school_id)
     stmt = (
         select(UserPermissionOverride, Permission.code)
         .join(Permission, Permission.id == UserPermissionOverride.permission_id)
@@ -221,7 +252,32 @@ def list_permission_overrides(
             | (UserPermissionOverride.scope_type == "TENANT")
         )
     rows = session.execute(stmt.order_by(UserPermissionOverride.id)).all()
-    return [_serialize_override(ov, code) for ov, code in rows]
+    marks = current_marks(session)
+    items = [_serialize_override(ov, code, marks) for ov, code in rows]
+    if not trust_view:
+        for item in items:
+            if item["scope_type"] == ScopeType.TENANT.value:
+                item["reason"] = item["revocation_reason"] = None
+    return items
+
+
+def _require_visible_member(
+    session: Session,
+    access: Access,
+    context: AuthContext,
+    membership_id: int,
+    school_id: int | None,
+) -> bool:
+    """PO-8: True for a Trust-wide viewer. A School viewer may look only at a current member
+    of that School; anyone else is reported as not found."""
+    if access.allows("role.view"):
+        return True
+    linked = current_school_memberships(current_marks(session), context.organization_id, school_id)
+    if not session.scalar(
+        select(linked.where(RoleAssignment.membership_id == membership_id).exists())
+    ):
+        raise NotFound("OrganizationMembership not found.")
+    return False
 
 
 def _potential_permissions(
@@ -665,13 +721,15 @@ def grant_permission_override(
             reason=clean_reason,
             granted_by_user_id=context.actor_user_id,
         )
-        if effect == "DENY" and scope_type == "TENANT" and permission_code in RECOVERY_PROTECTED_PERMISSIONS:
-            with keeping_an_administrator(session, [org.id]):
+        # A new restriction on a grantor ends their continuing delegations (PO-20).
+        with ending_lapsed(session, context, [org.id]) if effect == "DENY" else nullcontext():
+            if effect == "DENY" and scope_type == "TENANT" and permission_code in RECOVERY_PROTECTED_PERMISSIONS:
+                with keeping_an_administrator(session, [org.id]):
+                    session.add(ov)
+                    session.flush()
+            else:
                 session.add(ov)
                 session.flush()
-        else:
-            session.add(ov)
-            session.flush()
         tenant_event(
             session,
             context,
@@ -688,7 +746,7 @@ def grant_permission_override(
                 "ends_at": ends_at,
             },
         )
-        result = _serialize_override(ov, permission_code)
+        result = _serialize_override(ov, permission_code, current_marks(session))
         result["advisory_sod_warnings"] = advisory_sod
         return result
 
@@ -759,7 +817,7 @@ def update_permission_override(
             ov,
             changes={"reason": ov.reason, "ends_at": ov.ends_at},
         )
-        return _serialize_override(ov, perm_code)
+        return _serialize_override(ov, perm_code, current_marks(session))
 
 
 @authority_operation
@@ -827,9 +885,157 @@ def revoke_permission_override(
             ov,
             changes={"permission_code": perm_code, "effect": ov.effect, "reason": clean_reason},
         )
-        result = _serialize_override(ov, perm_code)
+        result = _serialize_override(ov, perm_code, current_marks(session))
         result["advisory_sod_warnings"] = advisory_sod
         return result
+
+
+@dataclass
+class _Snapshot:
+    """One member's resolved access in one context, read once."""
+
+    organization_id: int
+    membership_id: int
+    school_id: int | None
+    trust_view: bool
+    access: Access
+    held: list
+    overrides: list
+    delegations: list
+    module_states: dict[str, str]
+
+
+def _access_snapshot(
+    session: Session, context: AuthContext, membership_id: int, school_id: int | None
+) -> _Snapshot:
+    _user_context(context)
+    caller_access = resolve(session, context)
+    if not caller_access.allows("role.view", school_id):
+        raise AccessDenied("Not permitted: role.view.")
+    member = _owned(session, OrganizationMembership, context.organization_id, membership_id)
+    trust_view = _require_visible_member(session, caller_access, context, member.id, school_id)
+    if school_id is not None:
+        _owned(session, School, context.organization_id, school_id)
+
+    target_ctx = AuthContext(
+        actor_user_id=member.user_id,
+        organization_id=context.organization_id,
+        scope=ScopeType.SCHOOL if school_id is not None else ScopeType.TENANT,
+        school_ids=frozenset({school_id}) if school_id is not None else frozenset(),
+    )
+    overrides = effective_overrides(session, context.organization_id, member.user_id)
+    if not trust_view:
+        overrides = [
+            replace(ov, reason=None) if ov.scope_type == ScopeType.TENANT.value else ov
+            for ov in overrides
+            if ov.scope_type == ScopeType.TENANT.value or ov.school_id == school_id
+        ]
+    from app.authz.delegations import effective_delegations
+
+    return _Snapshot(
+        organization_id=context.organization_id,
+        membership_id=member.id,
+        school_id=school_id,
+        trust_view=trust_view,
+        access=resolve(session, target_ctx),
+        held=_held_by(session, target_ctx),
+        overrides=overrides,
+        delegations=effective_delegations(session, context.organization_id, member.user_id),
+        module_states={},
+    )
+
+
+def _explain(
+    session: Session,
+    snapshot: _Snapshot,
+    permission_code: str,
+    *,
+    scope_type: str | None = None,
+    resource_id: int | None = None,
+) -> dict[str, Any]:
+    """Provenance for one permission, taken from the authoritative resolver's answer."""
+    school_id = snapshot.school_id
+    access = snapshot.access
+    on_resource = scope_type is not None and resource_id is not None
+    allowed = (
+        access.allows_resource(permission_code, school_id, scope_type, resource_id)
+        if on_resource
+        else access.allows(permission_code, school_id)
+    )
+    role_sources = [
+        {"assignment_id": h.assignment_id, "scope_type": h.scope, "school_id": h.school_id, "ends_at": h.ends_at}
+        for h in snapshot.held
+        if permission_code in h.codes
+        and (h.scope == "TENANT" or (school_id is not None and h.school_id == school_id))
+    ]
+
+    def overrides_of(effect: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "override_id": ov.override_id,
+                "scope_type": ov.scope_type,
+                "school_id": ov.school_id,
+                "resource_id": ov.resource_id,
+                "ends_at": ov.ends_at,
+                "reason": ov.reason,
+            }
+            for ov in snapshot.overrides
+            if ov.code == permission_code and ov.effect == effect
+        ]
+
+    allow_ovs, deny_ovs = overrides_of("ALLOW"), overrides_of("DENY")
+    delegations = [
+        {
+            "delegation_id": did,
+            "delegation_kind": kind,
+            "scope_type": st,
+            "school_id": sid,
+            "resource_id": rid,
+            "ends_at": ends_at,
+        }
+        for did, code, st, sid, rid, kind, ends_at in snapshot.delegations
+        if code == permission_code and (st == "TENANT" or sid == school_id)
+    ]
+
+    blocked_reasons: list[str] = []
+    if not allowed:
+        if permission_code in access.denied_tenant:
+            blocked_reasons.append("EXPLICIT_TENANT_DENY")
+        elif school_id is not None and permission_code in access.denied_schools.get(school_id, ()):
+            blocked_reasons.append("EXPLICIT_SCHOOL_DENY")
+        elif (
+            on_resource
+            and school_id is not None
+            and permission_code in access.resource_denies.get((scope_type, school_id, resource_id), ())
+        ):
+            blocked_reasons.append("EXPLICIT_RESOURCE_DENY")
+        elif not role_sources and not allow_ovs:
+            blocked_reasons.append("NO_GRANT")
+        else:
+            blocked_reasons.append("SCOPE_OR_LIFECYCLE_BLOCKED")
+
+    return {
+        "membership_id": snapshot.membership_id,
+        "permission_code": permission_code,
+        "school_id": school_id,
+        "scope_type": scope_type or ("SCHOOL" if school_id is not None else "TENANT"),
+        "resource_id": resource_id,
+        "decision": "ALLOW" if allowed else "DENY",
+        "allowed": allowed,
+        "independent_allowed": not on_resource and access.independent_allows(permission_code, school_id),
+        "role_sources": role_sources,
+        "allow_overrides": allow_ovs,
+        "deny_overrides": deny_ovs,
+        "delegations": delegations,
+        "blocked_reasons": blocked_reasons,
+        "entitlement": operational_entitlement(
+            session,
+            snapshot.organization_id,
+            permission_code,
+            school_id=school_id,
+            states=snapshot.module_states,
+        ),
+    }
 
 
 def explain_effective_access(
@@ -843,119 +1049,122 @@ def explain_effective_access(
     resource_id: int | None = None,
 ) -> dict[str, Any]:
     """Structured provenance explanation derived directly from the authoritative resolver."""
-    _user_context(context)
-    caller_access = resolve(session, context)
-    if not caller_access.allows("role.view", school_id):
-        raise AccessDenied("Not permitted: role.view.")
-    member = _owned(session, OrganizationMembership, context.organization_id, membership_id)
+    snapshot = _access_snapshot(session, context, membership_id, school_id)
     if permission_code not in CATALOGUE:
         raise InvalidInput(f"Unknown permission code: {permission_code!r}.")
-
-    target_ctx = AuthContext(
-        actor_user_id=member.user_id,
-        organization_id=context.organization_id,
-        scope=ScopeType.SCHOOL if school_id is not None else ScopeType.TENANT,
-        school_ids=frozenset({school_id}) if school_id is not None else frozenset(),
-    )
-    effective_access = resolve(session, target_ctx)
-    allowed = (
-        effective_access.allows_resource(permission_code, school_id, scope_type, resource_id)
-        if (scope_type is not None and resource_id is not None)
-        else effective_access.allows(permission_code, school_id)
+    return _explain(
+        session, snapshot, permission_code, scope_type=scope_type, resource_id=resource_id
     )
 
-    held = _held_by(session, target_ctx)
-    role_sources = [
-        {"assignment_id": h.assignment_id, "scope_type": h.scope, "school_id": h.school_id, "ends_at": h.ends_at}
-        for h in held
-        if permission_code in h.codes
-        and (h.scope == "TENANT" or (school_id is not None and h.school_id == school_id))
-    ]
-    overrides = effective_overrides(session, context.organization_id, member.user_id)
-    allow_ovs = [
-        {
-            "override_id": ov.override_id,
-            "scope_type": ov.scope_type,
-            "school_id": ov.school_id,
-            "resource_id": ov.resource_id,
-            "ends_at": ov.ends_at,
-            "reason": ov.reason,
-        }
-        for ov in overrides
-        if ov.code == permission_code and ov.effect == "ALLOW"
-    ]
-    deny_ovs = [
-        {
-            "override_id": ov.override_id,
-            "scope_type": ov.scope_type,
-            "school_id": ov.school_id,
-            "resource_id": ov.resource_id,
-            "ends_at": ov.ends_at,
-            "reason": ov.reason,
-        }
-        for ov in overrides
-        if ov.code == permission_code and ov.effect == "DENY"
-    ]
 
-    blocked_reasons: list[str] = []
-    if not allowed:
-        if permission_code in effective_access.denied_tenant:
-            blocked_reasons.append("EXPLICIT_TENANT_DENY")
-        elif school_id is not None and permission_code in effective_access.denied_schools.get(school_id, ()):
-            blocked_reasons.append("EXPLICIT_SCHOOL_DENY")
-        elif (
-            scope_type is not None
-            and school_id is not None
-            and resource_id is not None
-            and permission_code in effective_access.resource_denies.get((scope_type, school_id, resource_id), ())
-        ):
-            blocked_reasons.append("EXPLICIT_RESOURCE_DENY")
-        elif not role_sources and not allow_ovs:
-            blocked_reasons.append("NO_GRANT")
-        else:
-            blocked_reasons.append("SCOPE_OR_LIFECYCLE_BLOCKED")
-
-    return {
-        "membership_id": member.id,
-        "permission_code": permission_code,
-        "school_id": school_id,
-        "scope_type": scope_type or ("SCHOOL" if school_id is not None else "TENANT"),
-        "resource_id": resource_id,
-        "decision": "ALLOW" if allowed else "DENY",
-        "allowed": allowed,
-        "role_sources": role_sources,
-        "allow_overrides": allow_ovs,
-        "deny_overrides": deny_ovs,
-        "delegations": _explain_delegations(
-            session, context.organization_id, member.user_id, permission_code, school_id
-        ),
-        "blocked_reasons": blocked_reasons,
-    }
-
-
-def _explain_delegations(
+def effective_access_inventory(
     session: Session,
-    organization_id: int,
-    user_id: int,
-    permission_code: str,
-    school_id: int | None,
-) -> list[dict[str, Any]]:
-    from app.authz.delegations import effective_delegations
+    context: AuthContext,
+    *,
+    membership_id: int,
+    school_id: int | None = None,
+) -> dict[str, Any]:
+    """Every catalogue permission for one member in one context, plus the authority that is
+    narrower than a permission: single resources, approval delegations and campus
+    administration. Platform support access is not a member's authority and is not listed."""
+    from app.authz.delegations import APPROVAL_AUTHORITY, list_delegations
 
-    return [
+    snapshot = _access_snapshot(session, context, membership_id, school_id)
+    access = snapshot.access
+    resources = [
         {
-            "delegation_id": did,
-            "delegation_kind": kind,
-            "scope_type": st,
+            "permission_code": code,
+            "effect": effect,
+            "scope_type": scope_type,
             "school_id": sid,
             "resource_id": rid,
-            "ends_at": ends_at,
         }
-        for did, code, st, sid, rid, kind, ends_at in effective_delegations(
-            session, organization_id, user_id
-        )
-        if code == permission_code and (st == "TENANT" or sid == school_id)
+        for effect, table in (("ALLOW", access.resource_allows), ("DENY", access.resource_denies))
+        for (scope_type, sid, rid), codes in sorted(table.items())
+        if school_id is None or sid == school_id
+        for code in sorted(codes)
     ]
+    items = []
+    for code in sorted(CATALOGUE):
+        item = _explain(session, snapshot, code)
+        trust = item["allowed"] and (
+            any(s["scope_type"] == "TENANT" for s in item["role_sources"])
+            or any(o["scope_type"] == "TENANT" for o in item["allow_overrides"])
+            or any(d["scope_type"] == "TENANT" for d in item["delegations"])
+        )
+        item["authority_level"] = "TRUST" if trust else "SCHOOL" if item["allowed"] else "NONE"
+        item["school_ids"] = (
+            sorted(sid for sid, codes in access.schools.items() if code in codes)
+            if school_id is None
+            else []
+        )
+        items.append(item)
+
+    approvals = [
+        {
+            "delegation_id": row["id"],
+            "permission_code": row["permission_code"],
+            "scope_type": row["scope_type"],
+            "school_id": row["school_id"],
+            "approval_policy_rule_id": row["approval_policy_rule_id"],
+            "effective_state": row["effective_state"],
+            "ineffective_reason": row["ineffective_reason"],
+        }
+        for row in list_delegations(
+            session,
+            context,
+            delegation_kind=APPROVAL_AUTHORITY,
+            recipient_membership_id=snapshot.membership_id,
+            school_id=school_id,
+        )
+    ]
+    administered = sorted(
+        session.scalars(
+            select(CampusAdministrator.campus_id).where(
+                CampusAdministrator.organization_id == snapshot.organization_id,
+                CampusAdministrator.membership_id == snapshot.membership_id,
+                CampusAdministrator.status == ACTIVE,
+            )
+        )
+    )
+    linked = select(SchoolCampusAssignment.campus_id).where(
+        SchoolCampusAssignment.organization_id == snapshot.organization_id,
+        SchoolCampusAssignment.status == ACTIVE,
+    )
+    if school_id is not None:
+        linked = linked.where(SchoolCampusAssignment.school_id == school_id)
+    in_use = set(session.scalars(linked))
+    conditional = [
+        {
+            "pathway": "CAMPUS_ADMINISTRATOR",
+            "campus_id": campus_id,
+            "permission_code": code,
+            "condition": condition,
+        }
+        for campus_id in administered
+        for code, applies, condition in (
+            (
+                "campus.manage",
+                campus_id in in_use,
+                "Applies on a shared campus only, together with campus.manage at a school using it.",
+            ),
+            (
+                "campus_assignment.manage",
+                True,
+                "Lets a holder of campus_assignment.manage link this campus to a school it is not yet linked with.",
+            ),
+        )
+        if applies
+    ]
+    return {
+        "membership_id": snapshot.membership_id,
+        "school_id": school_id,
+        "items": items,
+        "total": len(items),
+        "resource_authority": resources,
+        "approval_delegations": approvals,
+        "conditional_authority": conditional,
+    }
 
 
 def list_sod_rules(session: Session, context: AuthContext) -> list[dict[str, Any]]:

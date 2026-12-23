@@ -10,7 +10,7 @@ export const instant = false;
 
 export default function Page() {
   return (
-    <RequirePermission codes={["role.view", "role.manage"]}>
+    <RequirePermission codes={["role.view", "role.manage"]} schoolScoped>
       <NewRole />
     </RequirePermission>
   );

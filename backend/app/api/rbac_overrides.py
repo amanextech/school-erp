@@ -78,6 +78,157 @@ class SodRuleRetireIn(BaseModel):
     expected_row_version: int = Field(ge=1)
 
 
+class SodWarningOut(BaseModel):
+    rule_code: str
+    display_name: str
+    severity: Literal["ADVISORY", "MANDATORY"]
+    permission_a_code: str
+    permission_b_code: str
+
+
+class PermissionOverrideOut(BaseModel):
+    id: int
+    organization_id: int
+    membership_id: int
+    permission_code: str
+    effect: Literal["ALLOW", "DENY"]
+    scope_type: Literal["TENANT", "SCHOOL", "CAMPUS", "DEPARTMENT", "ACADEMIC_YEAR"]
+    school_id: int | None
+    resource_id: int | None
+    status: str
+    effective_state: Literal["ACTIVE", "SCHEDULED", "EXPIRED", "REVOKED", "UNVERIFIED_TIME"]
+    starts_at: datetime
+    ends_at: datetime | None
+    # None where a School viewer may not see a Trust-level reason.
+    reason: str | None
+    granted_by_user_id: int
+    granted_by_source_assignment_id: int | None
+    revoked_at: datetime | None
+    revoked_by_user_id: int | None
+    revocation_reason: str | None
+    created_at: datetime
+    updated_at: datetime
+    row_version: int
+
+
+class PermissionOverrideMutationOut(PermissionOverrideOut):
+    advisory_sod_warnings: list[SodWarningOut] = Field(default_factory=list)
+
+
+class PermissionOverrideListOut(BaseModel):
+    items: list[PermissionOverrideOut]
+    total: int
+
+
+class EffectiveRoleSourceOut(BaseModel):
+    assignment_id: int
+    scope_type: str
+    school_id: int | None
+    ends_at: datetime | None
+
+
+class EffectiveOverrideSourceOut(BaseModel):
+    override_id: int
+    scope_type: str
+    school_id: int | None
+    resource_id: int | None
+    ends_at: datetime | None
+    # None where a School viewer may not see a Trust-level reason.
+    reason: str | None
+
+
+class EffectiveDelegationSourceOut(BaseModel):
+    delegation_id: int
+    delegation_kind: str
+    scope_type: str
+    school_id: int | None
+    resource_id: int | None
+    ends_at: datetime | None
+
+
+class OperationalEntitlementOut(BaseModel):
+    module_code: str
+    state: str
+    availability: Literal["AVAILABLE", "HISTORICAL_READ_ONLY", "BLOCKED", "DEPENDS_ON_SCHOOL"]
+    expiry_exempt: bool
+    requires_partner_school: bool
+
+
+class EffectiveAccessOut(BaseModel):
+    membership_id: int
+    permission_code: str
+    school_id: int | None
+    scope_type: str
+    resource_id: int | None
+    decision: Literal["ALLOW", "DENY"]
+    allowed: bool
+    role_sources: list[EffectiveRoleSourceOut]
+    allow_overrides: list[EffectiveOverrideSourceOut]
+    deny_overrides: list[EffectiveOverrideSourceOut]
+    delegations: list[EffectiveDelegationSourceOut]
+    blocked_reasons: list[str]
+    independent_allowed: bool
+    entitlement: OperationalEntitlementOut
+
+
+class EffectiveAccessItemOut(EffectiveAccessOut):
+    authority_level: Literal["TRUST", "SCHOOL", "NONE"]
+    school_ids: list[int]
+
+
+class ResourceAuthorityOut(BaseModel):
+    permission_code: str
+    effect: Literal["ALLOW", "DENY"]
+    scope_type: str
+    school_id: int
+    resource_id: int
+
+
+class ApprovalDelegationSummaryOut(BaseModel):
+    delegation_id: int
+    permission_code: str
+    scope_type: str
+    school_id: int | None
+    approval_policy_rule_id: int | None
+    effective_state: str
+    ineffective_reason: str | None
+
+
+class ConditionalAuthorityOut(BaseModel):
+    pathway: Literal["CAMPUS_ADMINISTRATOR"]
+    campus_id: int
+    permission_code: str
+    condition: str
+
+
+class EffectiveAccessInventoryOut(BaseModel):
+    membership_id: int
+    school_id: int | None
+    items: list[EffectiveAccessItemOut]
+    total: int
+    resource_authority: list[ResourceAuthorityOut]
+    approval_delegations: list[ApprovalDelegationSummaryOut]
+    conditional_authority: list[ConditionalAuthorityOut]
+
+
+class SodRuleOut(BaseModel):
+    id: int
+    organization_id: int
+    rule_code: str
+    display_name: str
+    description: str
+    permission_a_code: str
+    permission_b_code: str
+    severity: Literal["ADVISORY", "MANDATORY"]
+    status: str
+    row_version: int
+
+
+class SodRuleListOut(BaseModel):
+    items: list[SodRuleOut]
+    total: int
+
+
 def _ctx(session: Session, auth_session: AuthSession, org_id: int, action_code: str):
     return require_active_tenant_user(
         session,
@@ -89,7 +240,10 @@ def _ctx(session: Session, auth_session: AuthSession, org_id: int, action_code: 
     )
 
 
-@router.get("/{organization_id}/members/{membership_id}/permission-overrides")
+@router.get(
+    "/{organization_id}/members/{membership_id}/permission-overrides",
+    response_model=PermissionOverrideListOut,
+)
 def list_overrides_endpoint(
     organization_id: int,
     membership_id: int,
@@ -109,6 +263,7 @@ def list_overrides_endpoint(
 @router.post(
     "/{organization_id}/members/{membership_id}/permission-overrides",
     status_code=status.HTTP_201_CREATED,
+    response_model=PermissionOverrideMutationOut,
 )
 def grant_override_endpoint(
     organization_id: int,
@@ -133,7 +288,10 @@ def grant_override_endpoint(
     )
 
 
-@router.patch("/{organization_id}/members/{membership_id}/permission-overrides/{override_id}")
+@router.patch(
+    "/{organization_id}/members/{membership_id}/permission-overrides/{override_id}",
+    response_model=PermissionOverrideOut,
+)
 def update_override_endpoint(
     organization_id: int,
     membership_id: int,
@@ -154,7 +312,10 @@ def update_override_endpoint(
     )
 
 
-@router.post("/{organization_id}/members/{membership_id}/permission-overrides/{override_id}/revoke")
+@router.post(
+    "/{organization_id}/members/{membership_id}/permission-overrides/{override_id}/revoke",
+    response_model=PermissionOverrideMutationOut,
+)
 def revoke_override_endpoint(
     organization_id: int,
     membership_id: int,
@@ -174,7 +335,10 @@ def revoke_override_endpoint(
     )
 
 
-@router.get("/{organization_id}/members/{membership_id}/effective-access")
+@router.get(
+    "/{organization_id}/members/{membership_id}/effective-access",
+    response_model=EffectiveAccessOut,
+)
 def explain_effective_access_endpoint(
     organization_id: int,
     membership_id: int,
@@ -198,7 +362,25 @@ def explain_effective_access_endpoint(
         )
 
 
-@router.get("/{organization_id}/sod-rules")
+@router.get(
+    "/{organization_id}/members/{membership_id}/effective-access-inventory",
+    response_model=EffectiveAccessInventoryOut,
+)
+def effective_access_inventory_endpoint(
+    organization_id: int,
+    membership_id: int,
+    school_id: int | None = Query(default=None, ge=1),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> dict[str, Any]:
+    ctx = _ctx(session, auth_session, organization_id, "effective_access.inventory")
+    with session.begin():
+        return override_service.effective_access_inventory(
+            session, ctx, membership_id=membership_id, school_id=school_id
+        )
+
+
+@router.get("/{organization_id}/sod-rules", response_model=SodRuleListOut)
 def list_sod_rules_endpoint(
     organization_id: int,
     auth_session: AuthSession = Depends(require_authenticated_session),
@@ -210,7 +392,11 @@ def list_sod_rules_endpoint(
     return {"items": items, "total": len(items)}
 
 
-@router.post("/{organization_id}/sod-rules", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{organization_id}/sod-rules",
+    status_code=status.HTTP_201_CREATED,
+    response_model=SodRuleOut,
+)
 def create_sod_rule_endpoint(
     organization_id: int,
     payload: SodRuleCreateIn,
@@ -230,7 +416,7 @@ def create_sod_rule_endpoint(
     )
 
 
-@router.post("/{organization_id}/sod-rules/{rule_id}/retire")
+@router.post("/{organization_id}/sod-rules/{rule_id}/retire", response_model=SodRuleOut)
 def retire_sod_rule_endpoint(
     organization_id: int,
     rule_id: int,

@@ -29,6 +29,124 @@ from app.numbering.service import validate_format_pattern
 from tests.approved_permissions import APPROVED_PERMISSIONS
 
 
+# The SCHOOL_PRINCIPAL composition approved with migration 0044.
+APPROVED_PRINCIPAL_0044 = frozenset(
+    {
+        "academic_calendar.manage",
+        "academic_capacity.approve",
+        "academic_progression.manage",
+        "academic.manage",
+        "academic.view",
+        "audit.view",
+        "branding.manage",
+        "branding.view",
+        "campus_assignment.manage",
+        "campus.manage",
+        "campus.view",
+        "committee.manage",
+        "committee.view",
+        "document_requirement.manage",
+        "document.download",
+        "document.manage",
+        "document.verify",
+        "document.view",
+        "membership.invite_school",
+        "membership.remove_school",
+        "membership.view",
+        "numbering.manage",
+        "numbering.view",
+        "organization.view",
+        "policy.manage",
+        "policy.view",
+        "role.assign",
+        "role.manage",
+        "role.view",
+        "school_regulatory.manage",
+        "school_regulatory.verify",
+        "school_regulatory.view",
+        "school.administer",
+        "school.manage",
+        "school.view",
+        "student_academic.search",
+        "student_capacity.view",
+        "student_certificate.configure",
+        "student_certificate.correct",
+        "student_certificate.issue",
+        "student_certificate.view",
+        "student_consent.record",
+        "student_consent.view",
+        "student_document.download",
+        "student_document.manage",
+        "student_document.verify",
+        "student_document.view",
+        "student_duplicate.review",
+        "student_eligibility.evaluate",
+        "student_eligibility.exception",
+        "student_eligibility.manage",
+        "student_enrollment.history",
+        "student_enrollment.manage",
+        "student_enrollment.view",
+        "student_government_id.manage",
+        "student_government_id.view",
+        "student_history.view",
+        "student_identifier.allocate",
+        "student_identifier.correct",
+        "student_identifier.view",
+        "student_identity.correct",
+        "student_import.execute",
+        "student_import.upload",
+        "student_import.view",
+        "student_lifecycle.view",
+        "student_match.review",
+        "student_match.search",
+        "student_placement.manage",
+        "student_privacy.review",
+        "student_privacy.submit",
+        "student_privacy.view",
+        "student_promotion.execute",
+        "student_promotion.preview",
+        "student_promotion.review",
+        "student_readmission.manage",
+        "student_register.decide",
+        "student_register.manage",
+        "student_regulatory.manage",
+        "student_relationship.contact_view",
+        "student_relationship.manage",
+        "student_relationship.verify",
+        "student_relationship.view",
+        "student_report.export",
+        "student_report.view",
+        "student_retention.manage",
+        "student_retention.view",
+        "student_roster.view",
+        "student_sensitive.view",
+        "student_subject.manage",
+        "student_subject.view",
+        "student_transfer.complete",
+        "student_transfer.decide",
+        "student_transfer.request",
+        "student_transfer.view",
+        "student_withdrawal.manage",
+        "student.manage",
+        "student.view",
+    }
+)
+
+EXCLUDED_FROM_PRINCIPAL = frozenset(
+    {
+        "approval_policy.manage",
+        "membership.manage",
+        "school_lifecycle.manage",
+        "student_consent.configure",
+        "student_exchange.use",
+        "student_government_id.reveal",
+        "student_privacy.approve",
+        "student_retention.approve",
+        "student_sensitive.manage",
+    }
+)
+
+
 def test_permission_catalogue_and_principal_defaults_unchanged() -> None:
     expected_new = {
         "document.view",
@@ -43,8 +161,12 @@ def test_permission_catalogue_and_principal_defaults_unchanged() -> None:
     assert set(CATALOGUE) == APPROVED_PERMISSIONS
     assert expected_new.issubset(CATALOGUE.keys())
 
-    # New permissions must NOT be added to DEFAULT_PRINCIPAL_PERMISSIONS.
-    assert expected_new.isdisjoint(DEFAULT_PRINCIPAL_PERMISSIONS)
+    # Migration 0044 (RBAC-IMPL-001-R2) approved a 97-permission Principal template that
+    # includes these. That supersedes this milestone's earlier "not in the Principal set".
+    assert expected_new <= DEFAULT_PRINCIPAL_PERMISSIONS
+    # Exact composition, not a count: any addition or removal needs an approved decision.
+    assert DEFAULT_PRINCIPAL_PERMISSIONS == APPROVED_PRINCIPAL_0044
+    assert DEFAULT_PRINCIPAL_PERMISSIONS.isdisjoint(EXCLUDED_FROM_PRINCIPAL)
 
     # Support-grantable permissions must never allow reading document bytes or mutating records.
     assert "branding.view" in SUPPORT_GRANTABLE

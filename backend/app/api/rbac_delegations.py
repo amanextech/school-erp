@@ -81,6 +81,73 @@ class DelegationRevokeIn(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
+class DelegationSodWarningOut(BaseModel):
+    rule_code: str
+    display_name: str
+    severity: Literal["ADVISORY", "MANDATORY"]
+    permission_a_code: str
+    permission_b_code: str
+
+
+class DelegationOut(BaseModel):
+    id: int
+    organization_id: int
+    delegation_kind: Literal["GENERAL_PERMISSION", "ACTING_AUTHORITY", "APPROVAL_AUTHORITY"]
+    grantor_membership_id: int
+    recipient_membership_id: int
+    permission_code: str
+    scope_type: Literal["TENANT", "SCHOOL", "CAMPUS", "DEPARTMENT", "ACADEMIC_YEAR"]
+    school_id: int | None
+    resource_id: int | None
+    acting_for_membership_id: int | None
+    approval_policy_rule_id: int | None
+    approval_target_kind: str | None
+    approval_action_code: str | None
+    is_continuing: bool
+    source_assignment_id: int | None
+    starts_at: datetime
+    ends_at: datetime | None
+    reason: str
+    status: str
+    effective_state: Literal[
+        "ACTIVE", "SCHEDULED", "EXPIRED", "REVOKED", "UNVERIFIED_TIME", "INEFFECTIVE"
+    ]
+    ineffective_reason: str | None = None
+    granted_by_user_id: int
+    revoked_at: datetime | None
+    revoked_by_user_id: int | None
+    revocation_reason: str | None
+    row_version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class DelegationMutationOut(DelegationOut):
+    advisory_sod_warnings: list[DelegationSodWarningOut] = Field(default_factory=list)
+
+
+class DelegationListOut(BaseModel):
+    items: list[DelegationOut]
+    total: int
+
+
+class AuthorizationAuditEventOut(BaseModel):
+    id: int
+    occurred_at: datetime
+    actor_user_id: int | None
+    action_code: str
+    outcome: str
+    school_id: int | None
+    subject_type: str
+    subject_id: int | None
+    changes_json: dict[str, Any] | None
+
+
+class AuthorizationAuditListOut(BaseModel):
+    items: list[AuthorizationAuditEventOut]
+    total: int
+
+
 def _ctx(session: Session, auth_session: AuthSession, org_id: int, action_code: str):
     return require_active_tenant_user(
         session,
@@ -92,7 +159,7 @@ def _ctx(session: Session, auth_session: AuthSession, org_id: int, action_code: 
     )
 
 
-@router.get("/{organization_id}/delegations")
+@router.get("/{organization_id}/delegations", response_model=DelegationListOut)
 def list_delegations_endpoint(
     organization_id: int,
     recipient_membership_id: int | None = Query(default=None, ge=1),
@@ -114,7 +181,11 @@ def list_delegations_endpoint(
     return {"items": items, "total": len(items)}
 
 
-@router.post("/{organization_id}/delegations", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{organization_id}/delegations",
+    status_code=status.HTTP_201_CREATED,
+    response_model=DelegationMutationOut,
+)
 def grant_delegation_endpoint(
     organization_id: int,
     payload: DelegationCreateIn,
@@ -138,7 +209,10 @@ def grant_delegation_endpoint(
     )
 
 
-@router.post("/{organization_id}/delegations/{delegation_id}/revoke")
+@router.post(
+    "/{organization_id}/delegations/{delegation_id}/revoke",
+    response_model=DelegationOut,
+)
 def revoke_delegation_endpoint(
     organization_id: int,
     delegation_id: int,
@@ -153,10 +227,14 @@ def revoke_delegation_endpoint(
         delegation_id=delegation_id,
         expected_row_version=payload.expected_row_version,
         reason=payload.reason,
+        delegation_kind=delegation_service.GENERAL_PERMISSION,
     )
 
 
-@router.get("/{organization_id}/schools/{school_id}/acting-authority")
+@router.get(
+    "/{organization_id}/schools/{school_id}/acting-authority",
+    response_model=DelegationListOut,
+)
 def list_acting_authority_endpoint(
     organization_id: int,
     school_id: int,
@@ -179,6 +257,7 @@ def list_acting_authority_endpoint(
 @router.post(
     "/{organization_id}/schools/{school_id}/acting-authority",
     status_code=status.HTTP_201_CREATED,
+    response_model=DelegationMutationOut,
 )
 def grant_acting_authority_endpoint(
     organization_id: int,
@@ -205,7 +284,10 @@ def grant_acting_authority_endpoint(
     )
 
 
-@router.post("/{organization_id}/schools/{school_id}/acting-authority/{delegation_id}/revoke")
+@router.post(
+    "/{organization_id}/schools/{school_id}/acting-authority/{delegation_id}/revoke",
+    response_model=DelegationOut,
+)
 def revoke_acting_authority_endpoint(
     organization_id: int,
     school_id: int,
@@ -221,10 +303,12 @@ def revoke_acting_authority_endpoint(
         delegation_id=delegation_id,
         expected_row_version=payload.expected_row_version,
         reason=payload.reason,
+        delegation_kind=delegation_service.ACTING_AUTHORITY,
+        school_id=school_id,
     )
 
 
-@router.get("/{organization_id}/approval-delegations")
+@router.get("/{organization_id}/approval-delegations", response_model=DelegationListOut)
 def list_approval_delegations_endpoint(
     organization_id: int,
     recipient_membership_id: int | None = Query(default=None, ge=1),
@@ -246,7 +330,11 @@ def list_approval_delegations_endpoint(
     return {"items": items, "total": len(items)}
 
 
-@router.post("/{organization_id}/approval-delegations", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{organization_id}/approval-delegations",
+    status_code=status.HTTP_201_CREATED,
+    response_model=DelegationMutationOut,
+)
 def grant_approval_delegation_endpoint(
     organization_id: int,
     payload: ApprovalDelegationCreateIn,
@@ -270,7 +358,10 @@ def grant_approval_delegation_endpoint(
     )
 
 
-@router.post("/{organization_id}/approval-delegations/{delegation_id}/revoke")
+@router.post(
+    "/{organization_id}/approval-delegations/{delegation_id}/revoke",
+    response_model=DelegationOut,
+)
 def revoke_approval_delegation_endpoint(
     organization_id: int,
     delegation_id: int,
@@ -285,21 +376,34 @@ def revoke_approval_delegation_endpoint(
         delegation_id=delegation_id,
         expected_row_version=payload.expected_row_version,
         reason=payload.reason,
+        delegation_kind=delegation_service.APPROVAL_AUTHORITY,
     )
 
 
-@router.get("/{organization_id}/authorization-audit")
+@router.get("/{organization_id}/authorization-audit", response_model=AuthorizationAuditListOut)
 def list_authorization_audit_endpoint(
     organization_id: int,
     school_id: int | None = Query(default=None, ge=1),
     subject_type: str | None = Query(default=None, max_length=64),
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    subject_id: int | None = Query(default=None, ge=1),
+    membership_id: int | None = Query(default=None, ge=1),
+    role_id: int | None = Query(default=None, ge=1),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     ctx = _ctx(session, auth_session, organization_id, "authorization_audit.list")
     with session.begin():
-        items = delegation_service.list_authorization_audit(
-            session, ctx, school_id=school_id, subject_type=subject_type, limit=limit
+        items, total = delegation_service.search_authorization_audit(
+            session,
+            ctx,
+            school_id=school_id,
+            subject_type=subject_type,
+            subject_id=subject_id,
+            membership_id=membership_id,
+            role_id=role_id,
+            limit=limit,
+            offset=offset,
         )
-    return {"items": items, "total": len(items)}
+    return {"items": items, "total": total}

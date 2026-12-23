@@ -4328,6 +4328,82 @@
     "title": "AcademicYearUpdateIn",
     "type": "object"
    },
+   "ActingAuthorityCreateIn": {
+    "additionalProperties": false,
+    "properties": {
+     "acting_for_membership_id": {
+      "minimum": 1.0,
+      "title": "Acting For Membership Id",
+      "type": "integer"
+     },
+     "ends_at": {
+      "format": "date-time",
+      "title": "Ends At",
+      "type": "string"
+     },
+     "permission_code": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Permission Code",
+      "type": "string"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+     },
+     "recipient_membership_id": {
+      "minimum": 1.0,
+      "title": "Recipient Membership Id",
+      "type": "integer"
+     },
+     "resource_id": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resource Id"
+     },
+     "scope_type": {
+      "default": "SCHOOL",
+      "enum": [
+       "SCHOOL",
+       "CAMPUS",
+       "DEPARTMENT",
+       "ACADEMIC_YEAR"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "starts_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Starts At"
+     }
+    },
+    "required": [
+     "acting_for_membership_id",
+     "recipient_membership_id",
+     "permission_code",
+     "reason",
+     "ends_at"
+    ],
+    "title": "ActingAuthorityCreateIn",
+    "type": "object"
+   },
    "AdminDocumentListOut": {
     "properties": {
      "items": {
@@ -5686,6 +5762,155 @@
      "created_at"
     ],
     "title": "ApprovalDecisionOut",
+    "type": "object"
+   },
+   "ApprovalDelegationCreateIn": {
+    "additionalProperties": false,
+    "properties": {
+     "approval_policy_rule_id": {
+      "minimum": 1.0,
+      "title": "Approval Policy Rule Id",
+      "type": "integer"
+     },
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "is_continuing": {
+      "default": false,
+      "title": "Is Continuing",
+      "type": "boolean"
+     },
+     "permission_code": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Permission Code",
+      "type": "string"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+     },
+     "recipient_membership_id": {
+      "minimum": 1.0,
+      "title": "Recipient Membership Id",
+      "type": "integer"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "enum": [
+       "TENANT",
+       "SCHOOL"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "starts_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Starts At"
+     }
+    },
+    "required": [
+     "approval_policy_rule_id",
+     "recipient_membership_id",
+     "permission_code",
+     "scope_type",
+     "reason"
+    ],
+    "title": "ApprovalDelegationCreateIn",
+    "type": "object"
+   },
+   "ApprovalDelegationSummaryOut": {
+    "properties": {
+     "approval_policy_rule_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approval Policy Rule Id"
+     },
+     "delegation_id": {
+      "title": "Delegation Id",
+      "type": "integer"
+     },
+     "effective_state": {
+      "title": "Effective State",
+      "type": "string"
+     },
+     "ineffective_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ineffective Reason"
+     },
+     "permission_code": {
+      "title": "Permission Code",
+      "type": "string"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "title": "Scope Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "delegation_id",
+     "permission_code",
+     "scope_type",
+     "school_id",
+     "approval_policy_rule_id",
+     "effective_state",
+     "ineffective_reason"
+    ],
+    "title": "ApprovalDelegationSummaryOut",
     "type": "object"
    },
    "ApprovalOverviewItemOut": {
@@ -7193,6 +7418,110 @@
      "account_status"
     ],
     "title": "AuthUserOut",
+    "type": "object"
+   },
+   "AuthorizationAuditEventOut": {
+    "properties": {
+     "action_code": {
+      "title": "Action Code",
+      "type": "string"
+     },
+     "actor_user_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Actor User Id"
+     },
+     "changes_json": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Changes Json"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+     },
+     "outcome": {
+      "title": "Outcome",
+      "type": "string"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "subject_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subject Id"
+     },
+     "subject_type": {
+      "title": "Subject Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "occurred_at",
+     "actor_user_id",
+     "action_code",
+     "outcome",
+     "school_id",
+     "subject_type",
+     "subject_id",
+     "changes_json"
+    ],
+    "title": "AuthorizationAuditEventOut",
+    "type": "object"
+   },
+   "AuthorizationAuditListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/AuthorizationAuditEventOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "AuthorizationAuditListOut",
     "type": "object"
    },
    "AvailableSubjectsOut": {
@@ -10430,6 +10759,35 @@
     "title": "ComplianceItemOut",
     "type": "object"
    },
+   "ConditionalAuthorityOut": {
+    "properties": {
+     "campus_id": {
+      "title": "Campus Id",
+      "type": "integer"
+     },
+     "condition": {
+      "title": "Condition",
+      "type": "string"
+     },
+     "pathway": {
+      "const": "CAMPUS_ADMINISTRATOR",
+      "title": "Pathway",
+      "type": "string"
+     },
+     "permission_code": {
+      "title": "Permission Code",
+      "type": "string"
+     }
+    },
+    "required": [
+     "pathway",
+     "campus_id",
+     "permission_code",
+     "condition"
+    ],
+    "title": "ConditionalAuthorityOut",
+    "type": "object"
+   },
    "ConsentGrantIn": {
     "additionalProperties": false,
     "properties": {
@@ -11408,6 +11766,699 @@
     "title": "DecisionOut",
     "type": "object"
    },
+   "DelegationCreateIn": {
+    "additionalProperties": false,
+    "properties": {
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "is_continuing": {
+      "default": false,
+      "title": "Is Continuing",
+      "type": "boolean"
+     },
+     "permission_code": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Permission Code",
+      "type": "string"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+     },
+     "recipient_membership_id": {
+      "minimum": 1.0,
+      "title": "Recipient Membership Id",
+      "type": "integer"
+     },
+     "resource_id": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resource Id"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "enum": [
+       "TENANT",
+       "SCHOOL",
+       "CAMPUS",
+       "DEPARTMENT",
+       "ACADEMIC_YEAR"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "starts_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Starts At"
+     }
+    },
+    "required": [
+     "recipient_membership_id",
+     "permission_code",
+     "scope_type",
+     "reason"
+    ],
+    "title": "DelegationCreateIn",
+    "type": "object"
+   },
+   "DelegationListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/DelegationOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "DelegationListOut",
+    "type": "object"
+   },
+   "DelegationMutationOut": {
+    "properties": {
+     "acting_for_membership_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Acting For Membership Id"
+     },
+     "advisory_sod_warnings": {
+      "items": {
+       "$ref": "#/components/schemas/DelegationSodWarningOut"
+      },
+      "title": "Advisory Sod Warnings",
+      "type": "array"
+     },
+     "approval_action_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approval Action Code"
+     },
+     "approval_policy_rule_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approval Policy Rule Id"
+     },
+     "approval_target_kind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approval Target Kind"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "delegation_kind": {
+      "enum": [
+       "GENERAL_PERMISSION",
+       "ACTING_AUTHORITY",
+       "APPROVAL_AUTHORITY"
+      ],
+      "title": "Delegation Kind",
+      "type": "string"
+     },
+     "effective_state": {
+      "enum": [
+       "ACTIVE",
+       "SCHEDULED",
+       "EXPIRED",
+       "REVOKED",
+       "UNVERIFIED_TIME",
+       "INEFFECTIVE"
+      ],
+      "title": "Effective State",
+      "type": "string"
+     },
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "granted_by_user_id": {
+      "title": "Granted By User Id",
+      "type": "integer"
+     },
+     "grantor_membership_id": {
+      "title": "Grantor Membership Id",
+      "type": "integer"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "ineffective_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ineffective Reason"
+     },
+     "is_continuing": {
+      "title": "Is Continuing",
+      "type": "boolean"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "permission_code": {
+      "title": "Permission Code",
+      "type": "string"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     },
+     "recipient_membership_id": {
+      "title": "Recipient Membership Id",
+      "type": "integer"
+     },
+     "resource_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resource Id"
+     },
+     "revocation_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revocation Reason"
+     },
+     "revoked_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revoked At"
+     },
+     "revoked_by_user_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revoked By User Id"
+     },
+     "row_version": {
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "enum": [
+       "TENANT",
+       "SCHOOL",
+       "CAMPUS",
+       "DEPARTMENT",
+       "ACADEMIC_YEAR"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "source_assignment_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Assignment Id"
+     },
+     "starts_at": {
+      "format": "date-time",
+      "title": "Starts At",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "organization_id",
+     "delegation_kind",
+     "grantor_membership_id",
+     "recipient_membership_id",
+     "permission_code",
+     "scope_type",
+     "school_id",
+     "resource_id",
+     "acting_for_membership_id",
+     "approval_policy_rule_id",
+     "approval_target_kind",
+     "approval_action_code",
+     "is_continuing",
+     "source_assignment_id",
+     "starts_at",
+     "ends_at",
+     "reason",
+     "status",
+     "effective_state",
+     "granted_by_user_id",
+     "revoked_at",
+     "revoked_by_user_id",
+     "revocation_reason",
+     "row_version",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "DelegationMutationOut",
+    "type": "object"
+   },
+   "DelegationOut": {
+    "properties": {
+     "acting_for_membership_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Acting For Membership Id"
+     },
+     "approval_action_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approval Action Code"
+     },
+     "approval_policy_rule_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approval Policy Rule Id"
+     },
+     "approval_target_kind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approval Target Kind"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "delegation_kind": {
+      "enum": [
+       "GENERAL_PERMISSION",
+       "ACTING_AUTHORITY",
+       "APPROVAL_AUTHORITY"
+      ],
+      "title": "Delegation Kind",
+      "type": "string"
+     },
+     "effective_state": {
+      "enum": [
+       "ACTIVE",
+       "SCHEDULED",
+       "EXPIRED",
+       "REVOKED",
+       "UNVERIFIED_TIME",
+       "INEFFECTIVE"
+      ],
+      "title": "Effective State",
+      "type": "string"
+     },
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "granted_by_user_id": {
+      "title": "Granted By User Id",
+      "type": "integer"
+     },
+     "grantor_membership_id": {
+      "title": "Grantor Membership Id",
+      "type": "integer"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "ineffective_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ineffective Reason"
+     },
+     "is_continuing": {
+      "title": "Is Continuing",
+      "type": "boolean"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "permission_code": {
+      "title": "Permission Code",
+      "type": "string"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     },
+     "recipient_membership_id": {
+      "title": "Recipient Membership Id",
+      "type": "integer"
+     },
+     "resource_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resource Id"
+     },
+     "revocation_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revocation Reason"
+     },
+     "revoked_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revoked At"
+     },
+     "revoked_by_user_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revoked By User Id"
+     },
+     "row_version": {
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "enum": [
+       "TENANT",
+       "SCHOOL",
+       "CAMPUS",
+       "DEPARTMENT",
+       "ACADEMIC_YEAR"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "source_assignment_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Assignment Id"
+     },
+     "starts_at": {
+      "format": "date-time",
+      "title": "Starts At",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "organization_id",
+     "delegation_kind",
+     "grantor_membership_id",
+     "recipient_membership_id",
+     "permission_code",
+     "scope_type",
+     "school_id",
+     "resource_id",
+     "acting_for_membership_id",
+     "approval_policy_rule_id",
+     "approval_target_kind",
+     "approval_action_code",
+     "is_continuing",
+     "source_assignment_id",
+     "starts_at",
+     "ends_at",
+     "reason",
+     "status",
+     "effective_state",
+     "granted_by_user_id",
+     "revoked_at",
+     "revoked_by_user_id",
+     "revocation_reason",
+     "row_version",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "DelegationOut",
+    "type": "object"
+   },
+   "DelegationRevokeIn": {
+    "additionalProperties": false,
+    "properties": {
+     "expected_row_version": {
+      "minimum": 1.0,
+      "title": "Expected Row Version",
+      "type": "integer"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "expected_row_version",
+     "reason"
+    ],
+    "title": "DelegationRevokeIn",
+    "type": "object"
+   },
+   "DelegationSodWarningOut": {
+    "properties": {
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "permission_a_code": {
+      "title": "Permission A Code",
+      "type": "string"
+     },
+     "permission_b_code": {
+      "title": "Permission B Code",
+      "type": "string"
+     },
+     "rule_code": {
+      "title": "Rule Code",
+      "type": "string"
+     },
+     "severity": {
+      "enum": [
+       "ADVISORY",
+       "MANDATORY"
+      ],
+      "title": "Severity",
+      "type": "string"
+     }
+    },
+    "required": [
+     "rule_code",
+     "display_name",
+     "severity",
+     "permission_a_code",
+     "permission_b_code"
+    ],
+    "title": "DelegationSodWarningOut",
+    "type": "object"
+   },
    "DocumentItemOut": {
     "properties": {
      "document": {
@@ -12001,6 +13052,366 @@
     "title": "DuplicateDecisionIn",
     "type": "object"
    },
+   "EffectiveAccessInventoryOut": {
+    "properties": {
+     "approval_delegations": {
+      "items": {
+       "$ref": "#/components/schemas/ApprovalDelegationSummaryOut"
+      },
+      "title": "Approval Delegations",
+      "type": "array"
+     },
+     "conditional_authority": {
+      "items": {
+       "$ref": "#/components/schemas/ConditionalAuthorityOut"
+      },
+      "title": "Conditional Authority",
+      "type": "array"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/EffectiveAccessItemOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "membership_id": {
+      "title": "Membership Id",
+      "type": "integer"
+     },
+     "resource_authority": {
+      "items": {
+       "$ref": "#/components/schemas/ResourceAuthorityOut"
+      },
+      "title": "Resource Authority",
+      "type": "array"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "membership_id",
+     "school_id",
+     "items",
+     "total",
+     "resource_authority",
+     "approval_delegations",
+     "conditional_authority"
+    ],
+    "title": "EffectiveAccessInventoryOut",
+    "type": "object"
+   },
+   "EffectiveAccessItemOut": {
+    "properties": {
+     "allow_overrides": {
+      "items": {
+       "$ref": "#/components/schemas/EffectiveOverrideSourceOut"
+      },
+      "title": "Allow Overrides",
+      "type": "array"
+     },
+     "allowed": {
+      "title": "Allowed",
+      "type": "boolean"
+     },
+     "authority_level": {
+      "enum": [
+       "TRUST",
+       "SCHOOL",
+       "NONE"
+      ],
+      "title": "Authority Level",
+      "type": "string"
+     },
+     "blocked_reasons": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Blocked Reasons",
+      "type": "array"
+     },
+     "decision": {
+      "enum": [
+       "ALLOW",
+       "DENY"
+      ],
+      "title": "Decision",
+      "type": "string"
+     },
+     "delegations": {
+      "items": {
+       "$ref": "#/components/schemas/EffectiveDelegationSourceOut"
+      },
+      "title": "Delegations",
+      "type": "array"
+     },
+     "deny_overrides": {
+      "items": {
+       "$ref": "#/components/schemas/EffectiveOverrideSourceOut"
+      },
+      "title": "Deny Overrides",
+      "type": "array"
+     },
+     "entitlement": {
+      "$ref": "#/components/schemas/OperationalEntitlementOut"
+     },
+     "independent_allowed": {
+      "title": "Independent Allowed",
+      "type": "boolean"
+     },
+     "membership_id": {
+      "title": "Membership Id",
+      "type": "integer"
+     },
+     "permission_code": {
+      "title": "Permission Code",
+      "type": "string"
+     },
+     "resource_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resource Id"
+     },
+     "role_sources": {
+      "items": {
+       "$ref": "#/components/schemas/EffectiveRoleSourceOut"
+      },
+      "title": "Role Sources",
+      "type": "array"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "school_ids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "School Ids",
+      "type": "array"
+     },
+     "scope_type": {
+      "title": "Scope Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "membership_id",
+     "permission_code",
+     "school_id",
+     "scope_type",
+     "resource_id",
+     "decision",
+     "allowed",
+     "role_sources",
+     "allow_overrides",
+     "deny_overrides",
+     "delegations",
+     "blocked_reasons",
+     "independent_allowed",
+     "entitlement",
+     "authority_level",
+     "school_ids"
+    ],
+    "title": "EffectiveAccessItemOut",
+    "type": "object"
+   },
+   "EffectiveAccessOut": {
+    "properties": {
+     "allow_overrides": {
+      "items": {
+       "$ref": "#/components/schemas/EffectiveOverrideSourceOut"
+      },
+      "title": "Allow Overrides",
+      "type": "array"
+     },
+     "allowed": {
+      "title": "Allowed",
+      "type": "boolean"
+     },
+     "blocked_reasons": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Blocked Reasons",
+      "type": "array"
+     },
+     "decision": {
+      "enum": [
+       "ALLOW",
+       "DENY"
+      ],
+      "title": "Decision",
+      "type": "string"
+     },
+     "delegations": {
+      "items": {
+       "$ref": "#/components/schemas/EffectiveDelegationSourceOut"
+      },
+      "title": "Delegations",
+      "type": "array"
+     },
+     "deny_overrides": {
+      "items": {
+       "$ref": "#/components/schemas/EffectiveOverrideSourceOut"
+      },
+      "title": "Deny Overrides",
+      "type": "array"
+     },
+     "entitlement": {
+      "$ref": "#/components/schemas/OperationalEntitlementOut"
+     },
+     "independent_allowed": {
+      "title": "Independent Allowed",
+      "type": "boolean"
+     },
+     "membership_id": {
+      "title": "Membership Id",
+      "type": "integer"
+     },
+     "permission_code": {
+      "title": "Permission Code",
+      "type": "string"
+     },
+     "resource_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resource Id"
+     },
+     "role_sources": {
+      "items": {
+       "$ref": "#/components/schemas/EffectiveRoleSourceOut"
+      },
+      "title": "Role Sources",
+      "type": "array"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "title": "Scope Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "membership_id",
+     "permission_code",
+     "school_id",
+     "scope_type",
+     "resource_id",
+     "decision",
+     "allowed",
+     "role_sources",
+     "allow_overrides",
+     "deny_overrides",
+     "delegations",
+     "blocked_reasons",
+     "independent_allowed",
+     "entitlement"
+    ],
+    "title": "EffectiveAccessOut",
+    "type": "object"
+   },
+   "EffectiveDelegationSourceOut": {
+    "properties": {
+     "delegation_id": {
+      "title": "Delegation Id",
+      "type": "integer"
+     },
+     "delegation_kind": {
+      "title": "Delegation Kind",
+      "type": "string"
+     },
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "resource_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resource Id"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "title": "Scope Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "delegation_id",
+     "delegation_kind",
+     "scope_type",
+     "school_id",
+     "resource_id",
+     "ends_at"
+    ],
+    "title": "EffectiveDelegationSourceOut",
+    "type": "object"
+   },
    "EffectiveMediumResolutionOut": {
     "properties": {
      "mediums": {
@@ -12020,6 +13431,73 @@
      "mediums"
     ],
     "title": "EffectiveMediumResolutionOut",
+    "type": "object"
+   },
+   "EffectiveOverrideSourceOut": {
+    "properties": {
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "override_id": {
+      "title": "Override Id",
+      "type": "integer"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "resource_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resource Id"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "title": "Scope Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "override_id",
+     "scope_type",
+     "school_id",
+     "resource_id",
+     "ends_at",
+     "reason"
+    ],
+    "title": "EffectiveOverrideSourceOut",
     "type": "object"
    },
    "EffectivePolicyOut": {
@@ -12079,6 +13557,49 @@
      "is_overridable"
     ],
     "title": "EffectivePolicyOut",
+    "type": "object"
+   },
+   "EffectiveRoleSourceOut": {
+    "properties": {
+     "assignment_id": {
+      "title": "Assignment Id",
+      "type": "integer"
+     },
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "title": "Scope Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "assignment_id",
+     "scope_type",
+     "school_id",
+     "ends_at"
+    ],
+    "title": "EffectiveRoleSourceOut",
     "type": "object"
    },
    "EffectiveSettingsOut": {
@@ -13550,6 +15071,302 @@
      "expected_row_version"
     ],
     "title": "EnrollmentUpdateIn",
+    "type": "object"
+   },
+   "EntitlementAmendIn": {
+    "additionalProperties": false,
+    "properties": {
+     "clear_ends_at": {
+      "default": false,
+      "title": "Clear Ends At",
+      "type": "boolean"
+     },
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "expected_row_version": {
+      "minimum": 1.0,
+      "title": "Expected Row Version",
+      "type": "integer"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "expected_row_version",
+     "reason"
+    ],
+    "title": "EntitlementAmendIn",
+    "type": "object"
+   },
+   "EntitlementGrantIn": {
+    "additionalProperties": false,
+    "properties": {
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "module_code": {
+      "maxLength": 64,
+      "minLength": 2,
+      "title": "Module Code",
+      "type": "string"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "enum": [
+       "TENANT",
+       "SCHOOL"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "starts_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Starts At"
+     }
+    },
+    "required": [
+     "module_code",
+     "scope_type",
+     "reason"
+    ],
+    "title": "EntitlementGrantIn",
+    "type": "object"
+   },
+   "EntitlementListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/EntitlementOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "EntitlementListOut",
+    "type": "object"
+   },
+   "EntitlementOut": {
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "granted_by_operator_id": {
+      "title": "Granted By Operator Id",
+      "type": "integer"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "module_code": {
+      "title": "Module Code",
+      "type": "string"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     },
+     "revocation_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revocation Reason"
+     },
+     "revoked_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revoked At"
+     },
+     "revoked_by_operator_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revoked By Operator Id"
+     },
+     "row_version": {
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "enum": [
+       "TENANT",
+       "SCHOOL"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "starts_at": {
+      "format": "date-time",
+      "title": "Starts At",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "ACTIVE",
+       "REVOKED",
+       "RESTRICTED"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "organization_id",
+     "module_code",
+     "scope_type",
+     "school_id",
+     "status",
+     "starts_at",
+     "ends_at",
+     "reason",
+     "granted_by_operator_id",
+     "revoked_at",
+     "revoked_by_operator_id",
+     "revocation_reason",
+     "created_at",
+     "updated_at",
+     "row_version"
+    ],
+    "title": "EntitlementOut",
+    "type": "object"
+   },
+   "EntitlementRevokeIn": {
+    "additionalProperties": false,
+    "properties": {
+     "expected_row_version": {
+      "minimum": 1.0,
+      "title": "Expected Row Version",
+      "type": "integer"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+     },
+     "target_status": {
+      "default": "REVOKED",
+      "enum": [
+       "REVOKED",
+       "RESTRICTED"
+      ],
+      "title": "Target Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "expected_row_version",
+     "reason"
+    ],
+    "title": "EntitlementRevokeIn",
     "type": "object"
    },
    "EntityTypeListOut": {
@@ -15874,6 +17691,92 @@
      "student_id"
     ],
     "title": "ImportRowOut",
+    "type": "object"
+   },
+   "InstitutionModuleStatusListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/InstitutionModuleStatusOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "InstitutionModuleStatusListOut",
+    "type": "object"
+   },
+   "InstitutionModuleStatusOut": {
+    "properties": {
+     "commercial_package_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Commercial Package Code"
+     },
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "is_mandatory": {
+      "title": "Is Mandatory",
+      "type": "boolean"
+     },
+     "module_code": {
+      "title": "Module Code",
+      "type": "string"
+     },
+     "read_allowed": {
+      "title": "Read Allowed",
+      "type": "boolean"
+     },
+     "read_only": {
+      "title": "Read Only",
+      "type": "boolean"
+     },
+     "state": {
+      "enum": [
+       "MANDATORY",
+       "ACTIVE",
+       "SCHEDULED",
+       "EXPIRED",
+       "RESTRICTED",
+       "REVOKED",
+       "NEVER_ENTITLED",
+       "TIME_UNVERIFIED"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "write_allowed": {
+      "title": "Write Allowed",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "module_code",
+     "display_name",
+     "is_mandatory",
+     "commercial_package_code",
+     "state",
+     "read_allowed",
+     "write_allowed",
+     "read_only"
+    ],
+    "title": "InstitutionModuleStatusOut",
     "type": "object"
    },
    "InstitutionalAppointmentCreateIn": {
@@ -19444,6 +21347,67 @@
     "title": "MobileRegisterVerifyIn",
     "type": "object"
    },
+   "ModuleCatalogueItemOut": {
+    "properties": {
+     "commercial_package_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Commercial Package Code"
+     },
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "is_mandatory": {
+      "title": "Is Mandatory",
+      "type": "boolean"
+     },
+     "module_code": {
+      "title": "Module Code",
+      "type": "string"
+     }
+    },
+    "required": [
+     "module_code",
+     "display_name",
+     "description",
+     "is_mandatory",
+     "commercial_package_code"
+    ],
+    "title": "ModuleCatalogueItemOut",
+    "type": "object"
+   },
+   "ModuleCatalogueListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ModuleCatalogueItemOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "ModuleCatalogueListOut",
+    "type": "object"
+   },
    "MyInvitationListOut": {
     "properties": {
      "items": {
@@ -19878,6 +21842,45 @@
      "end_time_local"
     ],
     "title": "OperatingWindowOut",
+    "type": "object"
+   },
+   "OperationalEntitlementOut": {
+    "properties": {
+     "availability": {
+      "enum": [
+       "AVAILABLE",
+       "HISTORICAL_READ_ONLY",
+       "BLOCKED",
+       "DEPENDS_ON_SCHOOL"
+      ],
+      "title": "Availability",
+      "type": "string"
+     },
+     "expiry_exempt": {
+      "title": "Expiry Exempt",
+      "type": "boolean"
+     },
+     "module_code": {
+      "title": "Module Code",
+      "type": "string"
+     },
+     "requires_partner_school": {
+      "title": "Requires Partner School",
+      "type": "boolean"
+     },
+     "state": {
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "module_code",
+     "state",
+     "availability",
+     "expiry_exempt",
+     "requires_partner_school"
+    ],
+    "title": "OperationalEntitlementOut",
     "type": "object"
    },
    "OperatorInvitationAcceptIn": {
@@ -21133,8 +23136,24 @@
    },
    "PermissionOut": {
     "properties": {
+     "access_administration": {
+      "title": "Access Administration",
+      "type": "boolean"
+     },
+     "acting_authority_eligible": {
+      "title": "Acting Authority Eligible",
+      "type": "boolean"
+     },
      "action": {
       "title": "Action",
+      "type": "string"
+     },
+     "approval_delegation": {
+      "enum": [
+       "UNDER_APPROVAL_POLICY",
+       "NOT_APPLICABLE"
+      ],
+      "title": "Approval Delegation",
       "type": "string"
      },
      "code": {
@@ -21145,9 +23164,30 @@
       "title": "Description",
       "type": "string"
      },
+     "general_delegation": {
+      "enum": [
+       "ELIGIBLE",
+       "REQUIRES_ACCESS_ADMIN_MANAGE",
+       "PROHIBITED"
+      ],
+      "title": "General Delegation",
+      "type": "string"
+     },
+     "governed_approval": {
+      "title": "Governed Approval",
+      "type": "boolean"
+     },
      "id": {
       "title": "Id",
       "type": "integer"
+     },
+     "module_code": {
+      "title": "Module Code",
+      "type": "string"
+     },
+     "protected_governance": {
+      "title": "Protected Governance",
+      "type": "boolean"
      },
      "resource": {
       "title": "Resource",
@@ -21155,6 +23195,18 @@
      },
      "school_applicable": {
       "title": "School Applicable",
+      "type": "boolean"
+     },
+     "scope_applicability": {
+      "enum": [
+       "SCHOOL_APPLICABLE",
+       "TRUST_ONLY"
+      ],
+      "title": "Scope Applicability",
+      "type": "string"
+     },
+     "sensitive_data": {
+      "title": "Sensitive Data",
       "type": "boolean"
      }
     },
@@ -21164,9 +23216,584 @@
      "resource",
      "action",
      "description",
-     "school_applicable"
+     "school_applicable",
+     "module_code",
+     "scope_applicability",
+     "protected_governance",
+     "access_administration",
+     "sensitive_data",
+     "governed_approval",
+     "general_delegation",
+     "acting_authority_eligible",
+     "approval_delegation"
     ],
     "title": "PermissionOut",
+    "type": "object"
+   },
+   "PermissionOverrideCreateIn": {
+    "additionalProperties": false,
+    "properties": {
+     "effect": {
+      "enum": [
+       "ALLOW",
+       "DENY"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "permission_code": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Permission Code",
+      "type": "string"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+     },
+     "resource_id": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resource Id"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "enum": [
+       "TENANT",
+       "SCHOOL",
+       "CAMPUS",
+       "DEPARTMENT",
+       "ACADEMIC_YEAR"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "starts_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Starts At"
+     }
+    },
+    "required": [
+     "permission_code",
+     "effect",
+     "scope_type",
+     "reason"
+    ],
+    "title": "PermissionOverrideCreateIn",
+    "type": "object"
+   },
+   "PermissionOverrideListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PermissionOverrideOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "PermissionOverrideListOut",
+    "type": "object"
+   },
+   "PermissionOverrideMutationOut": {
+    "properties": {
+     "advisory_sod_warnings": {
+      "items": {
+       "$ref": "#/components/schemas/SodWarningOut"
+      },
+      "title": "Advisory Sod Warnings",
+      "type": "array"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "effect": {
+      "enum": [
+       "ALLOW",
+       "DENY"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "effective_state": {
+      "enum": [
+       "ACTIVE",
+       "SCHEDULED",
+       "EXPIRED",
+       "REVOKED",
+       "UNVERIFIED_TIME"
+      ],
+      "title": "Effective State",
+      "type": "string"
+     },
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "granted_by_source_assignment_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Granted By Source Assignment Id"
+     },
+     "granted_by_user_id": {
+      "title": "Granted By User Id",
+      "type": "integer"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "membership_id": {
+      "title": "Membership Id",
+      "type": "integer"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "permission_code": {
+      "title": "Permission Code",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "resource_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resource Id"
+     },
+     "revocation_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revocation Reason"
+     },
+     "revoked_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revoked At"
+     },
+     "revoked_by_user_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revoked By User Id"
+     },
+     "row_version": {
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "enum": [
+       "TENANT",
+       "SCHOOL",
+       "CAMPUS",
+       "DEPARTMENT",
+       "ACADEMIC_YEAR"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "starts_at": {
+      "format": "date-time",
+      "title": "Starts At",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "organization_id",
+     "membership_id",
+     "permission_code",
+     "effect",
+     "scope_type",
+     "school_id",
+     "resource_id",
+     "status",
+     "effective_state",
+     "starts_at",
+     "ends_at",
+     "reason",
+     "granted_by_user_id",
+     "granted_by_source_assignment_id",
+     "revoked_at",
+     "revoked_by_user_id",
+     "revocation_reason",
+     "created_at",
+     "updated_at",
+     "row_version"
+    ],
+    "title": "PermissionOverrideMutationOut",
+    "type": "object"
+   },
+   "PermissionOverrideOut": {
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "effect": {
+      "enum": [
+       "ALLOW",
+       "DENY"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "effective_state": {
+      "enum": [
+       "ACTIVE",
+       "SCHEDULED",
+       "EXPIRED",
+       "REVOKED",
+       "UNVERIFIED_TIME"
+      ],
+      "title": "Effective State",
+      "type": "string"
+     },
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "granted_by_source_assignment_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Granted By Source Assignment Id"
+     },
+     "granted_by_user_id": {
+      "title": "Granted By User Id",
+      "type": "integer"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "membership_id": {
+      "title": "Membership Id",
+      "type": "integer"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "permission_code": {
+      "title": "Permission Code",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "resource_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resource Id"
+     },
+     "revocation_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revocation Reason"
+     },
+     "revoked_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revoked At"
+     },
+     "revoked_by_user_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revoked By User Id"
+     },
+     "row_version": {
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "enum": [
+       "TENANT",
+       "SCHOOL",
+       "CAMPUS",
+       "DEPARTMENT",
+       "ACADEMIC_YEAR"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "starts_at": {
+      "format": "date-time",
+      "title": "Starts At",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "organization_id",
+     "membership_id",
+     "permission_code",
+     "effect",
+     "scope_type",
+     "school_id",
+     "resource_id",
+     "status",
+     "effective_state",
+     "starts_at",
+     "ends_at",
+     "reason",
+     "granted_by_user_id",
+     "granted_by_source_assignment_id",
+     "revoked_at",
+     "revoked_by_user_id",
+     "revocation_reason",
+     "created_at",
+     "updated_at",
+     "row_version"
+    ],
+    "title": "PermissionOverrideOut",
+    "type": "object"
+   },
+   "PermissionOverrideRevokeIn": {
+    "additionalProperties": false,
+    "properties": {
+     "expected_row_version": {
+      "minimum": 1.0,
+      "title": "Expected Row Version",
+      "type": "integer"
+     },
+     "reason": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "expected_row_version",
+     "reason"
+    ],
+    "title": "PermissionOverrideRevokeIn",
+    "type": "object"
+   },
+   "PermissionOverrideUpdateIn": {
+    "additionalProperties": false,
+    "properties": {
+     "ends_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends At"
+     },
+     "expected_row_version": {
+      "minimum": 1.0,
+      "title": "Expected Row Version",
+      "type": "integer"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     }
+    },
+    "required": [
+     "expected_row_version"
+    ],
+    "title": "PermissionOverrideUpdateIn",
     "type": "object"
    },
    "PersonIn": {
@@ -26187,6 +28814,43 @@
     "title": "RequirementRetireIn",
     "type": "object"
    },
+   "ResourceAuthorityOut": {
+    "properties": {
+     "effect": {
+      "enum": [
+       "ALLOW",
+       "DENY"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "permission_code": {
+      "title": "Permission Code",
+      "type": "string"
+     },
+     "resource_id": {
+      "title": "Resource Id",
+      "type": "integer"
+     },
+     "school_id": {
+      "title": "School Id",
+      "type": "integer"
+     },
+     "scope_type": {
+      "title": "Scope Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "permission_code",
+     "effect",
+     "scope_type",
+     "school_id",
+     "resource_id"
+    ],
+    "title": "ResourceAuthorityOut",
+    "type": "object"
+   },
    "ResponsibleOfficerListOut": {
     "properties": {
      "items": {
@@ -26753,9 +29417,71 @@
     "title": "RoleAssignmentRevokeIn",
     "type": "object"
    },
+   "RoleCopyIn": {
+    "additionalProperties": false,
+    "properties": {
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "role_code": {
+      "title": "Role Code",
+      "type": "string"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "default": "SCHOOL",
+      "enum": [
+       "TENANT",
+       "SCHOOL"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "role_code",
+     "display_name"
+    ],
+    "title": "RoleCopyIn",
+    "type": "object"
+   },
    "RoleCreateIn": {
     "additionalProperties": false,
     "properties": {
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
      "display_name": {
       "title": "Display Name",
       "type": "string"
@@ -26801,6 +29527,163 @@
     "title": "RoleCreateIn",
     "type": "object"
    },
+   "RoleImpactPreviewIn": {
+    "additionalProperties": false,
+    "properties": {
+     "permissions": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Permissions"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     }
+    },
+    "title": "RoleImpactPreviewIn",
+    "type": "object"
+   },
+   "RoleImpactPreviewOut": {
+    "properties": {
+     "added_permissions": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Added Permissions",
+      "type": "array"
+     },
+     "affected_assignment_count": {
+      "title": "Affected Assignment Count",
+      "type": "integer"
+     },
+     "affected_school_ids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Affected School Ids",
+      "type": "array"
+     },
+     "can_apply": {
+      "title": "Can Apply",
+      "type": "boolean"
+     },
+     "current_permissions": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Current Permissions",
+      "type": "array"
+     },
+     "current_row_version": {
+      "title": "Current Row Version",
+      "type": "integer"
+     },
+     "current_status": {
+      "title": "Current Status",
+      "type": "string"
+     },
+     "effective_assignment_count": {
+      "title": "Effective Assignment Count",
+      "type": "integer"
+     },
+     "has_governing_principal_assignment": {
+      "title": "Has Governing Principal Assignment",
+      "type": "boolean"
+     },
+     "has_tenant_assignments": {
+      "title": "Has Tenant Assignments",
+      "type": "boolean"
+     },
+     "inactive_assignment_count": {
+      "title": "Inactive Assignment Count",
+      "type": "integer"
+     },
+     "lapsed_assignment_count": {
+      "title": "Lapsed Assignment Count",
+      "type": "integer"
+     },
+     "prohibited_or_protected_issues": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Prohibited Or Protected Issues",
+      "type": "array"
+     },
+     "proposed_status": {
+      "title": "Proposed Status",
+      "type": "string"
+     },
+     "removed_permissions": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Removed Permissions",
+      "type": "array"
+     },
+     "role_code": {
+      "title": "Role Code",
+      "type": "string"
+     },
+     "role_id": {
+      "title": "Role Id",
+      "type": "integer"
+     },
+     "scheduled_assignment_count": {
+      "title": "Scheduled Assignment Count",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "role_id",
+     "role_code",
+     "current_row_version",
+     "current_status",
+     "proposed_status",
+     "current_permissions",
+     "added_permissions",
+     "removed_permissions",
+     "affected_assignment_count",
+     "effective_assignment_count",
+     "scheduled_assignment_count",
+     "inactive_assignment_count",
+     "lapsed_assignment_count",
+     "affected_school_ids",
+     "has_tenant_assignments",
+     "has_governing_principal_assignment",
+     "prohibited_or_protected_issues",
+     "can_apply"
+    ],
+    "title": "RoleImpactPreviewOut",
+    "type": "object"
+   },
    "RoleListOut": {
     "properties": {
      "items": {
@@ -26834,10 +29717,32 @@
    },
    "RoleOut": {
     "properties": {
+     "active_assignment_count": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Active Assignment Count"
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
       "type": "string"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
      },
      "display_name": {
       "title": "Display Name",
@@ -26886,6 +29791,28 @@
       "title": "Scope Type",
       "type": "string"
      },
+     "source_role_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Role Id"
+     },
+     "source_template_version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Template Version"
+     },
      "status": {
       "title": "Status",
       "type": "string"
@@ -26922,9 +29849,157 @@
     "title": "RoleOut",
     "type": "object"
    },
+   "RoleTemplateCopyIn": {
+    "additionalProperties": false,
+    "properties": {
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "permissions": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Permissions"
+     },
+     "role_code": {
+      "title": "Role Code",
+      "type": "string"
+     },
+     "school_id": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "School Id"
+     },
+     "scope_type": {
+      "default": "SCHOOL",
+      "enum": [
+       "TENANT",
+       "SCHOOL"
+      ],
+      "title": "Scope Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "role_code",
+     "display_name"
+    ],
+    "title": "RoleTemplateCopyIn",
+    "type": "object"
+   },
+   "RoleTemplateListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/RoleTemplateOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "RoleTemplateListOut",
+    "type": "object"
+   },
+   "RoleTemplateOut": {
+    "properties": {
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "is_product_template": {
+      "title": "Is Product Template",
+      "type": "boolean"
+     },
+     "permissions": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Permissions",
+      "type": "array"
+     },
+     "scope_type": {
+      "title": "Scope Type",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "template_code": {
+      "title": "Template Code",
+      "type": "string"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "template_code",
+     "display_name",
+     "description",
+     "scope_type",
+     "version",
+     "status",
+     "is_product_template",
+     "permissions"
+    ],
+    "title": "RoleTemplateOut",
+    "type": "object"
+   },
    "RoleUpdateIn": {
     "additionalProperties": false,
     "properties": {
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
      "display_name": {
       "anyOf": [
        {
@@ -30721,6 +33796,194 @@
      "is_current"
     ],
     "title": "SessionSummaryOut",
+    "type": "object"
+   },
+   "SodRuleCreateIn": {
+    "additionalProperties": false,
+    "properties": {
+     "description": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Description",
+      "type": "string"
+     },
+     "display_name": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Display Name",
+      "type": "string"
+     },
+     "permission_a_code": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Permission A Code",
+      "type": "string"
+     },
+     "permission_b_code": {
+      "maxLength": 120,
+      "minLength": 3,
+      "title": "Permission B Code",
+      "type": "string"
+     },
+     "rule_code": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Rule Code",
+      "type": "string"
+     },
+     "severity": {
+      "default": "ADVISORY",
+      "enum": [
+       "ADVISORY",
+       "MANDATORY"
+      ],
+      "title": "Severity",
+      "type": "string"
+     }
+    },
+    "required": [
+     "rule_code",
+     "display_name",
+     "description",
+     "permission_a_code",
+     "permission_b_code"
+    ],
+    "title": "SodRuleCreateIn",
+    "type": "object"
+   },
+   "SodRuleListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SodRuleOut"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "SodRuleListOut",
+    "type": "object"
+   },
+   "SodRuleOut": {
+    "properties": {
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "organization_id": {
+      "title": "Organization Id",
+      "type": "integer"
+     },
+     "permission_a_code": {
+      "title": "Permission A Code",
+      "type": "string"
+     },
+     "permission_b_code": {
+      "title": "Permission B Code",
+      "type": "string"
+     },
+     "row_version": {
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "rule_code": {
+      "title": "Rule Code",
+      "type": "string"
+     },
+     "severity": {
+      "enum": [
+       "ADVISORY",
+       "MANDATORY"
+      ],
+      "title": "Severity",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "organization_id",
+     "rule_code",
+     "display_name",
+     "description",
+     "permission_a_code",
+     "permission_b_code",
+     "severity",
+     "status",
+     "row_version"
+    ],
+    "title": "SodRuleOut",
+    "type": "object"
+   },
+   "SodRuleRetireIn": {
+    "additionalProperties": false,
+    "properties": {
+     "expected_row_version": {
+      "minimum": 1.0,
+      "title": "Expected Row Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "expected_row_version"
+    ],
+    "title": "SodRuleRetireIn",
+    "type": "object"
+   },
+   "SodWarningOut": {
+    "properties": {
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "permission_a_code": {
+      "title": "Permission A Code",
+      "type": "string"
+     },
+     "permission_b_code": {
+      "title": "Permission B Code",
+      "type": "string"
+     },
+     "rule_code": {
+      "title": "Rule Code",
+      "type": "string"
+     },
+     "severity": {
+      "enum": [
+       "ADVISORY",
+       "MANDATORY"
+      ],
+      "title": "Severity",
+      "type": "string"
+     }
+    },
+    "required": [
+     "rule_code",
+     "display_name",
+     "severity",
+     "permission_a_code",
+     "permission_b_code"
+    ],
+    "title": "SodWarningOut",
     "type": "object"
    },
    "StandaloneSchoolCreateIn": {
@@ -47604,6 +50867,605 @@
     ]
    }
   },
+  "/api/v1/organizations/{organization_id}/approval-delegations": {
+   "get": {
+    "operationId": "list_approval_delegations_endpoint_api_v1_organizations__organization_id__approval_delegations_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "recipient_membership_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Recipient Membership Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "school_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "include_revoked",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Include Revoked",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DelegationListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "List Approval Delegations Endpoint",
+    "tags": [
+     "rbac-delegations"
+    ]
+   },
+   "post": {
+    "operationId": "grant_approval_delegation_endpoint_api_v1_organizations__organization_id__approval_delegations_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ApprovalDelegationCreateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DelegationMutationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Grant Approval Delegation Endpoint",
+    "tags": [
+     "rbac-delegations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/approval-delegations/{delegation_id}/revoke": {
+   "post": {
+    "operationId": "revoke_approval_delegation_endpoint_api_v1_organizations__organization_id__approval_delegations__delegation_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "delegation_id",
+      "required": true,
+      "schema": {
+       "title": "Delegation Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DelegationRevokeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DelegationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Revoke Approval Delegation Endpoint",
+    "tags": [
+     "rbac-delegations"
+    ]
+   }
+  },
   "/api/v1/organizations/{organization_id}/approval-policy-rules": {
    "get": {
     "operationId": "list_approval_policy_rules_api_v1_organizations__organization_id__approval_policy_rules_get",
@@ -50054,6 +53916,290 @@
     "summary": "Reject Request Endpoint",
     "tags": [
      "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/authorization-audit": {
+   "get": {
+    "operationId": "list_authorization_audit_endpoint_api_v1_organizations__organization_id__authorization_audit_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "school_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "subject_type",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 64,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Subject Type"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "subject_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Subject Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "membership_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Membership Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "role_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Role Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AuthorizationAuditListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "List Authorization Audit Endpoint",
+    "tags": [
+     "rbac-delegations"
     ]
    }
   },
@@ -53916,6 +58062,605 @@
     "summary": "Deactivate Organization Endpoint",
     "tags": [
      "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/delegations": {
+   "get": {
+    "operationId": "list_delegations_endpoint_api_v1_organizations__organization_id__delegations_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "recipient_membership_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Recipient Membership Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "school_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "include_revoked",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Include Revoked",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DelegationListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "List Delegations Endpoint",
+    "tags": [
+     "rbac-delegations"
+    ]
+   },
+   "post": {
+    "operationId": "grant_delegation_endpoint_api_v1_organizations__organization_id__delegations_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DelegationCreateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DelegationMutationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Grant Delegation Endpoint",
+    "tags": [
+     "rbac-delegations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/delegations/{delegation_id}/revoke": {
+   "post": {
+    "operationId": "revoke_delegation_endpoint_api_v1_organizations__organization_id__delegations__delegation_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "delegation_id",
+      "required": true,
+      "schema": {
+       "title": "Delegation Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DelegationRevokeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DelegationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Revoke Delegation Endpoint",
+    "tags": [
+     "rbac-delegations"
     ]
    }
   },
@@ -60812,6 +65557,1267 @@
     ]
    }
   },
+  "/api/v1/organizations/{organization_id}/members/{membership_id}/effective-access": {
+   "get": {
+    "operationId": "explain_effective_access_endpoint_api_v1_organizations__organization_id__members__membership_id__effective_access_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "membership_id",
+      "required": true,
+      "schema": {
+       "title": "Membership Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "permission",
+      "required": true,
+      "schema": {
+       "maxLength": 120,
+       "minLength": 3,
+       "title": "Permission",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "school_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope_type",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Scope Type"
+      }
+     },
+     {
+      "in": "query",
+      "name": "resource_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Resource Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EffectiveAccessOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Explain Effective Access Endpoint",
+    "tags": [
+     "rbac-overrides"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/members/{membership_id}/effective-access-inventory": {
+   "get": {
+    "operationId": "effective_access_inventory_endpoint_api_v1_organizations__organization_id__members__membership_id__effective_access_inventory_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "membership_id",
+      "required": true,
+      "schema": {
+       "title": "Membership Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "school_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EffectiveAccessInventoryOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Effective Access Inventory Endpoint",
+    "tags": [
+     "rbac-overrides"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/members/{membership_id}/permission-overrides": {
+   "get": {
+    "operationId": "list_overrides_endpoint_api_v1_organizations__organization_id__members__membership_id__permission_overrides_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "membership_id",
+      "required": true,
+      "schema": {
+       "title": "Membership Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "school_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "include_revoked",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Include Revoked",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PermissionOverrideListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "List Overrides Endpoint",
+    "tags": [
+     "rbac-overrides"
+    ]
+   },
+   "post": {
+    "operationId": "grant_override_endpoint_api_v1_organizations__organization_id__members__membership_id__permission_overrides_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "membership_id",
+      "required": true,
+      "schema": {
+       "title": "Membership Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PermissionOverrideCreateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PermissionOverrideMutationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Grant Override Endpoint",
+    "tags": [
+     "rbac-overrides"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/members/{membership_id}/permission-overrides/{override_id}": {
+   "patch": {
+    "operationId": "update_override_endpoint_api_v1_organizations__organization_id__members__membership_id__permission_overrides__override_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "membership_id",
+      "required": true,
+      "schema": {
+       "title": "Membership Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "override_id",
+      "required": true,
+      "schema": {
+       "title": "Override Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PermissionOverrideUpdateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PermissionOverrideOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Update Override Endpoint",
+    "tags": [
+     "rbac-overrides"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/members/{membership_id}/permission-overrides/{override_id}/revoke": {
+   "post": {
+    "operationId": "revoke_override_endpoint_api_v1_organizations__organization_id__members__membership_id__permission_overrides__override_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "membership_id",
+      "required": true,
+      "schema": {
+       "title": "Membership Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "override_id",
+      "required": true,
+      "schema": {
+       "title": "Override Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PermissionOverrideRevokeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PermissionOverrideMutationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Revoke Override Endpoint",
+    "tags": [
+     "rbac-overrides"
+    ]
+   }
+  },
   "/api/v1/organizations/{organization_id}/members/{membership_id}/revoke": {
    "post": {
     "operationId": "revoke_member_api_v1_organizations__organization_id__members__membership_id__revoke_post",
@@ -61004,6 +67010,199 @@
     "summary": "Revoke Member",
     "tags": [
      "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/module-entitlements": {
+   "get": {
+    "operationId": "get_institution_entitlements_endpoint_api_v1_organizations__organization_id__module_entitlements_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "school_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/InstitutionModuleStatusListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Get Institution Entitlements Endpoint",
+    "tags": [
+     "module-entitlements"
     ]
    }
   },
@@ -63862,6 +70061,612 @@
     ]
    }
   },
+  "/api/v1/organizations/{organization_id}/role-templates": {
+   "get": {
+    "operationId": "list_role_templates_endpoint_api_v1_organizations__organization_id__role_templates_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope_type",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Scope Type"
+      }
+     },
+     {
+      "in": "query",
+      "name": "school_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RoleTemplateListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "List Role Templates Endpoint",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/role-templates/{template_code}": {
+   "get": {
+    "operationId": "get_role_template_endpoint_api_v1_organizations__organization_id__role_templates__template_code__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "template_code",
+      "required": true,
+      "schema": {
+       "title": "Template Code",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "school_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RoleTemplateOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Get Role Template Endpoint",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/role-templates/{template_code}/copy": {
+   "post": {
+    "operationId": "copy_role_from_template_endpoint_api_v1_organizations__organization_id__role_templates__template_code__copy_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "template_code",
+      "required": true,
+      "schema": {
+       "title": "Template Code",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RoleTemplateCopyIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RoleOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Copy Role From Template Endpoint",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
   "/api/v1/organizations/{organization_id}/roles": {
    "get": {
     "operationId": "list_roles_api_v1_organizations__organization_id__roles_get",
@@ -64652,6 +71457,396 @@
      }
     },
     "summary": "Update Role",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/roles/{role_id}/copy": {
+   "post": {
+    "operationId": "copy_existing_role_endpoint_api_v1_organizations__organization_id__roles__role_id__copy_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "role_id",
+      "required": true,
+      "schema": {
+       "title": "Role Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RoleCopyIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RoleOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Copy Existing Role Endpoint",
+    "tags": [
+     "organizations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/roles/{role_id}/impact-preview": {
+   "post": {
+    "operationId": "preview_role_change_impact_endpoint_api_v1_organizations__organization_id__roles__role_id__impact_preview_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "role_id",
+      "required": true,
+      "schema": {
+       "title": "Role Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RoleImpactPreviewIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RoleImpactPreviewOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Preview Role Change Impact Endpoint",
     "tags": [
      "organizations"
     ]
@@ -80942,6 +88137,598 @@
     "summary": "Update Academic Term",
     "tags": [
      "academics"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/schools/{school_id}/acting-authority": {
+   "get": {
+    "operationId": "list_acting_authority_endpoint_api_v1_organizations__organization_id__schools__school_id__acting_authority_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "school_id",
+      "required": true,
+      "schema": {
+       "title": "School Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "include_revoked",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Include Revoked",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DelegationListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "List Acting Authority Endpoint",
+    "tags": [
+     "rbac-delegations"
+    ]
+   },
+   "post": {
+    "operationId": "grant_acting_authority_endpoint_api_v1_organizations__organization_id__schools__school_id__acting_authority_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "school_id",
+      "required": true,
+      "schema": {
+       "title": "School Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ActingAuthorityCreateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DelegationMutationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Grant Acting Authority Endpoint",
+    "tags": [
+     "rbac-delegations"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/schools/{school_id}/acting-authority/{delegation_id}/revoke": {
+   "post": {
+    "operationId": "revoke_acting_authority_endpoint_api_v1_organizations__organization_id__schools__school_id__acting_authority__delegation_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "school_id",
+      "required": true,
+      "schema": {
+       "title": "School Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "delegation_id",
+      "required": true,
+      "schema": {
+       "title": "Delegation Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DelegationRevokeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DelegationOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Revoke Acting Authority Endpoint",
+    "tags": [
+     "rbac-delegations"
     ]
    }
   },
@@ -135337,6 +143124,561 @@
     ]
    }
   },
+  "/api/v1/organizations/{organization_id}/sod-rules": {
+   "get": {
+    "operationId": "list_sod_rules_endpoint_api_v1_organizations__organization_id__sod_rules_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SodRuleListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "List Sod Rules Endpoint",
+    "tags": [
+     "rbac-overrides"
+    ]
+   },
+   "post": {
+    "operationId": "create_sod_rule_endpoint_api_v1_organizations__organization_id__sod_rules_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SodRuleCreateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SodRuleOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Create Sod Rule Endpoint",
+    "tags": [
+     "rbac-overrides"
+    ]
+   }
+  },
+  "/api/v1/organizations/{organization_id}/sod-rules/{rule_id}/retire": {
+   "post": {
+    "operationId": "retire_sod_rule_endpoint_api_v1_organizations__organization_id__sod_rules__rule_id__retire_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "rule_id",
+      "required": true,
+      "schema": {
+       "title": "Rule Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-Workspace-Context",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Workspace-Context"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SodRuleRetireIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SodRuleOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Retire Sod Rule Endpoint",
+    "tags": [
+     "rbac-overrides"
+    ]
+   }
+  },
   "/api/v1/organizations/{organization_id}/super-admins": {
    "get": {
     "operationId": "list_super_admins_api_v1_organizations__organization_id__super_admins_get",
@@ -145912,6 +154254,157 @@
     ]
    }
   },
+  "/api/v1/platform/modules": {
+   "get": {
+    "operationId": "list_modules_endpoint_api_v1_platform_modules_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ModuleCatalogueListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "List Modules Endpoint",
+    "tags": [
+     "platform-entitlements"
+    ]
+   }
+  },
   "/api/v1/platform/operator-invitations": {
    "get": {
     "operationId": "list_platform_operator_invitations_api_v1_platform_operator_invitations_get",
@@ -149016,6 +157509,726 @@
     "summary": "List Organization Admin Invitations",
     "tags": [
      "platform"
+    ]
+   }
+  },
+  "/api/v1/platform/organizations/{organization_id}/entitlements": {
+   "get": {
+    "operationId": "list_entitlements_endpoint_api_v1_platform_organizations__organization_id__entitlements_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "module_code",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 64,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Module Code"
+      }
+     },
+     {
+      "in": "query",
+      "name": "school_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Id"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EntitlementListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "List Entitlements Endpoint",
+    "tags": [
+     "platform-entitlements"
+    ]
+   },
+   "post": {
+    "operationId": "grant_entitlement_endpoint_api_v1_platform_organizations__organization_id__entitlements_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EntitlementGrantIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EntitlementOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Grant Entitlement Endpoint",
+    "tags": [
+     "platform-entitlements"
+    ]
+   }
+  },
+  "/api/v1/platform/organizations/{organization_id}/entitlements/{entitlement_id}": {
+   "patch": {
+    "operationId": "amend_entitlement_endpoint_api_v1_platform_organizations__organization_id__entitlements__entitlement_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "entitlement_id",
+      "required": true,
+      "schema": {
+       "title": "Entitlement Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EntitlementAmendIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EntitlementOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Amend Entitlement Endpoint",
+    "tags": [
+     "platform-entitlements"
+    ]
+   }
+  },
+  "/api/v1/platform/organizations/{organization_id}/entitlements/{entitlement_id}/revoke": {
+   "post": {
+    "operationId": "revoke_entitlement_endpoint_api_v1_platform_organizations__organization_id__entitlements__entitlement_id__revoke_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "organization_id",
+      "required": true,
+      "schema": {
+       "title": "Organization Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "entitlement_id",
+      "required": true,
+      "schema": {
+       "title": "Entitlement Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EntitlementRevokeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EntitlementOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Revoke Entitlement Endpoint",
+    "tags": [
+     "platform-entitlements"
     ]
    }
   },

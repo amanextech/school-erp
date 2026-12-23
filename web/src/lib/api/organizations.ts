@@ -91,6 +91,15 @@ export interface Permission {
   action: string;
   description: string;
   school_applicable: boolean;
+  module_code: string;
+  scope_applicability: "SCHOOL_APPLICABLE" | "TRUST_ONLY";
+  protected_governance: boolean;
+  access_administration: boolean;
+  sensitive_data: boolean;
+  governed_approval: boolean;
+  general_delegation: "ELIGIBLE" | "REQUIRES_ACCESS_ADMIN_MANAGE" | "PROHIBITED";
+  acting_authority_eligible: boolean;
+  approval_delegation: "UNDER_APPROVAL_POLICY" | "NOT_APPLICABLE";
 }
 
 export interface Role {
@@ -98,9 +107,15 @@ export interface Role {
   organization_id: number;
   role_code: string;
   display_name: string;
+  description?: string | null;
   is_system_role: boolean;
+  scope_type?: ScopeType;
+  school_id?: number | null;
   status: "ACTIVE" | "INACTIVE";
   template_code: string | null;
+  source_template_version?: number | null;
+  source_role_id?: number | null;
+  active_assignment_count?: number | null;
   permissions: string[];
   created_at: string;
   updated_at: string;
@@ -233,7 +248,14 @@ export const getRole = (id: number, roleId: number, schoolId?: number) =>
 
 export const createRole = (
   id: number,
-  body: { role_code: string; display_name: string; permissions: string[] },
+  body: {
+    role_code: string;
+    display_name: string;
+    description?: string | null;
+    scope_type?: ScopeType;
+    school_id?: number | null;
+    permissions: string[];
+  },
 ) => request<Role>("POST", `${org(id)}/roles`, { body });
 
 export const updateRole = (
@@ -242,6 +264,7 @@ export const updateRole = (
   body: {
     expected_row_version: number;
     display_name?: string;
+    description?: string | null;
     status?: "ACTIVE" | "INACTIVE";
     permissions?: string[];
   },

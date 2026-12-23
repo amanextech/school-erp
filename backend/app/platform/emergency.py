@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 from app.audit.denials import REFUSALS, guarded
 from app.audit.events import platform_event, security_change, tenant_event
 from app.authz.access import lock_organization, resolve
+from app.authz.delegation_lapse import ending_lapsed
 from app.authz.context import AuthContext, PlatformContext
 from app.authz.models import OrganizationMembership, UserAccount
 from app.authz.service import lacks_administrator_without
@@ -193,8 +194,9 @@ def suspend(
             confidential=bool(confidential),
             suspended_by_operator_id=operator_id,
         )
-        session.add(suspension)
-        session.flush()
+        with ending_lapsed(session, context, expected):
+            session.add(suspension)
+            session.flush()
         _tell_organizations(
             session,
             context,

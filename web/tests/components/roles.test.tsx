@@ -11,12 +11,17 @@ import { navigation } from "../support/navigation";
 vi.mock("next/navigation", async () => (await import("../support/navigation")).nextNavigationMock);
 
 describe("Roles and permissions", () => {
-  it("lists roles and the permission catalogue, marking protected roles", async () => {
+  it("lists roles, templates, and the permission catalogue, marking protected roles", async () => {
     mockApi();
     renderInTrust(<RoleList />);
     expect(await screen.findByRole("link", { name: "Office Clerk" })).toBeTruthy();
     expect(screen.getAllByText("Protected system role")).toHaveLength(1);
-    expect(screen.getByText("Available permission catalogue (4)")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Role Templates (1)" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Permission Catalogue (4)" })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Role Templates (1)" }));
+    expect(await screen.findByText("School Principal")).toBeTruthy();
+    expect(screen.getByText(/Product role templates are immutable/)).toBeTruthy();
   });
 
   it("creates a role with selected permissions", async () => {
@@ -25,24 +30,33 @@ describe("Roles and permissions", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Create role" }));
     expect(screen.getByText("Choose at least one permission.")).toBeTruthy();
     await userEvent.type(screen.getByLabelText("Role name"), "Admission Officer");
-    await userEvent.click(screen.getByRole("checkbox", { name: "View members" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /View members/ }));
     await userEvent.click(screen.getByRole("button", { name: "Create role" }));
     await vi.waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/trusts/9001/roles/13"));
     expect(api.writes()[0].body).toEqual({
       role_code: "ADMISSION_OFFICER",
       display_name: "Admission Officer",
+      description: null,
+      scope_type: "TENANT",
+      school_id: null,
       permissions: ["membership.view"],
     });
   });
 
-  it("edits only what changed, and reports a version conflict", async () => {
+  it("previews impact before saving permission changes, and reports a version conflict", async () => {
     const api = mockApi();
     navigation.params = { roleId: "11" };
     renderInTrust(<RoleDetail />);
     await userEvent.click(await screen.findByRole("checkbox", { name: /View roles/ }));
+    // First click runs impact preview instead of immediately mutating the role.
+    await userEvent.click(screen.getByRole("button", { name: "Save role" }));
+    expect(await screen.findByText("Impact preview (not saved yet)")).toBeTruthy();
+    expect(screen.getByText(/Adding \(1\):/)).toBeTruthy();
+    // Second click confirms and submits the PATCH.
     await userEvent.click(screen.getByRole("button", { name: "Save role" }));
     expect(await screen.findByText("Role saved.")).toBeTruthy();
-    expect(api.writes()[0].body).toEqual({
+    const patchCall = api.writes().find((w) => w.method === "PATCH");
+    expect(patchCall?.body).toEqual({
       expected_row_version: 2,
       permissions: ["membership.view", "organization.view", "role.view"],
     });
@@ -50,7 +64,7 @@ describe("Roles and permissions", () => {
     api.data.roles[1].row_version = 99;
     await userEvent.type(screen.getByLabelText("Role name"), " II");
     await userEvent.click(screen.getByRole("button", { name: "Save role" }));
-    expect(await screen.findByText("The record was changed by someone else.")).toBeTruthy();
+    expect(await screen.findByText(/conflicts with the current record/i)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Load the latest version" }));
     await vi.waitFor(() =>
       expect(screen.getByLabelText("Role name")).toHaveProperty("value", "Office Clerk"),

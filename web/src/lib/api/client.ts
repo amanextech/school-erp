@@ -142,6 +142,36 @@ export const workspaceContext = {
     };
     announceWorkspace();
   },
+  /** Refresh the active workspace token/permissions in place without bumping epoch when unchanged. */
+  refresh(selection: {
+    token: string;
+    organizationId: number;
+    scopeType: "TENANT" | "SCHOOL";
+    schoolId: number | null;
+    permissions: readonly string[];
+  }): boolean {
+    workspaceToken = selection.token;
+    const prev = workspaceInfo;
+    const sameTarget =
+      prev !== null &&
+      prev.organizationId === selection.organizationId &&
+      prev.scopeType === selection.scopeType &&
+      prev.schoolId === selection.schoolId;
+    const samePerms =
+      sameTarget &&
+      prev.permissions.length === selection.permissions.length &&
+      [...prev.permissions].sort().join("\0") === [...selection.permissions].sort().join("\0");
+    if (samePerms) return false;
+    workspaceInfo = {
+      organizationId: selection.organizationId,
+      scopeType: selection.scopeType,
+      schoolId: selection.schoolId,
+      permissions: [...selection.permissions],
+      epoch: sameTarget ? prev.epoch : ++workspaceEpoch,
+    };
+    announceWorkspace();
+    return true;
+  },
   /** Forget the context (sign-out, a different person, or an invalid context). */
   clear() {
     if (workspaceToken === null && workspaceInfo === null) return;
@@ -388,6 +418,8 @@ export async function request<T>(
     anonymousAllowed?: boolean;
     /** Public, read-only POSTs that the server accepts without any CSRF token. */
     noCsrf?: boolean;
+    /** Read-only POSTs (e.g., impact preview) that mutate nothing and must not trigger access refresh. */
+    readOnly?: boolean;
     /** Read the answer as a file instead of JSON. */
     as?: "blob";
     /** The endpoint answers JSON `null` when there is nothing to return yet (not an error). */
@@ -447,10 +479,13 @@ export async function request<T>(
 
   if (!result.ok && result.kind === "unauthenticated") {
     if (!options.anonymousAllowed) sessionState.end();
-  } else if (!result.ok && result.kind === "forbidden") {
-    accessMayHaveChanged();
-  } else if (result.ok && method !== "GET") {
-    accessMayHaveChanged();
+  } else if (path !== "/auth/workspaces/select") {
+    // Do not let workspace context refresh trigger itself recursively.
+    if (!result.ok && result.kind === "forbidden") {
+      accessMayHaveChanged();
+    } else if (result.ok && method !== "GET" && !options.readOnly) {
+      accessMayHaveChanged();
+    }
   }
   return result;
 }
