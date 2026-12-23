@@ -10,6 +10,7 @@ dependencies = [
     "pymysql>=1.1,<2",
     "sqlalchemy>=2.0,<3",
     "tzdata>=2026.6",
+    "valkey>=6.1,<7",
 ]
 
 [dependency-groups]

@@ -60,6 +60,34 @@ class InMemorySharedRateLimiterBackend:
             self._buckets[bucket_key] = (started, count + 1)
             return True
 
+    def admit_all(
+        self,
+        buckets: tuple[tuple[str, int], ...],
+        *,
+        window_seconds: float,
+    ) -> bool:
+        """Atomically check every bucket before incrementing any bucket."""
+        now = time.monotonic()
+        with self._lock:
+            for bucket_key, limit in buckets:
+                if limit <= 0:
+                    return False
+                entry = self._buckets.get(bucket_key)
+                if entry is not None:
+                    started, count = entry
+                    if now - started >= window_seconds:
+                        self._buckets.pop(bucket_key, None)
+                    elif count >= limit:
+                        return False
+            for bucket_key, _limit in buckets:
+                entry = self._buckets.get(bucket_key)
+                if entry is None or (now - entry[0]) >= window_seconds:
+                    self._buckets[bucket_key] = (now, 1)
+                else:
+                    started, count = entry
+                    self._buckets[bucket_key] = (started, count + 1)
+            return True
+
 
 class SharedRateLimiter:
     """Rate limiter compatible with ``RateLimiter`` interface backed by ``SharedRateLimiterBackend``."""
@@ -116,9 +144,20 @@ class SharedRateLimiter:
             raise RateLimiterUnavailable("Shared rate-limiter backend error.") from exc
 
     def admit(self, actor: object, key: object) -> int | None:
+        """Admit a request across all configured buckets (total, actor, key).
+
+        Uses the backend's optional atomic ``admit_all()`` method when available (e.g.
+        ``ValkeyRateLimiterBackend`` single multi-key Lua script and
+        ``InMemorySharedRateLimiterBackend``) so rejected requests never consume quota in
+        other buckets. Falls back to sequential ``is_limited()``/``increment()`` only for
+        legacy custom backends that implement only the base two-method protocol.
+        """
         backend = self._require_backend()
         try:
             buckets = self._buckets(actor, key)
+            admit_all = getattr(backend, "admit_all", None)
+            if callable(admit_all):
+                return 0 if admit_all(buckets, window_seconds=self.window) else None
             if any(
                 backend.is_limited(bkey, limit=limit, window_seconds=self.window)
                 for bkey, limit in buckets

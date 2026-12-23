@@ -52,18 +52,18 @@ def include_name(name: str | None, type_: str, parent_names: dict) -> bool:
 
 
 def _refuse_ambiguous_persistent_graph(env) -> None:
-    """A persistent database is only ever migrated from one unambiguous history (PAR-003).
+    """Persistent and staging/UAT databases only migrate from one unambiguous history (PAR-003, UAT-AD-003).
 
     Parallel workstream heads are legitimate on a development branch and are rehearsed on
-    disposable databases, but they are never applied to a persistent database until a
-    reviewed merge revision has integrated them.
+    disposable databases, but they are never applied to a persistent or staging database until
+    a reviewed merge revision has integrated them.
     """
     if environment_class(env) is EnvironmentClass.DISPOSABLE_VERIFICATION:
         return
     analysis = analyze_heads(context.script)
     if analysis.state is not HeadState.SINGLE:
         raise UnsafeTargetError(
-            "Refusing to migrate a persistent database from an ambiguous or invalid "
+            "Refusing to migrate a persistent or staging database from an ambiguous or invalid "
             f"migration graph. {analysis.describe()}"
         )
 
@@ -80,8 +80,15 @@ def run_online() -> None:
     # Tests pass settings explicitly; the command line uses the environment.
     settings = config.attributes.get("settings") or migrator_settings()
     env = config.attributes.get("env")
-    validate_migration_target(settings, env=env)
+    approval = validate_migration_target(settings, env=env)
     _refuse_ambiguous_persistent_graph(env)
+    if approval is not None:
+        head = analyze_heads(context.script).heads[0]
+        if approval.target_revision != head:
+            raise UnsafeTargetError(
+                f"Refusing to migrate staging database: approval manifest target_revision "
+                f"{approval.target_revision!r} does not match single Alembic head {head!r}."
+            )
 
     engine = create_database_engine(settings, pooled=False)
     try:

@@ -93,6 +93,28 @@ class DatabaseTimeSource:
         return Reading(connection.exec_driver_sql("SELECT UTC_TIMESTAMP(6)").scalar_one(), 0.0)
 
 
+def _parse_chrony_tracking(output: str, now: float, max_reference_age: float) -> Reading:
+    """Validate and convert a 14-field ``chronyc -c tracking`` CSV line into a ``Reading``."""
+    fields = output.strip().split(",")
+    if len(fields) != 14:
+        raise TimeUnavailable("unrecognised chrony output")
+    try:
+        stratum = int(fields[2])
+        reference, offset = float(fields[3]), float(fields[4])
+        root_delay, root_dispersion = float(fields[10]), float(fields[11])
+    except ValueError as error:
+        raise TimeUnavailable("unrecognised chrony output") from error
+    leap = fields[13].strip()
+    if leap != "Normal":
+        raise TimeUnavailable(f"chrony leap status is {leap!r}")
+    if fields[0] in ("00000000", "7F7F0101") or not 0 < stratum < 16:
+        raise TimeUnavailable("chrony is not synchronised to an outside source")
+    error_bound = abs(offset) + root_delay / 2 + root_dispersion
+    if not -error_bound <= now - reference <= max_reference_age:
+        raise TimeUnavailable("chrony's reference time is stale")
+    return Reading(datetime.fromtimestamp(now, UTC).replace(tzinfo=None), error_bound)
+
+
 class ChronyTimeSource:
     """Production: what the host's chrony says about the host clock.
 
@@ -115,27 +137,92 @@ class ChronyTimeSource:
 
     def read(self, connection=None) -> Reading:
         try:
-            fields = self._output().strip().split(",")
+            output = self._output()
             now = self.wall()
         except (OSError, subprocess.SubprocessError) as error:
             raise TimeUnavailable(f"chrony did not answer: {type(error).__name__}") from error
-        if len(fields) != 14:
-            raise TimeUnavailable("unrecognised chrony output")
+        return _parse_chrony_tracking(output, now, self.max_reference_age)
+
+
+class ChronySocketTimeSource:
+    """Production: read restricted ``chronyc -c tracking`` output from a Unix domain socket.
+
+    Avoids exposing the host ``chronyc`` control socket or binary to the application container.
+    Enforces connection/read timeouts, bounded payload size, and the exact same tracking
+    validation semantics as ``ChronyTimeSource``.
+    """
+
+    name = "chrony"
+    forward_only = False
+    max_reference_age = 3600.0
+    max_payload_bytes = 4096
+
+    def __init__(
+        self,
+        socket_path: str | Path,
+        *,
+        timeout: float = 2.0,
+        wall=time.time,
+    ):
+        self.socket_path = str(socket_path)
+        self.timeout = timeout
+        self.wall = wall
+
+    def _output(self) -> str:
+        import socket
+        import stat
+
+        path = Path(self.socket_path)
+        if not path.is_absolute():
+            raise TimeUnavailable("chrony tracking socket path must be absolute")
+        if not path.exists():
+            raise TimeUnavailable("chrony tracking socket is missing")
         try:
-            stratum = int(fields[2])
-            reference, offset = float(fields[3]), float(fields[4])
-            root_delay, root_dispersion = float(fields[10]), float(fields[11])
-        except ValueError as error:
-            raise TimeUnavailable("unrecognised chrony output") from error
-        leap = fields[13].strip()
-        if leap != "Normal":
-            raise TimeUnavailable(f"chrony leap status is {leap!r}")
-        if fields[0] in ("00000000", "7F7F0101") or not 0 < stratum < 16:
-            raise TimeUnavailable("chrony is not synchronised to an outside source")
-        error_bound = abs(offset) + root_delay / 2 + root_dispersion
-        if not -error_bound <= now - reference <= self.max_reference_age:
-            raise TimeUnavailable("chrony's reference time is stale")
-        return Reading(datetime.fromtimestamp(now, UTC).replace(tzinfo=None), error_bound)
+            mode = path.stat().st_mode
+        except OSError as error:
+            raise TimeUnavailable(f"chrony tracking socket inaccessible: {type(error).__name__}") from error
+        if not stat.S_ISSOCK(mode):
+            raise TimeUnavailable("chrony tracking path is not a Unix socket")
+
+        af_unix = getattr(socket, "AF_UNIX", None)
+        if af_unix is None:
+            raise TimeUnavailable("Unix domain sockets are not supported on this platform")
+
+        chunks: list[bytes] = []
+        total = 0
+        try:
+            with socket.socket(af_unix, socket.SOCK_STREAM) as sock:
+                sock.settimeout(self.timeout)
+                sock.connect(self.socket_path)
+                while True:
+                    chunk = sock.recv(1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > self.max_payload_bytes:
+                        raise TimeUnavailable("chrony tracking socket payload exceeded limit")
+                    chunks.append(chunk)
+        except TimeUnavailable:
+            raise
+        except (OSError, TimeoutError) as error:
+            raise TimeUnavailable(f"chrony tracking socket did not answer: {type(error).__name__}") from error
+
+        if not chunks:
+            raise TimeUnavailable("chrony tracking socket returned no data")
+        try:
+            return b"".join(chunks).decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise TimeUnavailable("chrony tracking socket returned non-UTF-8 data") from error
+
+    def read(self, connection=None) -> Reading:
+        try:
+            output = self._output()
+            now = self.wall()
+        except TimeUnavailable:
+            raise
+        except (OSError, TimeoutError) as error:
+            raise TimeUnavailable(f"chrony tracking socket did not answer: {type(error).__name__}") from error
+        return _parse_chrony_tracking(output, now, self.max_reference_age)
 
 
 def default_monotonic() -> float:
@@ -546,7 +633,27 @@ def build_clock(env=None) -> AuthorizationClock:
             "Production requires SCHOOL_ERP_AUTHZ_CLOCK_WITNESS: a file on durable storage"
             " that is not part of the database or its backups."
         )
-    source = ChronyTimeSource() if chosen == "chrony" else DatabaseTimeSource()
+    if chosen == "chrony":
+        socket_path = env.get("SCHOOL_ERP_CHRONY_TRACKING_SOCKET", "").strip()
+        if socket_path:
+            raw_timeout = env.get("SCHOOL_ERP_CHRONY_SOCKET_TIMEOUT", "").strip()
+            timeout = 2.0
+            if raw_timeout:
+                try:
+                    timeout = float(raw_timeout)
+                except ValueError as error:
+                    raise RuntimeError(
+                        "SCHOOL_ERP_CHRONY_SOCKET_TIMEOUT must be a positive number."
+                    ) from error
+                if timeout <= 0:
+                    raise RuntimeError(
+                        "SCHOOL_ERP_CHRONY_SOCKET_TIMEOUT must be a positive number."
+                    )
+            source = ChronySocketTimeSource(socket_path, timeout=timeout)
+        else:
+            source = ChronyTimeSource()
+    else:
+        source = DatabaseTimeSource()
     return AuthorizationClock(source, witness_path=_witness_path(env))
 
 
