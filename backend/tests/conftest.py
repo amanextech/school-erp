@@ -402,13 +402,16 @@ def sessions(
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Third-party provider checks run only when asked for.
+    """Third-party provider and live Valkey server checks run only when asked for.
 
     They are deselected rather than skipped, so a skipped database test still fails CI.
     """
-    if os.environ.get("SCHOOL_ERP_TURNSTILE_PROVIDER_TEST") == "1":
-        return
-    external = [item for item in items if item.get_closest_marker("external_provider")]
+    external = []
+    if os.environ.get("SCHOOL_ERP_TURNSTILE_PROVIDER_TEST") != "1":
+        external += [item for item in items if item.get_closest_marker("external_provider")]
+    if os.environ.get("SCHOOL_ERP_RUN_VALKEY_TESTS") != "1":
+        # CI runs no Valkey server; the file's other tests use a fake client and still run.
+        external += [item for item in items if item.name.startswith("test_valkey_integration_")]
     if external:
         config.hook.pytest_deselected(items=external)
         items[:] = [item for item in items if item not in external]

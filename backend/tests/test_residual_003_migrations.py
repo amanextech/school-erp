@@ -20,6 +20,7 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from app.db.config import DatabaseSettings
 from tests import org_support as sup
+from tests.historical_schema import build_historical, read_records
 from tests.org_support import Sessions
 from tests.test_db_migrations import HEAD, _head_config, _reset_disposable_schema, _revisions, _tables, fresh_pools  # noqa: F401
 from tests.test_residual_002_governance_documents import _actor
@@ -278,13 +279,8 @@ def test_representative_0028_records_survive_the_candidate_upgrade_and_a_partial
 ) -> None:
     cfg = _head_config(migrator_test_settings)
     _representative_records(sessions)
-    command.downgrade(cfg, "0035")  # 0037 and 0036 hold nothing in these records, so it is lossless here
-    # 0035 refuses to drop a clock that has been used, so set this synthetic database back
-    # by hand before the lossless downgrade of the (empty) candidate tables below it.
-    with migrator_engine.begin() as connection:
-        connection.execute(text("DROP TABLE authorization_clock"))
-    command.stamp(cfg, "0034")
-    command.downgrade(cfg, "0028")
+    # A real 0028 schema holding those records. No downgrade: head cannot pass 0044 (RISK-RBAC-001).
+    build_historical(migrator_engine, cfg, "0028", read_records(migrator_engine))
     assert _revisions(migrator_engine) == ["0028"]
     with migrator_engine.connect() as connection:
         columns = {t: _columns(connection, t) for t in sorted(_tables(migrator_engine)) if t != "alembic_version"}

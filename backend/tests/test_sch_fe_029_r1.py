@@ -14,9 +14,10 @@ from app.audit.models import AuditEvent
 from app.documents.models import InstitutionalDocumentLink
 from app.documents.storage import LocalTempStorageBackend, configure_storage_backend
 from tests import org_support as sup
+from tests.historical_schema import build_historical, load_rows, read_records
 from tests.org_support import Sessions
 from tests.test_residual_002_governance_documents import _actor, _client, _ws
-from tests.test_db_migrations import _config, _head_config
+from tests.test_db_migrations import _head_config, _reset_disposable_schema, _revisions, fresh_pools  # noqa: F401
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
@@ -403,7 +404,7 @@ def test_responsible_officer_is_named_without_email(sessions: Sessions, migrator
 
 
 def test_0043_upgrade_preserves_existing_records_and_downgrade_refuses_to_lose_history(
-    sessions: Sessions, migrator_engine, migrator_test_settings
+    sessions: Sessions, migrator_engine, migrator_test_settings, fresh_pools
 ) -> None:
     w = World(sessions, "R1m")
     aff = w.cm.post(
@@ -470,13 +471,52 @@ def test_0043_upgrade_preserves_existing_records_and_downgrade_refuses_to_lose_h
             for table in ("institutional_document_link", "institutional_document", "institutional_identifier")
         ]
 
-    before = snapshot()
-    assert len(before[0]) == 3
-    config = _config(migrator_test_settings)
+    # The 0042 and 0043 states are built by upgrading an empty database and loading what the
+    # application wrote, because head cannot be downgraded past 0044 (RISK-RBAC-001).
+    config = _head_config(migrator_test_settings)
+    written = snapshot()
+    records = read_records(migrator_engine)
+
+    def custom_grants() -> list[dict]:
+        codes = {p["id"]: p["code"] for p in records["permission"]}
+        custom = {r["id"] for r in records["role"] if not r["is_system_role"]}
+        return [
+            r for r in records["role_permission"]
+            if r["role_id"] in custom and codes[r["permission_id"]] == "document_requirement.manage"
+        ]
+
+    def super_admin_grants() -> int:
+        with migrator_engine.connect() as connection:
+            return connection.scalar(
+                text(
+                    "SELECT COUNT(*) FROM role_permission rp JOIN permission p ON p.id = rp.permission_id "
+                    "JOIN role r ON r.id = rp.role_id WHERE p.code = 'document_requirement.manage' "
+                    "AND r.organization_id = :o AND r.role_code = 'TENANT_SUPER_ADMIN'"
+                ),
+                {"o": w.org},
+            )
+
+    def classified() -> int:
+        with migrator_engine.connect() as connection:
+            return connection.scalar(text("SELECT COUNT(*) FROM institutional_identifier WHERE sensitivity IS NOT NULL"))
+
     try:
+        build_historical(migrator_engine, config, "0042", records)
+        before = snapshot()
+        assert len(before[0]) == 3
+        assert before == written  # the historical schema holds exactly what was recorded
+        command.upgrade(config, "0043")
+        assert snapshot() == before
+        assert super_admin_grants() == 1  # the existing organization's Super Administrator received it
+        assert classified() == 0
+
         # A custom role holding the new permission also blocks the downgrade.
+        assert custom_grants()
+        load_rows(migrator_engine, "role_permission", custom_grants(), records["permission"])
         with pytest.raises(RuntimeError, match="a custom role holds"):
             command.downgrade(config, "0042")
+        assert _revisions(migrator_engine) == ["0043"]
+        assert snapshot() == before
         with migrator_engine.begin() as connection:
             connection.execute(
                 text(
@@ -487,24 +527,23 @@ def test_0043_upgrade_preserves_existing_records_and_downgrade_refuses_to_lose_h
             )
         command.downgrade(config, "0042")  # disposable only; nothing from 0043 is recorded yet
         assert snapshot() == before
-        command.upgrade(_head_config(migrator_test_settings), "head")
+        command.upgrade(config, "head")
         assert snapshot() == before
-        with migrator_engine.connect() as connection:
-            held = connection.scalar(
-                text(
-                    "SELECT COUNT(*) FROM role_permission rp JOIN permission p ON p.id = rp.permission_id "
-                    "JOIN role r ON r.id = rp.role_id WHERE p.code = 'document_requirement.manage' "
-                    "AND r.organization_id = :o AND r.role_code = 'TENANT_SUPER_ADMIN'"
-                ),
-                {"o": w.org},
-            )
-        assert held == 1  # the existing organization's Super Administrator received it
-        with migrator_engine.connect() as connection:
-            assert connection.scalar(text("SELECT COUNT(*) FROM institutional_identifier WHERE sensitivity IS NOT NULL")) == 0
+        assert super_admin_grants() == 1
+        assert classified() == 0
         listed = ck.get(f"/api/v1/organizations/{w.org}{school}/committees/{committee}/appointments/{appointment}/documents", headers=hk)
         assert listed.status_code == 200 and len(listed.json()["items"]) == 1
         assert w.cm.post(f"{links}/{link['id']}/remove", headers=w.hm, json={"reason": "Test"}).status_code == 200
+
+        # With an ended association recorded, 0043 refuses to discard it.
+        build_historical(migrator_engine, config, "0043", read_records(migrator_engine))
+        ended = snapshot()
         with pytest.raises(RuntimeError, match="Refusing to downgrade 0043"):
             command.downgrade(config, "0042")
+        assert _revisions(migrator_engine) == ["0043"]
+        assert snapshot() == ended
+        with migrator_engine.connect() as connection:
+            assert connection.scalar(text("SELECT COUNT(*) FROM institutional_document_link WHERE removed_at IS NOT NULL")) == 1
     finally:
-        command.upgrade(_head_config(migrator_test_settings), "head")
+        _reset_disposable_schema(migrator_engine)
+        command.upgrade(config, "head")
