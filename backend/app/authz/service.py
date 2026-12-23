@@ -41,6 +41,7 @@ from app.authz.clock import (
     assignment_in_force,
     assignment_lapsed,
     assignment_not_ended,
+    assignment_overlaps,
     assignment_started,
     current_marks,
 )
@@ -334,10 +335,8 @@ def _require_no_other_principal(
         RoleAssignment.is_governing_principal.is_(True),
         RoleAssignment.status == ACTIVE,
         RoleAssignment.membership_id != membership_id,
-        or_(RoleAssignment.ends_at.is_(None), RoleAssignment.ends_at > starts_at),
+        *assignment_overlaps(starts_at, ends_at),
     )
-    if ends_at is not None:
-        clash = clash.where(RoleAssignment.starts_at < ends_at)
     if session.scalar(clash.limit(1)) is not None:
         raise Conflict(
             "Another person is appointed governing Principal of this school for some of this"

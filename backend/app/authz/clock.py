@@ -707,6 +707,17 @@ def assignment_unexpired(marks: Marks):
     return assignment_not_ended(marks)
 
 
+def assignment_overlaps(starts_at: datetime, ends_at: datetime | None) -> tuple:
+    """Stored appointments that share time with the period, each end exclusive.
+
+    Compares periods with each other, not with the current time; it grants nothing.
+    """
+    ends_later = or_(RoleAssignment.ends_at.is_(None), RoleAssignment.ends_at > starts_at)
+    if ends_at is None:
+        return (ends_later,)
+    return ends_later, RoleAssignment.starts_at < ends_at
+
+
 def assignment_in_force(marks: Marks) -> tuple:
     """The two conditions every grant of authority must meet."""
     return assignment_started(marks), assignment_unexpired(marks)
