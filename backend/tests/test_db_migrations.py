@@ -177,6 +177,9 @@ EVERYTHING = (
         "user_permission_override",
         "rbac_sod_rule",
         "permission_delegation",
+        "staff_teaching_assignment",
+        "staff_record_access",
+        "school_teacher_access_setting",
         "module_catalogue",
         "organization_module_entitlement",
     }

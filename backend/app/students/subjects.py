@@ -385,7 +385,7 @@ def list_subjects(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int, enrollment_id: int,
     *, include_history: bool,
 ) -> list[StudentSubjectEnrollment]:
-    _, access = begin(session, ctx, organization_id, school_id, VIEW)
+    _, access = begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     if include_history:
         access.require(HISTORY, school_id)
     visible_student(session, organization_id, school_id, student_id)
@@ -404,7 +404,7 @@ def list_subjects(
 def available_subjects(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int, enrollment_id: int
 ) -> tuple[list[tuple[CurriculumOffering, AcademicSubject]], list[GroupState]]:
-    begin(session, ctx, organization_id, school_id, VIEW)
+    begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     visible_student(session, organization_id, school_id, student_id)
     enrollment = _enrollment(session, organization_id, school_id, student_id, enrollment_id)
     placement = _current_placement(session, organization_id, enrollment.id)

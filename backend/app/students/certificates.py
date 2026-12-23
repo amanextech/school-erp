@@ -343,7 +343,7 @@ def issue_certificate(
     *,
     certificate_type: str,
 ) -> tuple[StudentCertificate, StudentCertificateVersion]:
-    school, _ = begin(session, ctx, organization_id, school_id, ISSUE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, ISSUE, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, for_update=True)
     kind = _clean_type(certificate_type)
     record = session.scalar(
@@ -426,7 +426,7 @@ def amend_certificate(
     expected_row_version: int,
 ) -> tuple[StudentCertificate, StudentCertificateVersion]:
     """Add the next version (CORRECTION or REISSUE) from the data as it stands now. Earlier versions stay."""
-    school, _ = begin(session, ctx, organization_id, school_id, CORRECT, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, CORRECT, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, for_update=True)
     row = _certificate(session, organization_id, school_id, student.id, certificate_id, for_update=True)
     if row.row_version != expected_row_version:
@@ -487,7 +487,7 @@ def void_certificate(
     reason: str,
     expected_row_version: int,
 ) -> StudentCertificate:
-    begin(session, ctx, organization_id, school_id, CORRECT, write=True)
+    begin(session, ctx, organization_id, school_id, CORRECT, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, for_update=True)
     row = _certificate(session, organization_id, school_id, student.id, certificate_id, for_update=True)
     if row.row_version != expected_row_version:
@@ -509,7 +509,7 @@ def void_certificate(
 def list_certificates(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int
 ) -> list[StudentCertificate]:
-    begin(session, ctx, organization_id, school_id, VIEW)
+    begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     return list(
         session.scalars(
@@ -532,7 +532,7 @@ def get_certificate(
     *,
     version: int | None,
 ) -> tuple[StudentCertificate, StudentCertificateVersion, list[StudentCertificateVersion]]:
-    begin(session, ctx, organization_id, school_id, VIEW)
+    begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     row = _certificate(session, organization_id, school_id, student.id, certificate_id)
     versions = list(

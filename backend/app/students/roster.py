@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from app.authz.context import AuthContext
 from app.errors import InvalidInput
 from app.students import capacity as seats
-from app.students._scope import begin
+from app.students._scope import begin, restriction_conditions
 from app.students.enrollment import HISTORY, MAX_PAGE, _clamp, _year
 from app.students.enrollment_models import StudentEnrollment, StudentEnrollmentPlacement
 from app.students.models import StudentIdentityVersion
@@ -77,7 +77,7 @@ def roster(
     limit: int = 50,
     offset: int = 0,
 ) -> RosterPage:
-    school, access = begin(session, ctx, organization_id, school_id, VIEW)
+    school, access = begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     if lifecycle not in LIFECYCLES:
         raise InvalidInput("lifecycle must be EFFECTIVE or PLANNED.")
     year = _year(session, organization_id, school_id, year_id)
@@ -85,6 +85,7 @@ def roster(
     E, P = StudentEnrollment, StudentEnrollmentPlacement
     join = and_(P.organization_id == E.organization_id, P.enrollment_id == E.id)
     conditions = [E.organization_id == organization_id, E.school_id == school_id, E.academic_year_id == year.id]
+    conditions += restriction_conditions(session, organization_id, school_id, E.student_id)
     day: date | None = None
     if lifecycle == "PLANNED":
         if as_of is not None:

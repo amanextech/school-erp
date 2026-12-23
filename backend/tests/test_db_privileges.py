@@ -261,7 +261,8 @@ APP_WRITES = {
     "student_guardian_relationship": (
         "*",
         {"relationship_type", "status", "is_primary", "started_on", "ended_on", "verification_status",
-         "verified_by_user_id", "verified_at", "evidence_document_id"} | COMMON,
+         "verified_by_user_id", "verified_at", "evidence_document_id",
+         "contact_restriction", "restriction_reason", "restricted_at", "restricted_by_user_id"} | COMMON,
     ),
     "student_emergency_contact": (
         "*", {"relationship_label", "priority", "is_authorized_pickup", "status", "ended_on"} | COMMON
@@ -410,7 +411,10 @@ AUTHORITY_WRITES = {
         }
         | COMMON,
     ),
-    "organization_membership": ("*", {"membership_status", "revoked_at"} | COMMON),
+    "organization_membership": (
+        "*",
+        {"membership_status", "revoked_at", "work_email", "work_phone"} | COMMON,
+    ),
     "role": ("*", {"display_name", "description", "status"} | COMMON),
     "role_permission": ("*", {"grant_status"} | COMMON),
     "role_assignment": ("*", {"status"} | COMMON),
@@ -419,6 +423,15 @@ AUTHORITY_WRITES = {
         {"status", "ends_at", "reason", "revoked_at", "revoked_by_user_id", "revocation_reason"} | COMMON,
     ),
     "rbac_sod_rule": ("*", {"display_name", "description", "severity", "status"} | COMMON),
+    "staff_teaching_assignment": (
+        "*",
+        {"status", "ends_on", "end_code", "end_reason", "ended_at", "ended_by_user_id"} | COMMON,
+    ),
+    "staff_record_access": ("*", {"revoked_at", "revoked_by_user_id", "revoke_reason"} | COMMON),
+    "school_teacher_access_setting": (
+        "*",
+        {"guardian_contacts_enabled", "reviewed_at", "reviewed_by_user_id"} | COMMON,
+    ),
     "permission_delegation": (
         "*",
         {"status", "ends_at", "reason", "revoked_at", "revoked_by_user_id", "revocation_reason"} | COMMON,

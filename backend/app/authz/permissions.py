@@ -145,6 +145,10 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "student_regulatory.manage": ("Define, activate and evaluate regulatory mappings of student information", True),
     "student_exchange.use": ("Export and validate student data through the versioned exchange contracts", True),
     # --- END STUDENT FOUNDATION ---
+    # RBAC-014-R2-S1 (migration 0048). Manage lets a holder give a teacher assignment-based
+    # access that the holder need not have.
+    "teaching_assignment.view": ("View teaching assignments", True),
+    "teaching_assignment.manage": ("Assign teachers to classes and subjects", True),
 }
 
 ALL = frozenset(CATALOGUE)
@@ -177,8 +181,12 @@ SENSITIVE_DATA_PERMISSIONS = frozenset(
         "student_sensitive.manage",
         "student_government_id.reveal",
         "student_relationship.contact_view",
+        "teaching_assignment.manage",
     }
 )
+
+# Exercised only from a person's own roles or overrides, so delegating them is refused.
+INDEPENDENT_ONLY_PERMISSIONS = frozenset({"teaching_assignment.manage"})
 
 
 def describe_permission(code: str, governed_by_rule: frozenset[str] = frozenset()) -> dict:
@@ -190,7 +198,7 @@ def describe_permission(code: str, governed_by_rule: frozenset[str] = frozenset(
     """
     school = code in SCHOOL_APPLICABLE
     governed = code in GOVERNED_APPROVAL_PERMISSIONS or code in governed_by_rule
-    if code in RESERVED_GOVERNANCE or governed:
+    if code in RESERVED_GOVERNANCE or code in INDEPENDENT_ONLY_PERMISSIONS or governed:
         general = "PROHIBITED"
     elif code in ACCESS_ADMIN_PERMISSIONS:
         general = "REQUIRES_ACCESS_ADMIN_MANAGE"

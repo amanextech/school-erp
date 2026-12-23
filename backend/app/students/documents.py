@@ -90,7 +90,7 @@ def upload_document(
     data: bytes,
     change_reason: str = "Initial upload",
 ) -> tuple[StudentDocument, StudentDocumentVersion]:
-    begin(session, ctx, organization_id, school_id, "student_document.manage", write=True)
+    begin(session, ctx, organization_id, school_id, "student_document.manage", write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, write=True)
     if student.status != "ACTIVE":
         raise Conflict("An inactive student's record is final.")
@@ -159,7 +159,7 @@ def upload_version(
     data: bytes,
     change_reason: str,
 ) -> tuple[StudentDocument, StudentDocumentVersion]:
-    begin(session, ctx, organization_id, school_id, "student_document.manage", write=True)
+    begin(session, ctx, organization_id, school_id, "student_document.manage", write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, write=True)
     doc = _document(session, organization_id, student, document_id, for_update=True)
     if doc.row_version != expected_row_version:
@@ -210,7 +210,7 @@ def upload_version(
 def list_documents(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int
 ) -> list[StudentDocument]:
-    begin(session, ctx, organization_id, school_id, "student_document.view")
+    begin(session, ctx, organization_id, school_id, "student_document.view", confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     cutoff = history_cutoff(session, organization_id, school_id, student.id)
     query = select(StudentDocument).where(
@@ -225,7 +225,7 @@ def list_documents(
 def get_document(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int, document_id: int
 ) -> tuple[StudentDocument, list[StudentDocumentVersion]]:
-    begin(session, ctx, organization_id, school_id, "student_document.view")
+    begin(session, ctx, organization_id, school_id, "student_document.view", confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     cutoff = history_cutoff(session, organization_id, school_id, student.id)
     doc = _document(session, organization_id, student, document_id, cutoff=cutoff)
@@ -250,7 +250,7 @@ def download_document(
     version_id: int | None = None,
 ) -> tuple[StudentDocumentVersion, bytes]:
     """Separate permission from viewing metadata; every download is audited."""
-    begin(session, ctx, organization_id, school_id, "student_document.download")
+    begin(session, ctx, organization_id, school_id, "student_document.download", confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     cutoff = history_cutoff(session, organization_id, school_id, student.id)
     doc = _document(session, organization_id, student, document_id, cutoff=cutoff)
@@ -294,7 +294,7 @@ def verify_document(
     expected_row_version: int,
     verification_status: str,
 ) -> StudentDocument:
-    begin(session, ctx, organization_id, school_id, "student_document.verify", write=True)
+    begin(session, ctx, organization_id, school_id, "student_document.verify", write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, write=True)
     doc = _document(session, organization_id, student, document_id, for_update=True)
     if verification_status not in VERIFICATION_STATUSES:
@@ -328,7 +328,7 @@ def retire_document(
     expected_row_version: int,
 ) -> StudentDocument:
     """Retiring hides a document from normal use. Versions and bytes are kept."""
-    begin(session, ctx, organization_id, school_id, "student_document.manage", write=True)
+    begin(session, ctx, organization_id, school_id, "student_document.manage", write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, write=True)
     doc = _document(session, organization_id, student, document_id, for_update=True)
     if doc.row_version != expected_row_version:

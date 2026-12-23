@@ -1,6 +1,6 @@
 {
   "_purpose": "TEMPORARY baseline of published backend operations that have no Frontend client yet (FE-PREP-001, 17 Dec 2026). Exact METHOD + path only; no wildcards. The coverage guard in api-contract.test.ts fails if an uncovered operation is missing here, and also if an entry here is covered by the client, absent from openapi.json, or duplicated. Remove an entry in the same change that implements its client call. Do not add entries to silence new backend operations without Product Owner approval.",
-  "_baselineCount": 122,
+  "_baselineCount": 144,
   "operations": [
     "GET /api/v1/organizations/{organization_id}/campus-assignments/{assignment_id}",
     "GET /api/v1/organizations/{organization_id}/campuses/{campus_id}/administrators",
@@ -123,7 +123,29 @@
     "GET /api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/retention-holds",
     "POST /api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/retention-holds",
     "POST /api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/withdrawal",
-    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/withdrawals"
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/withdrawals",
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments",
+    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments",
+    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments/history",
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments/{assignment_id}",
+    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments/{assignment_id}/cancel",
+    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments/{assignment_id}/end",
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-staff",
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/my-classes",
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/my-students",
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/my-students/{student_id}",
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/my-students/{student_id}/guardians",
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years",
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years/{academic_year_id}/students",
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years/{academic_year_id}/students/{student_id}",
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years/{academic_year_id}/teachers",
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/record-access",
+    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/record-access",
+    "POST /api/v1/organizations/{organization_id}/schools/{school_id}/record-access/{record_access_id}/revoke",
+    "GET /api/v1/organizations/{organization_id}/schools/{school_id}/teacher-access-setting",
+    "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/teacher-access-setting",
+    "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-staff/{membership_id}/work-contact",
+    "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/guardians/{relationship_id}/contact-restriction"
   ],
   "_history": [
     {
@@ -289,6 +311,46 @@
         "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}/reject",
         "POST /api/v1/organizations/{organization_id}/schools/{school_id}/capacity-plans/{plan_id}/submit"
       ]
+    },
+    {
+      "assignment": "RBAC-014-R2-S1",
+      "date": "2026-12-23",
+      "count": 129,
+      "baseline_before": 122,
+      "note": "Temporary exceptions approved by the Product Owner. Frontend integration belongs to RBAC-014-R2-S8; remove each entry in the change that implements and verifies its client call.",
+      "added": {
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments": "No screen lists teaching assignments yet.",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments": "No screen creates a teaching assignment yet.",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments/history": "No screen records past teaching yet.",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments/{assignment_id}": "No assignment detail screen yet.",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments/{assignment_id}/cancel": "No screen cancels a scheduled assignment yet.",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments/{assignment_id}/end": "No screen ends an assignment yet.",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-staff": "No assignment form needs the eligible-staff list yet."
+      }
+    },
+    {
+      "assignment": "RBAC-014-R2-S2-S7",
+      "date": "2026-12-23",
+      "count": 144,
+      "baseline_before": 129,
+      "note": "Temporary exceptions approved by the Product Owner because these operations have no Frontend client or screen. Frontend dependency RBAC-014-R2-S8; remove each entry in the change that implements and verifies its client call.",
+      "added": {
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/my-classes": "No teacher class screen yet.",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/my-students": "No teacher student list yet.",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/my-students/{student_id}": "No teacher student profile screen yet.",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/my-students/{student_id}/guardians": "No teacher guardian panel yet.",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years": "No academic history screen yet.",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years/{academic_year_id}/students": "No historical student list yet.",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years/{academic_year_id}/students/{student_id}": "No historical student record screen yet.",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years/{academic_year_id}/teachers": "No past teachers screen yet.",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/record-access": "No record exception screen yet.",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/record-access": "No screen grants or denies record access yet.",
+        "POST /api/v1/organizations/{organization_id}/schools/{school_id}/record-access/{record_access_id}/revoke": "No screen revokes a record exception yet.",
+        "GET /api/v1/organizations/{organization_id}/schools/{school_id}/teacher-access-setting": "No teacher access setting screen yet.",
+        "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/teacher-access-setting": "No screen records the guardian contact review yet.",
+        "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-staff/{membership_id}/work-contact": "No screen edits professional contact yet.",
+        "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/guardians/{relationship_id}/contact-restriction": "No screen sets a guardian contact restriction yet."
+      }
     }
   ]
 }

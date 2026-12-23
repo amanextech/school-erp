@@ -1,6 +1,6 @@
-# Authorization architecture (through migration `0047` and `RBAC-DB-BE-REMEDIATION-001`)
+# Authorization architecture (through migration `0047` and `RBAC-DB-CLOSURE-001`)
 
-Describes what the code does on 22 December 2026. Decisions: [ARCHITECTURE-DECISIONS.md](ARCHITECTURE-DECISIONS.md) (`DEC-RBAC-CLOSURE-001`). Catalogues: [RBAC-CATALOGUE.md](RBAC-CATALOGUE.md). API: [FOUNDATION-API-REFERENCE.md](FOUNDATION-API-REFERENCE.md).
+Describes what the code does on 23 December 2026. Decisions: [ARCHITECTURE-DECISIONS.md](ARCHITECTURE-DECISIONS.md) (`DEC-RBAC-CLOSURE-001`). Catalogues: [RBAC-CATALOGUE.md](RBAC-CATALOGUE.md). API: [FOUNDATION-API-REFERENCE.md](FOUNDATION-API-REFERENCE.md).
 
 ## 1. Model
 | Concept | Storage | Migration |
@@ -13,6 +13,16 @@ Describes what the code does on 22 December 2026. Decisions: [ARCHITECTURE-DECIS
 | Separation-of-duties rule | `rbac_sod_rule` | `0045` |
 | Delegation (general, acting, approval) | `permission_delegation` | `0046` |
 | Module entitlement | `module_catalogue`, `organization_module_entitlement` | `0047` |
+| Trust and School ownership, Campus | `organization`, `school`, `campus` | foundation |
+| Institutional membership | `organization_membership`, `user_account` | `0003` |
+| Source of time-limited authority | `delegation_source` | `0004` |
+| Sessions and selected workspace | `auth_session`, `workspace_context` | `0006`, `0026` |
+| Approval rules, requests, decisions | `approval_policy_rule`, `approval_request`, `approval_decision` | `0018`, `0029`; delegation link `0046` |
+| Campus administration grant | `campus_administrator` | `0026` |
+| Authorization clock marks | `authorization_clock` | `0035` |
+| Audit and security records | `audit_event`, `security_event`, `platform_audit_event`, `platform_security_event` | `0004` onward |
+
+A Trust and a standalone School are both `organization` rows (`organization_type`); a School belongs to one organization.
 
 A template is copied to make an institution role; the role then lives independently and records its provenance. Designation (a governance appointment's title), institutional responsibility and authorization are separate: **no authorization decision reads a role name or designation.**
 
@@ -31,7 +41,7 @@ Permissions are read from the database for each operation; there is no permissio
 **Time.** Validity uses the authorization clock (`authz/clock.py`), not the database clock. Without a verified time, time-limited authority is not honoured.
 
 ## 3. Boundaries
-Organization (tenant) isolation applies to every query. School-scoped authority never reaches another School. A School viewer sees access information only for the School's current members; Trust-level reasons are withheld from them. Campus and academic resources are checked against their School.
+The database holds cross-organization isolation with composite foreign keys on (`organization_id`, id) for Schools, memberships, roles, role permissions, assignments, overrides, delegations, approval records and audit rows. Organization (tenant) isolation applies to every query. School-scoped authority never reaches another School. A School viewer sees access information only for the School's current members; Trust-level reasons are withheld from them. Campus and academic resources are checked against their School.
 
 ## 4. Delegation, acting authority, approval authority
 | Rule | General | Acting | Approval |
@@ -78,7 +88,36 @@ Entitlement is independent of permission. Only `STUDENT_MANAGEMENT` is enforced,
 
 Depends on: authorization clock and its database marks; `UserAccount` and membership status; emergency suspension; School status.
 
-## 9. Verified and unresolved
-- **Verified (developer):** behaviour changed by `RBAC-DB-BE-REMEDIATION-001`, on disposable MariaDB `11.8.10` at `0047`. Independent acceptance is not done.
-- **Frontend dependencies:** no screens exist for delegation, overrides, SoD or inventory; `SCH-014` / `RISK-SF-010` stays open.
+## 9. What the database enforces and what the application enforces
+**Database.** Composite organization foreign keys (section 3); one live membership per user and organization; one live assignment per membership, role and School; one live override per member, permission, scope and effect; scope-shape, period, status and revocation checks on assignments, overrides, delegations and entitlements; no self-delegation; a requester cannot be recorded as decider on `approval_request`; no onward rewind or delete of the authorization clock (triggers). The application and authority accounts have no `DELETE` or DDL; audit and security tables are insert-only to them; permission, template and module catalogues are read-only to them.
+
+**Application only.** A direct write by an account that holds the privilege would not be stopped:
+
+| Rule | Where |
+|---|---|
+| A School-owned role is assigned only at its School; a School role or template holds only School-applicable codes | `authz/service.py` |
+| One governing Principal per School (`RISK-RBAC-004`) | `authz/service.py` |
+| `resource_id` of an override or delegation exists and belongs to the School (no foreign key) | `authz/overrides.py`, `delegations.py` |
+| Separation of duties; rule permission codes have no foreign key | `authz/overrides.py` |
+| Ceilings, protected codes, last administrator | `authz/service.py`, `delegations.py` |
+| A delegate cannot decide the delegator's own request | `authz/delegations.py` |
+| Continuing delegations do not revive (PO-20); account deactivation is read from `platform_audit_event` | `authz/delegation_lapse.py` |
+| Entitlement gating and overlap precedence (no unique live constraint) | `entitlements/service.py` |
+
+Roles, assignments, overrides, delegations and entitlements are writable only by the authority account. Approval rules, requests and decisions are written by the application account.
+
+## 10. Consumers and other checks
+- **API:** route modules call services, which resolve permissions; the permission-to-operation mapping and its unresolved items are in the `RBAC-DB-BE-REMEDIATION-001-R1` evidence.
+- **Frontend:** `web/src/lib/workspace.tsx` and `components/trusts/require.tsx` shape what is shown; `lib/api/rbac.ts` carries the RBAC calls. No screen uses delegation, override, SoD or effective-access calls, and `lib/entitlements.tsx` has no importer. The server decides in every case.
+- **No authorization decision reads a role name or designation.** Protected identity is carried by `role.is_system_role` and `role_assignment.is_governing_principal`; platform identity has its own role table.
+- **Separate by design, not duplicate engines:** platform roles, support grants, CampusAdministrator.
+- **Differing definitions of School association:** delegation (PO-15) needs a School assignment; choosing a responsible officer for documents or a governance person also accepts a Trust-wide assignment.
+- **Changes and sessions:** permission, membership and delegation changes do not revoke sign-in sessions; they apply at the next operation because nothing is cached.
+- **Sign-in sessions** are revoked by account events (sign-out, password change or reset, deactivation, recovery).
+- **Limits:** record scopes are Campus, department and academic year, for `campus.*`, `academic.view`/`manage` and `academic_calendar.manage` only; there is no class, section, subject or assigned-student scope (`004-F-01` defers department- and class-specific grants only). A delegation row carries one permission, so there is no whole-role delegation. See `RBAC-014` and `RBAC-016` in the `RBAC-DB-CLOSURE-001` report.
+- **Grants:** on 23 December 2026 the 256 table and column privilege entries of the runtime accounts on `school_erp_dev` matched `infrastructure/grant-definitions.ps1` with no difference. The migrator account has full DML and is outside the application rules.
+
+## 11. Verified and unresolved
+- **Verified:** developer runs on disposable MariaDB `11.8.10` at `0047`, and `RBAC-INDEPENDENT-ACCEPTANCE-001` (23 December 2026, 137 targeted tests, accept with limitations). Product Owner acceptance is pending. Not run: complete regression, recovery drills, browser acceptance.
+- **Frontend dependencies:** see section 10; `SCH-014` / `RISK-SF-010` stays open.
 - **Limitations:** `RISK-RBAC-001` (no downgrade across `0044`); PO-17 has no database constraint; delegation checks add queries per delegation at resolution; audit filtering by member or role has no dedicated index.

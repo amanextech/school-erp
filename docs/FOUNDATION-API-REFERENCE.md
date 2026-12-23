@@ -371,6 +371,7 @@ All endpoints below require an authenticated session (`school_erp_session`), and
 
 ### 5. School-Owned Roles, Governing Principals & School Staff Removal (`AA-03`)
 - `GET/POST /organizations/{id}/roles` (supports `scope_type: "TENANT"|"SCHOOL"` and `school_id`; School-owned roles can only be assigned at that `school_id`).
+- A successful `POST` to `roles`, `roles/{id}/copy` or `role-templates/{code}/copy` returns the saved role without requiring `role.view`; `GET` on roles still requires it (`DEC-RBAC-CLOSURE-002`).
 - `school_principal.manage` (`RESERVED_GOVERNANCE`) is **strictly non-delegable** in custom roles (`403` on `create_role` / `set_role_permissions`).
 - `GET /organizations/{id}/schools/{school_id}/governing-principals`, `POST /organizations/{id}/schools/{school_id}/governing-principals` `{membership_id, role_id, starts_on?, ends_on?}`, `POST /organizations/{id}/schools/{school_id}/governing-principals/{assignment_id}/revoke` `{expected_row_version}`.
 - `POST /organizations/{id}/schools/{school_id}/members/{membership_id}/remove` `{}` (no required body fields; revokes only that School's non-governing assignments without suspending organization-wide membership; refuses removing governing Principals without `school_principal.manage`).
@@ -670,3 +671,36 @@ Base `B` = `/api/v1/organizations/{organization_id}`. Request and response schem
 | `GET` | `B/module-entitlements` | tenant member | Platform grant and revoke operations are under `/api/v1/platform` |
 
 **PO-20 (22 December 2026).** A continuing delegation that lost required authority or association never resumes. Ended by an administrative change: `status` `REVOKED`, `revocation_reason` starting `Ended automatically (PO-20, ...)`, audit action `permission_delegation.<kind>.lapsed`. Lost by time, account deactivation or a past emergency suspension: `effective_state` `INEFFECTIVE`, `ineffective_reason` `AUTHORITY_LAPSED`. A role edit may be refused with the time-unverified error while the clock cannot prove a past gap.
+
+## Part X — Teaching assignment APIs (`RBAC-014-R2-S1`, candidate `0048`)
+
+`B` = `/api/v1/organizations/{organization_id}/schools/{school_id}`. Writes need `teaching_assignment.manage` held independently; reads need `teaching_assignment.view` or `.manage`. No route gives access to student data.
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `B/teaching-assignments` | `academic_year_id`, `class_id`, `membership_id`, `include_closed`, `limit` (max 200), `offset`; returns `items`, `total` |
+| `POST` | `B/teaching-assignments` | `membership_id`, `academic_year_id`, `responsibility` (`CLASS_TEACHER`/`SUBJECT_TEACHER`), `class_id`, optional `section_id` (omitted = whole class), `subject_id` (subject teacher only), `starts_on`, `ends_on` (default: today to year end), `reason`. `teacher_name` only when the account has no name |
+| `POST` | `B/teaching-assignments/history` | Already-ended teaching (`ends_on` before today), for a member or a named person without an account; born `ENDED` |
+| `GET` | `B/teaching-assignments/{id}` | `state`: `SCHEDULED`, `CURRENT`, `EXPIRED`, `ENDED`, `CANCELLED`; `staff_active` |
+| `POST` | `B/teaching-assignments/{id}/end`, `/cancel` | `expected_row_version`, `reason`. End a started assignment; cancel one not yet started |
+| `GET` | `B/teaching-staff` | Active School staff other than the caller: `membership_id`, `teacher_name`; needs `.manage` |
+
+Refusals: `403` not permitted or self-assignment; `404` wrong School, membership, class or section; `409` overlap, unconfigured or wrong-state year, subject not offered, stale version; `422` dates or field rules. Changing an academic year's configuration is refused (`409`) once teaching is assigned in it.
+
+## Part Y — Teacher view, record exceptions and contact privacy (`RBAC-014-R2-S2`..`S7`, candidate `0049`, `0050`)
+
+All under `/api/v1/organizations/{organization_id}/schools/{school_id}`. Responses are `Cache-Control: no-store`. Request and response fields: `web/tests/contract/openapi.json`.
+
+| Method and path | Who | Notes |
+|---|---|---|
+| `GET /my-classes`, `GET /my-students`, `GET /my-students/{student_id}` | Active staff with an assignment or record `ALLOW` in force | Current year only; `class_id`, `section_id`, `limit` (max 100), `offset`. Outside coverage: `404` |
+| `GET /my-students/{student_id}/guardians` | Same | `contact_status` `AVAILABLE`, `RESTRICTED`, `NOT_ENABLED` or `NOT_PERMITTED`; contact views are audited |
+| `GET /academic-history/years`, `.../{year}/students`, `.../{year}/students/{student_id}`, `.../{year}/teachers` | Active staff with a teaching relationship | `CLOSED` and `ARCHIVED` years; no guardian or identifier fields |
+| `GET`, `POST /record-access`; `POST /record-access/{id}/revoke` | `role.manage` (independent); `ALLOW` also needs the six view permissions | `ALLOW`/`DENY` over `CLASS`, `SECTION` or `STUDENT`; never for yourself |
+| `GET`, `PUT /teacher-access-setting` | `student_relationship.manage` | Enabling needs `restrictions_reviewed: true`; `expected_row_version` 0 the first time |
+| `PUT /teaching-staff/{membership_id}/work-contact` | `teaching_assignment.manage` | Professional contact; never a sign-in identifier |
+| `PUT /students/{student_id}/guardians/{relationship_id}/contact-restriction` | `student_relationship.manage` | `NONE` or `WITHHOLD` with reason |
+
+`GuardianOut` gains `contact_restriction`. A person under a record `DENY` receives `403` `RECORD_RESTRICTION_FAIL_CLOSED` from student operations that cannot be confined to permitted students (reports, exports, imports, people search and other School-wide operations).
+
+`can_edit_subject_marks` (`app/teaching/marks.py`) is a service contract for a future Examination module. It has no endpoint.

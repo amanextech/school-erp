@@ -158,6 +158,9 @@ def scratch_table(migrator_engine: Engine) -> Iterator[str]:
 # Every table holding test rows, children first. The permission catalogue is seeded
 # by migration and stays.
 ORGANIZATION_TABLES = (
+    "staff_teaching_assignment",
+    "staff_record_access",
+    "school_teacher_access_setting",
     # STUDENT FOUNDATION (children first)
     "student_government_identifier",
     "student_government_id_type",

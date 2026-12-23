@@ -197,7 +197,7 @@ def withdraw_student(
     institutional_reference: str | None,
     remarks: str | None,
 ) -> StudentWithdrawal:
-    school, _ = begin(session, ctx, organization_id, school_id, WITHDRAW, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, WITHDRAW, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, for_update=True)
     why = _clean(reason, "reason", 240, required=True)
     reference = _clean(institutional_reference, "institutional_reference", 80)
@@ -242,7 +242,7 @@ def withdraw_student(
 def list_withdrawals(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int
 ) -> list[StudentWithdrawal]:
-    begin(session, ctx, organization_id, school_id, HISTORY)
+    begin(session, ctx, organization_id, school_id, HISTORY, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     return list(
         session.scalars(
@@ -317,7 +317,7 @@ def request_transfer(
     effective_on: date,
     reason: str,
 ) -> TransferView:
-    school, _ = begin(session, ctx, organization_id, school_id, T_REQUEST, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, T_REQUEST, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, write=True, for_update=True)
     why = _clean(reason, "reason", 240, required=True)
     if destination_school_id == school_id:
@@ -589,7 +589,7 @@ def readmit(
     """
     from app.students import eligibility
 
-    school, access = begin(session, ctx, organization_id, school_id, READMIT, write=True)
+    school, access = begin(session, ctx, organization_id, school_id, READMIT, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, for_update=True)
     why = _clean(reason, "reason", 240, required=True)
     decision = (admission_number_decision or "").strip().upper()
@@ -691,7 +691,7 @@ def readmit(
 def list_readmissions(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int
 ) -> list[StudentReadmission]:
-    begin(session, ctx, organization_id, school_id, HISTORY)
+    begin(session, ctx, organization_id, school_id, HISTORY, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     return list(
         session.scalars(
@@ -714,7 +714,7 @@ def lifecycle_history(
 ) -> list[dict[str, Any]]:
     """Everything this school did or took part in for the student, oldest first. Other schools' own records are
     not read; a transfer shows only because this school is one of its parties."""
-    begin(session, ctx, organization_id, school_id, HISTORY)
+    begin(session, ctx, organization_id, school_id, HISTORY, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     events: list[dict[str, Any]] = []
     for t in session.scalars(

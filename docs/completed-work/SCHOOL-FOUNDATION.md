@@ -606,3 +606,24 @@ Implemented by Antigravity on `main` (`15d16aa` + existing working tree; uncommi
 - **`SCH-015` reconciliation & isolation:** Existing School Profile, Staff, Roles, Assignments, Campuses, Academic Setup, Settings, Numbering, Bulk Data, Rollover, and Readiness screens satisfy School-scoped administration without duplicating UIs; view-only restrictions and cross-School / cross-Trust refusals (`403`/`404`) verified. Uncovered Campus administrator / governing-principal endpoints remain deferred to the comprehensive RBAC initiative.
 - **Verification:** `tsc --noEmit` 0 errors; ESLint 0 errors/warnings; Vitest `452/452` (`api-contract.test.ts` `450/450`, `school-readiness.test.tsx` `2/2`); `uncovered-operations.json` reduced **`123 → 122`**. Playwright E2E (`task-433`): **`4/4` passed** (`19.4s`, exit `0`; report `FOUNDATION-CLOSURE-002-d6e2bd59`).
 - **Tracker workbook note:** `C:\Users\amitk\OneDrive\VEENAKSHARA_MVP_Activity_Tracker.xlsx` remained externally locked (`PermissionError`) during read-only inspection.
+
+## RBAC-014-R2-S1 — Teaching assignment foundation (23 December 2026, candidate)
+
+- Code: `backend/app/teaching/`, `backend/app/api/teaching_assignments.py`, migration `0048`, grants `infrastructure/grants/teaching.ps1`, tests `backend/tests/test_rbac_014_s1*.py`. Design: Reports\RBAC (`RBAC-014-R2-*`). Decision: `DEC-RBAC-014-R2`.
+- Stores who teaches what. It opens no student record; that is stage S2 onward.
+- **S2 must** count only rows with status `ACTIVE`, dates covering today, and a holder who is still active staff of the School (`staff_active`): suspending a member or removing their last School role leaves rows in place.
+- **Before UAT:** existing Principal roles do not hold `teaching_assignment.manage`; a Trust Super Admin must add it (with `.view`) to the role, or a `SCHOOL_PRINCIPAL` template change must be separately authorized.
+- The seven operations are temporary entries in `web/tests/contract/uncovered-operations.json` (Product Owner, 23 December 2026). `RBAC-014-R2-S8` removes each one when its client call is implemented and verified. Contract test: 480 passed.
+- Next: independent acceptance, then authorization for activation and for S2.
+
+## RBAC-014-R2-S2..S7 — Teacher access, exceptions and contact privacy (23 December 2026, candidate)
+
+- Code: `backend/app/teaching/{access,restrictions,views,exceptions,contacts,marks}.py`, `app/api/teacher_views.py`, gate in `app/students/_scope.py`, migrations `0049`, `0050`. Tests: `test_rbac_014_s2_s7.py`, `test_rbac_014_s5_s6_migration.py`.
+- A teacher view comes from an assignment or record `ALLOW`, never from a role permission; existing endpoints are not opened.
+- History eligibility: active staff with a teaching assignment that has started, was not ended or cancelled by anyone, and ran into the period that began with the School's most recently ended academic year. A year change or a gap between assignments does not cut access. Back-entries and assignments ended by an administrator do not count.
+- A record `DENY` is enforced in the student gate. Operations that cannot be confined refuse the restricted person.
+- Guardian contacts reach teachers only after the School records its review. A restriction follows the person for that student across all of their relationships. The student importer, import results and guardian export carry no contact details.
+- A restricted person gets `403` `RECORD_RESTRICTION_FAIL_CLOSED` from School-wide student operations (reports, exports, imports, people list, create student, duplicate, matching, promotion, transfer and privacy queues, configuration lists).
+- No Examination, Attendance or Behaviour module exists. S7 is a contract with tests only.
+- The fifteen operations are temporary entries in `web/tests/contract/uncovered-operations.json` (Product Owner, 23 December 2026), owed by `RBAC-014-R2-S8`. Contract test: 480 passed.
+- Pending: independent acceptance, activation, frontend (`S8`).

@@ -140,6 +140,10 @@ Chronological register of executed milestones, audits, migrations, and verificat
 | `SCH-FE-027-R1` | 2026-12-20 | Campus reassignment working-pattern applicability (L-6) | Claude Code | Focused and browser verified; Technical Architect review, PO acceptance and commit pending | [SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md) |
 | `SCH-FE-027-R2` | 2026-12-20 | Campus shift lifecycle and reassignment integrity | Claude Code | Focused, browser and India-time verification passed; one consumer-suite confirmation, review, acceptance and commit pending | [SCHOOL-FOUNDATION.md](SCHOOL-FOUNDATION.md) |
 | `RBAC-PO20-IMPLEMENTATION-001` | 2026-12-22 | RBAC delegation lifecycle (PO-20) | Claude Code | Developer-verified; independent acceptance pending; no migration | uncommitted | [ARCHITECTURE-DECISIONS.md](../ARCHITECTURE-DECISIONS.md) |
+| `RBAC-RESUME-001` | 2026-12-23 | RBAC Backend closure: role create/copy response, SCH-015 fixture, delegated self-approval test | Claude Code | Developer-verified; independent acceptance pending; no migration | uncommitted | [ARCHITECTURE-DECISIONS.md](../ARCHITECTURE-DECISIONS.md) |
+| `RBAC-DB-CLOSURE-001` | 2026-12-23 | RBAC Database closure assessment for `RBAC-001` and `RBAC-030` | Claude Code | Read-only inspection and documentation; no tests run; independent verification pending |
+| `RBAC-014-R2-S1` | 2026-12-23 | Teaching assignment foundation: candidate `0048`, service, API, two permissions | Claude Code | Developer-verified on disposable databases; independent acceptance and activation pending; uncommitted |
+| `RBAC-014-R2-S2..S7` | 2026-12-23 | Teacher view, history, record exceptions, contact privacy, marks contract: candidate `0049`, `0050` | Claude Code | Developer-verified on disposable databases; independent acceptance and activation pending; uncommitted |
 
 ## Detailed Milestone Entries (Recent Verified Executions)
 ### 18 December 2026 — `TRUST-FE-019` — Trust Branding & Official Institutional Identity Frontend (Claude Code)

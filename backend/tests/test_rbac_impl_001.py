@@ -13,6 +13,7 @@ from org_support import (
     Sessions,
     give,
     make_person,
+    make_role,
     make_tenant,
     run,
     school_context,
@@ -27,6 +28,7 @@ from app.authz.permissions import CATALOGUE, DEFAULT_PRINCIPAL_PERMISSIONS, SCHO
 from app.authz.templates import DEFAULT_ROLE_TEMPLATES, TEMPLATES_BY_CODE
 from app.errors import AccessDenied, ConcurrentUpdate, Conflict
 from app.organizations import service as organization_service
+from tests.test_residual_002_governance_documents import _client, _ws
 
 pytestmark = pytest.mark.integration
 
@@ -350,3 +352,82 @@ def test_multiple_role_assignments_overlap_and_partial_revocation(sessions: Sess
     assert acc.allows("school.view", school_a.id) is True
     assert acc.allows("branding.view", school_a.id) is True
     assert acc.allows("campus.view", school_a.id) is False
+
+
+# --- RBAC-RESUME-001 F-2: a successful create or copy returns the saved role ---
+
+
+def _role_count(sessions: Sessions, organization_id: int) -> int:
+    with sessions() as s, s.begin():
+        return len(s.scalars(select(Role.id).where(Role.organization_id == organization_id)).all())
+
+
+@pytest.mark.parametrize("scope", ["SCHOOL", "TENANT"])
+def test_role_create_and_copy_answer_a_manager_without_role_view(sessions: Sessions, scope: str):
+    tenant = make_tenant(sessions, f"F2{scope}")
+    org_id, school = tenant.organization.id, tenant.schools[0]
+    at = school if scope == "SCHOOL" else None
+    manager = make_person(sessions, tenant, "f2manager")
+    managing = make_role(sessions, tenant, "F2MANAGER", ("role.manage", "school.view"))
+    give(sessions, tenant.admin.context, manager, managing, school=at)
+    source = make_role(sessions, tenant, "F2SOURCE", ("school.view",))
+    client = _client(sessions, manager.user_id, "f2-manager")
+    headers = _ws(client, org_id, None if at is None else at.id)
+    url = f"/api/v1/organizations/{org_id}"
+    target = {"scope_type": scope, "school_id": None if at is None else at.id}
+
+    requests = {
+        "F2_CREATED": (f"{url}/roles", {"permissions": ["school.view"]}),
+        "F2_FROM_TEMPLATE": (f"{url}/role-templates/SCHOOL_PRINCIPAL/copy", {"permissions": ["school.view"]}),
+        "F2_COPIED": (f"{url}/roles/{source.id}/copy", {}),
+    }
+    for code, (address, extra) in requests.items():
+        body = {"role_code": code, "display_name": code, **target, **extra}
+        answer = client.post(address, headers=headers, json=body)
+        assert answer.status_code == 201, (code, answer.text)
+        saved = answer.json()
+        assert (saved["role_code"], saved["permissions"], saved["school_id"], saved["row_version"]) == (
+            code, ["school.view"], target["school_id"], 1,
+        )
+
+    # Listing and inspecting still need role.view, including for the role just made.
+    query = {} if at is None else {"school_id": at.id}
+    assert client.get(f"{url}/roles", headers=headers, params=query).status_code == 403
+    assert client.get(f"{url}/roles/{saved['id']}", headers=headers, params=query).status_code == 403
+
+
+def test_role_create_and_copy_refusals_save_nothing(sessions: Sessions):
+    tenant = make_tenant(sessions, "F2No")
+    org_id = tenant.organization.id
+    mine, other = tenant.schools
+    manager = make_person(sessions, tenant, "f2nmanager")
+    managing = make_role(sessions, tenant, "F2NMANAGER", ("role.manage", "school.view"))
+    give(sessions, tenant.admin.context, manager, managing, school=mine)
+    viewer = make_person(sessions, tenant, "f2nviewer")
+    viewing = make_role(sessions, tenant, "F2NVIEWER", ("role.view", "school.view"))
+    give(sessions, tenant.admin.context, viewer, viewing, school=mine)
+    small = make_role(sessions, tenant, "F2NSMALL", ("school.view",))
+    wide = make_role(sessions, tenant, "F2NWIDE", ("campus.manage",))
+    url = f"/api/v1/organizations/{org_id}"
+
+    def attempts(school_id: int, permission: str, source_id: int) -> dict[str, dict]:
+        scope = {"display_name": "No", "scope_type": "SCHOOL", "school_id": school_id}
+        return {
+            f"{url}/roles": {**scope, "role_code": "F2N_A", "permissions": [permission]},
+            f"{url}/role-templates/SCHOOL_PRINCIPAL/copy": {**scope, "role_code": "F2N_B", "permissions": [permission]},
+            f"{url}/roles/{source_id}/copy": {**scope, "role_code": "F2N_C"},
+        }
+
+    before = _role_count(sessions, org_id)
+    cases = (
+        (viewer, attempts(mine.id, "school.view", small.id)),  # no role.manage
+        (manager, attempts(mine.id, "campus.manage", wide.id)),  # above the manager's own authority
+        (manager, attempts(other.id, "school.view", small.id)),  # another School
+    )
+    for index, (person, requests) in enumerate(cases):
+        client = _client(sessions, person.user_id, f"f2n-{index}")
+        headers = _ws(client, org_id, mine.id)
+        for address, body in requests.items():
+            answer = client.post(address, headers=headers, json=body)
+            assert answer.status_code in (403, 404), (index, address, answer.status_code, answer.text)
+    assert _role_count(sessions, org_id) == before

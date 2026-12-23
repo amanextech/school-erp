@@ -835,6 +835,8 @@ No deferred or excluded capability may be implemented without separate authoriza
 
 `TRUST-020`–`TRUST-022` are deferred (see [Foundation exclusions and later Trust Foundation activities](#foundation-exclusions-and-later-trust-foundation-activities)).
 
+**Scope extension (23 December 2026, APPROVED by the Product Owner, `RBAC-014-R2-S1`):** teaching assignments (Class Teacher and Subject Teacher per academic year, class, section and subject) and, in later separately authorized stages, assignment-based and configurable record-level viewing under `RBAC-014`. This narrows the "teacher allocation" exclusion above to this record of responsibility. Timetabling, workload balancing, substitution, attendance and examination processing remain excluded.
+
 ## Pilot and shared safeguards
 
 The [roadmap](IMPLEMENTATION-ROADMAP.md#pilot-qualification) defines the three-school synthetic pilot and release gates. The [architecture register](ARCHITECTURE-DECISIONS.md) records the tenant and school boundaries, student privacy and open technical decisions. The [automation charter](AUTOMATION-PRINCIPLES.md) specifies retry safety and the approvals and exceptions inbox.

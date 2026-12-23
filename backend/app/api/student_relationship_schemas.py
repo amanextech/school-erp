@@ -103,6 +103,15 @@ class GuardianOut(BaseModel):
     evidence_document_id: int | None
     is_current: bool
     row_version: int
+    contact_restriction: str = "NONE"
+
+
+class GuardianContactRestrictionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_row_version: int = Field(ge=1)
+    contact_restriction: Literal["NONE", "WITHHOLD"]
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class GuardianListOut(BaseModel):

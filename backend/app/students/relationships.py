@@ -31,6 +31,7 @@ from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.orm import Session
 
 from app.audit.events import tenant_event
+from app.authz.access import Access
 from app.authz.context import AuthContext
 from app.errors import AccessDenied, ConcurrentUpdate, Conflict, InvalidInput, NotFound
 from app.students._scope import begin, history_cutoff, visible_student
@@ -142,6 +143,67 @@ def _protect_person(person: RelatedPerson, cutoff: datetime | None) -> Any:
     return SimpleNamespace(**data)
 
 
+def _masked_contacts(person: Any) -> Any:
+    data = {c.name: getattr(person, c.name) for c in RelatedPerson.__table__.columns}
+    data.update({field: None for field in _CONTACT_FIELDS})
+    return SimpleNamespace(**data)
+
+
+def withhold_restricted(
+    session: Session, access: Access, school_id: int, person: Any, student_id: int | None = None
+) -> Any:
+    """RBAC-014-R2-S6: a restricted phone, email and address are absent for everyone except
+    those who maintain relationships. Without ``student_id`` any restriction on the person counts."""
+    if access.allows(MANAGE, school_id):
+        return person
+    G = StudentGuardianRelationship
+    query = select(G.id).where(
+        G.organization_id == person.organization_id,
+        G.person_id == person.id,
+        G.contact_restriction == "WITHHOLD",
+    )
+    if student_id is not None:
+        query = query.where(G.student_id == student_id)
+    return _masked_contacts(person) if session.scalar(query.limit(1)) is not None else person
+
+
+def set_contact_restriction(
+    session: Session,
+    ctx: AuthContext,
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    relationship_id: int,
+    *,
+    expected_row_version: int,
+    restriction: str,
+    reason: str | None,
+) -> StudentGuardianRelationship:
+    """Withhold, or release, one guardian relationship's contact details."""
+    from app.students.service import _utcnow
+
+    begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
+    student = _writable_student(session, organization_id, school_id, student_id)
+    row = _guardian(session, organization_id, student.id, relationship_id, for_update=True)
+    if row.row_version != expected_row_version:
+        raise ConcurrentUpdate("The record was changed by someone else.")
+    if restriction not in ("NONE", "WITHHOLD"):
+        raise InvalidInput("contact_restriction must be NONE or WITHHOLD.")
+    withheld = restriction == "WITHHOLD"
+    if withheld and not (reason and reason.strip()):
+        raise InvalidInput("A reason is required to withhold contact details.")
+    row.contact_restriction = restriction
+    row.restriction_reason = _clean(reason, "reason", 500, required=True) if withheld else None
+    row.restricted_at = _utcnow() if withheld else None
+    row.restricted_by_user_id = ctx.actor_user_id if withheld else None
+    session.flush()
+    tenant_event(
+        session, ctx, "student_guardian_relationship.contact_restriction_set", row,
+        changes={"contact_restriction": restriction}, school_id=school_id,
+    )
+    return row
+
+
 def _person_cutoff(session: Session, organization_id: int, school_id: int, person_id: int) -> datetime | None:
     """The period limit for a person, from the students they are linked to at this school (``None``: no limit)."""
     ends: list[datetime] = []
@@ -222,9 +284,10 @@ def create_person(session: Session, ctx: AuthContext, organization_id: int, scho
 def get_person(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, person_id: int
 ) -> RelatedPerson:
-    begin(session, ctx, organization_id, school_id, VIEW)
+    _, access = begin(session, ctx, organization_id, school_id, VIEW)
     person = _visible_person(session, organization_id, school_id, person_id)
-    return _protect_person(person, _person_cutoff(session, organization_id, school_id, person.id))
+    protected = _protect_person(person, _person_cutoff(session, organization_id, school_id, person.id))
+    return withhold_restricted(session, access, school_id, protected)
 
 
 def list_people(
@@ -238,7 +301,7 @@ def list_people(
     offset: int,
 ) -> list[RelatedPerson]:
     """Only people this school can see, searched by name alone (never by a contact number)."""
-    begin(session, ctx, organization_id, school_id, VIEW)
+    _, access = begin(session, ctx, organization_id, school_id, VIEW)
     query = select(RelatedPerson).where(
         RelatedPerson.organization_id == organization_id, _visible_people(school_id)
     )
@@ -248,7 +311,13 @@ def list_people(
     people = list(
         session.scalars(query.order_by(RelatedPerson.full_name, RelatedPerson.id).limit(limit).offset(offset))
     )
-    return [_protect_person(p, _person_cutoff(session, organization_id, school_id, p.id)) for p in people]
+    return [
+        withhold_restricted(
+            session, access, school_id,
+            _protect_person(p, _person_cutoff(session, organization_id, school_id, p.id)),
+        )
+        for p in people
+    ]
 
 
 def update_person(
@@ -409,7 +478,7 @@ def add_guardian(
     is_primary: bool,
     started_on: date | None,
 ) -> StudentGuardianRelationship:
-    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     student = _writable_student(session, organization_id, school_id, student_id)
     rtype = _relationship_type(relationship_type)
     today = _school_today(school)
@@ -456,7 +525,7 @@ def list_guardians(
     as_of: date | None,
     include_history: bool,
 ) -> list[tuple[StudentGuardianRelationship, RelatedPerson, bool]]:
-    school, _ = begin(session, ctx, organization_id, school_id, VIEW)
+    school, access = begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     day = as_of or _school_today(school)
     rows = session.execute(
@@ -476,7 +545,7 @@ def list_guardians(
     ).all()
     cutoff = history_cutoff(session, organization_id, school_id, student.id)
     out = [
-        (r, _protect_person(p, cutoff), _current_now_or_on(r, day, as_of))
+        (r, withhold_restricted(session, access, school_id, _protect_person(p, cutoff), student.id), _current_now_or_on(r, day, as_of))
         for r, p in rows
         if cutoff is None or r.created_at < cutoff
     ]
@@ -495,7 +564,7 @@ def update_guardian(
     relationship_type: Any = UNSET,
     started_on: Any = UNSET,
 ) -> StudentGuardianRelationship:
-    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     student = _writable_student(session, organization_id, school_id, student_id)
     row = _guardian(session, organization_id, student.id, relationship_id, for_update=True)
     if row.row_version != expected_row_version:
@@ -546,7 +615,7 @@ def verify_guardian(
     outcome: str,
     evidence_document_id: int | None,
 ) -> StudentGuardianRelationship:
-    begin(session, ctx, organization_id, school_id, VERIFY, write=True)
+    begin(session, ctx, organization_id, school_id, VERIFY, write=True, confined=True)
     student = _writable_student(session, organization_id, school_id, student_id)
     row = _guardian(session, organization_id, student.id, relationship_id, for_update=True)
     if row.row_version != expected_row_version:
@@ -599,7 +668,7 @@ def set_primary(
     primary: bool,
 ) -> StudentGuardianRelationship:
     """Designate (moving it from any other) or clear the student's single primary contact."""
-    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     student = _writable_student(session, organization_id, school_id, student_id)  # serializes moves
     row = _guardian(session, organization_id, student.id, relationship_id, for_update=True)
     if row.row_version != expected_row_version:
@@ -641,7 +710,7 @@ def end_guardian(
     expected_row_version: int,
     ended_on: date | None,
 ) -> StudentGuardianRelationship:
-    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     student = _writable_student(session, organization_id, school_id, student_id)
     row = _guardian(session, organization_id, student.id, relationship_id, for_update=True)
     if row.row_version != expected_row_version:
@@ -713,7 +782,7 @@ def add_emergency_contact(
     is_authorized_pickup: bool,
     started_on: date | None,
 ) -> StudentEmergencyContact:
-    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     student = _writable_student(session, organization_id, school_id, student_id)
     label = _clean(relationship_label, "relationship_label", 60, required=True)
     prio = _priority(priority)
@@ -756,7 +825,7 @@ def list_emergency_contacts(
     as_of: date | None,
     include_history: bool,
 ) -> list[tuple[StudentEmergencyContact, RelatedPerson, bool]]:
-    school, _ = begin(session, ctx, organization_id, school_id, VIEW)
+    school, access = begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     day = as_of or _school_today(school)
     rows = session.execute(
@@ -776,7 +845,7 @@ def list_emergency_contacts(
     ).all()
     cutoff = history_cutoff(session, organization_id, school_id, student.id)
     out = [
-        (r, _protect_person(p, cutoff), _current_now_or_on(r, day, as_of))
+        (r, withhold_restricted(session, access, school_id, _protect_person(p, cutoff), student.id), _current_now_or_on(r, day, as_of))
         for r, p in rows
         if cutoff is None or r.created_at < cutoff
     ]
@@ -796,7 +865,7 @@ def update_emergency_contact(
     priority: Any = UNSET,
     is_authorized_pickup: Any = UNSET,
 ) -> StudentEmergencyContact:
-    begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     student = _writable_student(session, organization_id, school_id, student_id)
     row = _contact(session, organization_id, student.id, contact_id, for_update=True)
     if row.row_version != expected_row_version:
@@ -839,7 +908,7 @@ def end_emergency_contact(
     expected_row_version: int,
     ended_on: date | None,
 ) -> StudentEmergencyContact:
-    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     student = _writable_student(session, organization_id, school_id, student_id)
     row = _contact(session, organization_id, student.id, contact_id, for_update=True)
     if row.row_version != expected_row_version:

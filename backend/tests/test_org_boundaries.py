@@ -124,7 +124,7 @@ def test_application_routes_and_administrative_authentication() -> None:
     from fastapi.routing import APIRoute
     from fastapi.testclient import TestClient
 
-    from app.api import academic_planning, academics, compliance, entitlements, extended_academics, facilities, foundation_ops, governance, legal, legal_entity, operations, trust_documents, trust_governance, trust_branding, trust_templates, organizations, platform, policies, rbac_delegations, rbac_overrides, student_academic_ops, student_governance, student_lifecycle, student_reporting, students
+    from app.api import academic_planning, academics, compliance, entitlements, extended_academics, facilities, foundation_ops, governance, legal, legal_entity, operations, trust_documents, trust_governance, trust_branding, trust_templates, organizations, platform, policies, rbac_delegations, rbac_overrides, student_academic_ops, student_governance, student_lifecycle, student_reporting, students, teacher_views, teaching_assignments
     from app.api.auth import auth_router
     from app.api.dependencies import require_authenticated_session
     from app.main import create_app
@@ -142,6 +142,27 @@ def test_application_routes_and_administrative_authentication() -> None:
         for path, ops in app.openapi()["paths"].items()
     }
     approved_additions = {
+        # RBAC-014-R2-S1
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/teaching-staff": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments/history": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments/{assignment_id}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments/{assignment_id}/end": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments/{assignment_id}/cancel": {"POST"},
+        # RBAC-014-R2-S3..S6
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/my-classes": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/my-students": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/my-students/{student_id}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/my-students/{student_id}/guardians": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years/{academic_year_id}/students": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years/{academic_year_id}/students/{student_id}": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years/{academic_year_id}/teachers": {"GET"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/record-access": {"GET", "POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/record-access/{record_access_id}/revoke": {"POST"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/teacher-access-setting": {"GET", "PUT"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/teaching-staff/{membership_id}/work-contact": {"PUT"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/guardians/{relationship_id}/contact-restriction": {"PUT"},
         "/api/v1/auth/me/profile": {"PATCH"},
         "/api/v1/auth/workspaces": {"GET"},
         "/api/v1/auth/workspaces/select": {"POST"},
@@ -678,7 +699,7 @@ def test_application_routes_and_administrative_authentication() -> None:
         for method in methods
     }
     authenticated = set()
-    for router in (organizations.router, rbac_overrides.router, rbac_delegations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, legal_entity.router, trust_documents.router, trust_governance.router, trust_branding.router, trust_branding.school_router, trust_templates.router, trust_templates.school_router, operations.router, compliance.school_router, compliance.trust_router, platform.router, legal.tenant_router, legal.platform_router, entitlements.tenant_router, entitlements.platform_router, auth_router, students.router, student_academic_ops.router, student_lifecycle.router, student_governance.router, student_reporting.router):
+    for router in (organizations.router, rbac_overrides.router, rbac_delegations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, legal_entity.router, trust_documents.router, trust_governance.router, trust_branding.router, trust_branding.school_router, trust_templates.router, trust_templates.school_router, operations.router, compliance.school_router, compliance.trust_router, platform.router, legal.tenant_router, legal.platform_router, entitlements.tenant_router, entitlements.platform_router, auth_router, students.router, student_academic_ops.router, student_lifecycle.router, student_governance.router, student_reporting.router, teaching_assignments.router, teacher_views.router):
         for route in router.routes:
             if not isinstance(route, APIRoute):
                 continue

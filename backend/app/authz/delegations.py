@@ -53,6 +53,7 @@ from app.authz.permissions import (
     ACCESS_ADMIN_PERMISSIONS,
     CATALOGUE,
     GOVERNED_APPROVAL_PERMISSIONS,
+    INDEPENDENT_ONLY_PERMISSIONS,
     RESERVED_GOVERNANCE,
     SCHOOL_APPLICABLE,
     is_inactive_school_readable,
@@ -643,6 +644,11 @@ def grant_delegation(
                 "ACTING_AUTHORITY; use APPROVAL_AUTHORITY with an active delegation-enabled "
                 "approval policy rule.",
                 reason="APPROVAL_AUTHORITY_REQUIRED",
+            )
+        if permission_code in INDEPENDENT_ONLY_PERMISSIONS:
+            raise AccessDenied(
+                "This permission is used only from a person's own roles and cannot be delegated.",
+                reason="RESERVED_GOVERNANCE",
             )
         if delegation_kind == ACTING_AUTHORITY:
             if is_continuing or ends_at is None:

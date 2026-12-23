@@ -96,7 +96,7 @@ def student_history(
     offset: int = 0,
 ) -> tuple[list[dict[str, Any]], int]:
     """(events oldest first, total). ``limit`` is capped; reading is always bounded."""
-    _, access = begin(session, ctx, organization_id, school_id, VIEW)
+    _, access = begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     show_identity = access.allows("student.view", school_id)
     limit = max(1, min(limit, MAX_LIMIT))

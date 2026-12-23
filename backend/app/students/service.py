@@ -20,7 +20,7 @@ from app.authz.context import AuthContext
 from app.errors import CodedConflict, ConcurrentUpdate, Conflict, InvalidInput
 from app.organizations.timezones import INSTITUTION_TIMEZONE, local_date_for_timezone
 from app.students import duplicates
-from app.students._scope import begin, live_identity, visible_student
+from app.students._scope import begin, live_identity, restriction_conditions, visible_student
 from app.students.enrollment_models import StudentEnrollment
 from app.students.models import (
     GENDERS,
@@ -176,7 +176,7 @@ def create_student(
 def get_student(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int
 ) -> tuple[StudentView, StudentPersonalDetail | None]:
-    begin(session, ctx, organization_id, school_id, "student.view")
+    begin(session, ctx, organization_id, school_id, "student.view", confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     personal = session.scalar(
         select(StudentPersonalDetail).where(
@@ -198,7 +198,7 @@ def list_students(
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[StudentView], int]:
-    begin(session, ctx, organization_id, school_id, "student.view")
+    begin(session, ctx, organization_id, school_id, "student.view", confined=True)
     visible = (
         select(StudentSchoolRecord.student_id)
         .where(
@@ -210,6 +210,7 @@ def list_students(
     conditions = [
         Student.organization_id == organization_id,
         Student.id.in_(visible),
+        *restriction_conditions(session, organization_id, school_id, Student.id),
         StudentIdentityVersion.organization_id == Student.organization_id,
         StudentIdentityVersion.student_id == Student.id,
         StudentIdentityVersion.superseded_at.is_(None),
@@ -236,7 +237,7 @@ def end_school_record(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int
 ) -> StudentSchoolRecord:
     """The school stops having a live relationship with the student (history is kept)."""
-    school, _ = begin(session, ctx, organization_id, school_id, "student.manage", write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, "student.manage", write=True, confined=True)
     student = visible_student(
         session, organization_id, school_id, student_id, write=True, for_update=True
     )
@@ -274,7 +275,7 @@ def readmit_student(
 ) -> StudentSchoolRecord:
     """Readmission reuses the existing identity: a new live record at a school that already
     has an ended one. Another school's student is not reachable from here (STU-016)."""
-    school, _ = begin(session, ctx, organization_id, school_id, "student.manage", write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, "student.manage", write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     if student.status != "ACTIVE":
         raise Conflict("An inactive student cannot be readmitted.")
@@ -330,7 +331,7 @@ def update_personal_details(
     contact_email: Any = UNSET,
     address: Any = UNSET,
 ) -> StudentPersonalDetail:
-    begin(session, ctx, organization_id, school_id, "student.manage", write=True)
+    begin(session, ctx, organization_id, school_id, "student.manage", write=True, confined=True)
     student = visible_student(
         session, organization_id, school_id, student_id, write=True, for_update=True
     )
@@ -399,7 +400,7 @@ def read_sensitive_details(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int
 ) -> StudentSensitiveDetail | None:
     """Reading is recorded: an audit row is written, with no values in it."""
-    begin(session, ctx, organization_id, school_id, "student_sensitive.view")
+    begin(session, ctx, organization_id, school_id, "student_sensitive.view", confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     row = session.scalar(
         select(StudentSensitiveDetail).where(
@@ -425,7 +426,7 @@ def update_sensitive_details(
     blood_group: Any = UNSET,
     special_needs_note: Any = UNSET,
 ) -> StudentSensitiveDetail:
-    begin(session, ctx, organization_id, school_id, "student_sensitive.manage", write=True)
+    begin(session, ctx, organization_id, school_id, "student_sensitive.manage", write=True, confined=True)
     student = visible_student(
         session, organization_id, school_id, student_id, write=True, for_update=True
     )
@@ -482,7 +483,7 @@ def update_sensitive_details(
 def list_identity_versions(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int
 ) -> list[StudentIdentityVersion]:
-    begin(session, ctx, organization_id, school_id, "student.view")
+    begin(session, ctx, organization_id, school_id, "student.view", confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     return list(
         session.scalars(
@@ -516,7 +517,7 @@ def correct_identity(
     A correction fixes how a person is recorded. It is not readmission (which adds a school
     record) and not creation of another student.
     """
-    school, _ = begin(session, ctx, organization_id, school_id, "student_identity.correct", write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, "student_identity.correct", write=True, confined=True)
     reason_clean = _clean(reason, "reason", 500, required=True)
     student = visible_student(
         session, organization_id, school_id, student_id, write=True, for_update=True

@@ -111,6 +111,9 @@ class OrganizationMembership(Tracked, Base):
         TINYINT,
         Computed("IF(membership_status = 'REVOKED', NULL, 1)", persisted=True),
     )
+    # Professional contact a School may show (RBAC-014-R2-S6); never a sign-in identifier.
+    work_email: Mapped[str | None] = mapped_column(String(254))
+    work_phone: Mapped[str | None] = mapped_column(String(32))
 
 
 class Permission(Created, Base):

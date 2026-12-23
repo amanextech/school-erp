@@ -142,9 +142,13 @@ RBAC_PERMISSIONS = frozenset(
     {"access_admin.manage", "membership.remove_school", "school_lifecycle.manage"}
 )
 
+# Added by the teaching-assignment foundation (migration 0048).
+TEACHING_PERMISSIONS = frozenset({"teaching_assignment.view", "teaching_assignment.manage"})
+
 APPROVED_PERMISSIONS = (
     BASELINE_PERMISSIONS
     | TRUST_FOUNDATION_PERMISSIONS
     | STUDENT_FOUNDATION_PERMISSIONS
     | RBAC_PERMISSIONS
+    | TEACHING_PERMISSIONS
 )

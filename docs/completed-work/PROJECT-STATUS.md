@@ -1,5 +1,11 @@
 # VEENAKSHARA — Current Project Status
 
+> **`RBAC-014-R2` Backend and Database, stages S1 to S7 (23 December 2026): implemented as a candidate (migrations `0048`, `0049`, `0050`), developer-verified on disposable databases only; independent acceptance, frontend (S8) and persistent activation pending. `school_erp_dev` stays at `0047`: do not run this checkout against it.**
+
+> **`RBAC-DB-CLOSURE-001` (23 December 2026): RBAC Database assessment (`RBAC-001`, `RBAC-030`) recorded in [`RBAC-AUTHORIZATION-ARCHITECTURE.md`](../RBAC-AUTHORIZATION-ARCHITECTURE.md); no code, schema or data change. `RBAC-030` Database stays Pending until independent verification. Current `school_erp_dev` revision is `0047`; the table below is historical.**
+
+> **`RBAC-RESUME-001` closure (23 December 2026): role create/copy response corrected, SCH-015 test fixture repaired, delegated self-approval negative test added; developer-verified, independent acceptance pending; uncommitted.**
+
 > **`RBAC-PO20-IMPLEMENTATION-001` (22 December 2026): PO-20 (continuing delegations do not revive) implemented and developer-verified, no migration; independent acceptance pending. Nothing committed; `school_erp_dev` unchanged at `0047`.**
 
 > **`RBAC-DB-BE-REMEDIATION-001` (22 December 2026): RBAC Database and Backend gaps G-01 to G-19 remediated and developer-verified; independent acceptance pending; RBAC frontend development suspended.** `school_erp_dev` is at revision `0047` (146 tables, 4 triggers, 127 permissions); the remediation added no migration, permission or template change. Decisions PO-1 to PO-19: `DEC-RBAC-CLOSURE-001`. Architecture: [RBAC-AUTHORIZATION-ARCHITECTURE.md](../RBAC-AUTHORIZATION-ARCHITECTURE.md). Evidence: Reports\RBAC `RBAC-DB-BE-REMEDIATION-001-*`. Not available in this repository: the ASUS-laptop historical verification reports; nothing was reconstructed. `SCH-014` / `RISK-SF-010` (frontend) stays open. Nothing committed.

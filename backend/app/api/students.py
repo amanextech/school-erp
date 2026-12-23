@@ -26,6 +26,7 @@ from app.api.student_relationship_schemas import (
     EmergencyContactOut,
     EmergencyContactUpdateIn,
     EndIn,
+    GuardianContactRestrictionIn,
     GuardianCreateIn,
     GuardianListOut,
     GuardianOut,
@@ -97,6 +98,7 @@ from app.api.student_schemas import (
     StudentOut,
 )
 from app.authn.models import AuthSession
+from app.authz.access import resolve
 from app.authz.context import AuthContext
 from app.db.session import get_session
 from app.db.transaction import service_transaction
@@ -567,6 +569,7 @@ def _guardian_out(row, person, current: bool) -> GuardianOut:
         started_on=row.started_on, ended_on=row.ended_on, verification_status=row.verification_status,
         verified_by_user_id=row.verified_by_user_id, verified_at=row.verified_at,
         evidence_document_id=row.evidence_document_id, is_current=current, row_version=row.row_version,
+        contact_restriction=row.contact_restriction,
     )
 
 
@@ -773,6 +776,38 @@ def verify_guardian(
             session, ctx, organization_id, school_id, student_id, relationship_id,
             expected_row_version=payload.expected_row_version, outcome=payload.outcome,
             evidence_document_id=payload.evidence_document_id,
+        )
+        out = _guardian_action_m(reveal, session, row)
+        # A verifier who does not maintain relationships never receives withheld contacts.
+        if row.contact_restriction == "WITHHOLD" and not resolve(session, ctx).allows(
+            "student_relationship.manage", school_id
+        ):
+            out = out.model_copy(update={"person": out.person.model_copy(update={
+                "mobile_number": None, "email": None, "alternate_number": None, "address": None,
+            })})
+        return out
+
+
+@router.put(
+    "/students/{student_id}/guardians/{relationship_id}/contact-restriction",
+    response_model=GuardianOut,
+)
+def set_guardian_contact_restriction(
+    organization_id: int,
+    school_id: int,
+    student_id: int,
+    relationship_id: int,
+    payload: GuardianContactRestrictionIn,
+    reveal: bool = Depends(_reveal_contacts),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> GuardianOut:
+    ctx = _ctx(session, auth_session, organization_id, "student_guardian.contact_restriction")
+    with service_transaction(session):
+        row = rel_svc.set_contact_restriction(
+            session, ctx, organization_id, school_id, student_id, relationship_id,
+            expected_row_version=payload.expected_row_version,
+            restriction=payload.contact_restriction, reason=payload.reason,
         )
         return _guardian_action_m(reveal, session, row)
 

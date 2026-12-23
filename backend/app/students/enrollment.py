@@ -55,7 +55,7 @@ from app.audit.events import tenant_event
 from app.authz.context import AuthContext
 from app.errors import CodedConflict, ConcurrentUpdate, InvalidInput, NotFound
 from app.organizations.models import Campus, SchoolCampusAssignment
-from app.students._scope import begin, visible_student
+from app.students._scope import begin, restriction_conditions, visible_student
 from app.students.enrollment_models import StudentEnrollment, StudentEnrollmentPlacement
 from app.students.models import StudentSchoolRecord
 from app.students.service import _clean, _school_today, _utcnow
@@ -396,7 +396,7 @@ def create_enrollment(
     if lifecycle not in ("ACTIVE", "PLANNED"):
         raise InvalidInput("status must be ACTIVE or PLANNED.")
     planned = lifecycle == "PLANNED"
-    school, access = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    school, access = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     if placement is not None:
         access.require(PLACE, school_id)
     student = visible_student(session, organization_id, school_id, student_id, write=True, for_update=True)
@@ -519,7 +519,7 @@ def activate_enrollment(
     """PLANNED -> ACTIVE: eligibility and capacity are decided again, under the year's seat lock."""
     from app.students import eligibility, subjects
 
-    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, write=True, for_update=True)
     row = _enrollment(session, organization_id, school_id, student.id, enrollment_id, for_update=True)
     if row.row_version != expected_row_version:
@@ -572,7 +572,7 @@ def cancel_enrollment(
     reason: str,
 ) -> EnrollmentView:
     """PLANNED -> CANCELLED. The row, its placements and subjects stay as history; any reservation is released."""
-    begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, for_update=True)
     row = _enrollment(session, organization_id, school_id, student.id, enrollment_id, for_update=True)
     if row.row_version != expected_row_version:
@@ -616,7 +616,7 @@ def update_enrollment(
     expected_row_version: int,
     fields: dict,
 ) -> EnrollmentView:
-    begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     visible_student(session, organization_id, school_id, student_id)
     row = _enrollment(session, organization_id, school_id, student_id, enrollment_id, for_update=True)
     if row.row_version != expected_row_version:
@@ -673,7 +673,7 @@ def end_enrollment(
     ended_on: date | None,
     reason: str,
 ) -> EnrollmentView:
-    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     # Ending is allowed after the school record has ended: the record cannot end while this is active,
     # but a record that ended some other way must never leave an enrollment stuck open.
     student = visible_student(session, organization_id, school_id, student_id, for_update=True)
@@ -736,7 +736,7 @@ def place_student(
     *,
     expected_placement_version: int | None,
 ) -> StudentEnrollmentPlacement:
-    school, _ = begin(session, ctx, organization_id, school_id, PLACE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, PLACE, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, write=True, for_update=True)
     enrollment = _enrollment(session, organization_id, school_id, student.id, enrollment_id, for_update=True)
     if enrollment.status not in ("PLANNED", "ACTIVE"):
@@ -753,7 +753,7 @@ def place_student(
 def get_enrollment(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int, enrollment_id: int
 ) -> EnrollmentView:
-    _, access = begin(session, ctx, organization_id, school_id, VIEW)
+    _, access = begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     visible_student(session, organization_id, school_id, student_id)
     row = _enrollment(session, organization_id, school_id, student_id, enrollment_id)
     if row.status in HISTORICAL_STATUSES:
@@ -764,7 +764,7 @@ def get_enrollment(
 def current_enrollment(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int
 ) -> EnrollmentView:
-    begin(session, ctx, organization_id, school_id, VIEW)
+    begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     visible_student(session, organization_id, school_id, student_id)
     row = session.scalar(
         select(StudentEnrollment).where(
@@ -789,7 +789,7 @@ def list_enrollments(
     include_history: bool,
     academic_year_id: int | None = None,
 ) -> list[EnrollmentView]:
-    _, access = begin(session, ctx, organization_id, school_id, VIEW)
+    _, access = begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     if include_history:
         access.require(HISTORY, school_id)
     visible_student(session, organization_id, school_id, student_id)
@@ -809,7 +809,7 @@ def list_enrollments(
 def list_placements(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int, enrollment_id: int
 ) -> list[StudentEnrollmentPlacement]:
-    _, access = begin(session, ctx, organization_id, school_id, VIEW)
+    _, access = begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     access.require(HISTORY, school_id)
     visible_student(session, organization_id, school_id, student_id)
     _enrollment(session, organization_id, school_id, student_id, enrollment_id)
@@ -839,7 +839,7 @@ def list_year_enrollments(
     limit: int = 50,
     offset: int = 0,
 ) -> YearPage:
-    _, access = begin(session, ctx, organization_id, school_id, VIEW)
+    _, access = begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     if status not in STATUS_FILTERS:
         raise InvalidInput("status must be ACTIVE, PLANNED, ENDED, CANCELLED or ALL.")
     if status not in ("ACTIVE", "PLANNED"):
@@ -851,6 +851,7 @@ def list_year_enrollments(
         StudentEnrollment.organization_id == organization_id,
         StudentEnrollment.school_id == school_id,
         StudentEnrollment.academic_year_id == year.id,
+        *restriction_conditions(session, organization_id, school_id, StudentEnrollment.student_id),
     ]
     if status != "ALL":
         conditions.append(StudentEnrollment.status == status)

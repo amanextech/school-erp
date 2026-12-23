@@ -13,6 +13,7 @@ from app.audit.events import _plain, tenant_event
 from app.authz.access import Access, lock_organization, resolve
 from app.authz.context import AuthContext
 from app.db.columns import UTC_NOW
+from app.teaching.models import StaffTeachingAssignment
 from contextlib import nullcontext
 
 from app.db.transaction import service_transaction
@@ -1700,6 +1701,7 @@ def update_academic_year_for_user(
                 _require_config(session, organization_id, school_id, academic_config_id)
             if academic_config_id != year.academic_config_id:
                 _refuse_config_swap_over_capacity(session, organization_id, school_id, year.id, academic_config_id)
+                _refuse_config_swap_with_teaching(session, organization_id, school_id, year.id)
             year.academic_config_id = academic_config_id
         if year.status == ACTIVE:
             active_cfg = _assert_year_config_valid(
@@ -1766,6 +1768,23 @@ def update_academic_year_for_user(
         session.flush()
         session.refresh(year)
         return _serialize_year(year, school, org)
+
+
+def _refuse_config_swap_with_teaching(
+    session: Session, organization_id: int, school_id: int, year_id: int
+) -> None:
+    """Teaching assignments name the classes of the year's configuration (the foreign key would
+    refuse the change anyway, but not with an explanation)."""
+    if session.scalar(
+        select(StaffTeachingAssignment.id)
+        .where(
+            StaffTeachingAssignment.organization_id == organization_id,
+            StaffTeachingAssignment.school_id == school_id,
+            StaffTeachingAssignment.academic_year_id == year_id,
+        )
+        .limit(1)
+    ) is not None:
+        raise Conflict("The academic year's configuration cannot change once teaching is assigned in it.")
 
 
 def _refuse_config_swap_over_capacity(

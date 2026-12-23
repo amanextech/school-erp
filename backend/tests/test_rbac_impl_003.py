@@ -360,3 +360,91 @@ def test_sch014_delegated_approval_and_audit_history(sessions: Sessions):
     audit = run(sessions, del_service.list_authorization_audit, admin, school_id=school_a.id)
     actions = {a["action_code"] for a in audit}
     assert "permission_delegation.approval_authority.granted" in actions
+
+
+def test_a_delegate_cannot_approve_the_delegators_own_request(sessions: Sessions):
+    """Delegated authority is the delegator's authority, and nobody approves their own request."""
+    tenant = make_tenant(sessions, "SelfAppr")
+    org_id = tenant.organization.id
+    school_a = tenant.schools[0]
+    admin = tenant.admin.context
+    rule = run(
+        sessions,
+        approval_service.create_approval_policy_rule,
+        admin,
+        scope=ScopeType.SCHOOL,
+        school_id=school_a.id,
+        rule_code="SELF_DEL_RULE",
+        target_kind="TEST_TARGET",
+        action_code="TEST_ACT",
+        create_permission="school.view",
+        approve_permission="campus.manage",
+        allow_delegation=True,
+        effective_from=date(2026, 1, 1),
+        change_reason="Delegated self-approval test",
+    )
+    run(
+        sessions,
+        approval_service.activate_approval_policy_rule,
+        admin,
+        rule_id=rule.id,
+        expected_row_version=rule.row_version,
+    )
+    basic = make_role(sessions, tenant, "SELF_BASIC", ("school.view",))
+    delegate = make_person(sessions, tenant, "self_delegate")
+    give(sessions, admin, delegate, basic, school=school_a)
+    other = make_person(sessions, tenant, "self_other")
+    give(sessions, admin, other, basic, school=school_a)
+    delegation = run(
+        sessions,
+        del_service.grant_delegation,
+        admin,
+        recipient_membership_id=delegate.membership.id,
+        permission_code="campus.manage",
+        scope_type="SCHOOL",
+        school_id=school_a.id,
+        reason="Approval delegate during absence",
+        ends_at=_hours(12),
+        delegation_kind=del_service.APPROVAL_AUTHORITY,
+        approval_policy_rule_id=rule.id,
+    )
+
+    def submit(user_id: int, target_id: int):
+        return run(
+            sessions,
+            approval_service.create_approval_request,
+            school_context(org_id, user_id, school_a.id),
+            request_type="SELF_DEL_RULE",
+            target_kind="TEST_TARGET",
+            target_id=target_id,
+            requested_action="TEST_ACT",
+            scope=ScopeType.SCHOOL,
+            school_id=school_a.id,
+            reason="Need approval",
+        )
+
+    def decide(request_id: int, decision: str):
+        return run(
+            sessions,
+            approval_service.decide_approval_request,
+            school_context(org_id, delegate.user_id, school_a.id),
+            request_id=request_id,
+            decision=decision,
+            remarks="Delegated decision",
+        )
+
+    own = submit(admin.actor_user_id, 1)  # the delegator's own request
+    for decision in ("APPROVED", "REJECTED"):
+        with pytest.raises(AccessDenied):
+            decide(own.id, decision)
+    with sessions() as s, s.begin():
+        assert s.get(type(own), own.id).status == "PENDING"
+        assert not s.scalars(select(ApprovalDecision).where(ApprovalDecision.approval_request_id == own.id)).all()
+
+    # The same delegation does decide another person's request, so the refusal above is about
+    # whose request it is, not a delegation that never worked.
+    theirs = submit(other.user_id, 2)
+    assert decide(theirs.id, "APPROVED").status == "APPROVED"
+    with sessions() as s, s.begin():
+        row = s.scalar(select(ApprovalDecision).where(ApprovalDecision.approval_request_id == theirs.id))
+        assert row.delegation_id == delegation["id"]

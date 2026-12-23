@@ -372,7 +372,7 @@ def evaluate_candidate(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int,
     *, academic_year_id: int, purpose: str, on: date | None, placement: PlacementInput | None,
 ) -> Evaluation:
-    school, _ = begin(session, ctx, organization_id, school_id, EVALUATE)
+    school, _ = begin(session, ctx, organization_id, school_id, EVALUATE, confined=True)
     visible_student(session, organization_id, school_id, student_id)
     year = _year(session, organization_id, school_id, academic_year_id)
     day = on or max(year.starts_on, min(_school_today(school), year.ends_on))
@@ -383,7 +383,7 @@ def evaluate_for_enrollment(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int, enrollment_id: int,
     *, on: date | None,
 ) -> Evaluation:
-    school, _ = begin(session, ctx, organization_id, school_id, EVALUATE)
+    school, _ = begin(session, ctx, organization_id, school_id, EVALUATE, confined=True)
     visible_student(session, organization_id, school_id, student_id)
     enrollment = _enrollment(session, organization_id, school_id, student_id, enrollment_id)
     if enrollment.status not in ("PLANNED", "ACTIVE"):
@@ -490,7 +490,7 @@ def grant_exception(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int, enrollment_id: int,
     *, rule_id: int, reason: str,
 ) -> StudentEligibilityException:
-    begin(session, ctx, organization_id, school_id, EXCEPTION, write=True)
+    begin(session, ctx, organization_id, school_id, EXCEPTION, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, write=True, for_update=True)
     enrollment = _enrollment(session, organization_id, school_id, student.id, enrollment_id, for_update=True)
     if enrollment.status not in ("PLANNED", "ACTIVE"):
@@ -540,7 +540,7 @@ def revoke_exception(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int, enrollment_id: int,
     exception_id: int, *, expected_row_version: int, reason: str,
 ) -> StudentEligibilityException:
-    begin(session, ctx, organization_id, school_id, EXCEPTION, write=True)
+    begin(session, ctx, organization_id, school_id, EXCEPTION, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, for_update=True)
     enrollment = _enrollment(session, organization_id, school_id, student.id, enrollment_id, for_update=True)
     row = session.scalar(
@@ -570,7 +570,7 @@ def revoke_exception(
 def list_exceptions(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int, enrollment_id: int
 ) -> list[StudentEligibilityException]:
-    begin(session, ctx, organization_id, school_id, EXCEPTION)
+    begin(session, ctx, organization_id, school_id, EXCEPTION, confined=True)
     visible_student(session, organization_id, school_id, student_id)
     enrollment = _enrollment(session, organization_id, school_id, student_id, enrollment_id)
     return list(

@@ -905,3 +905,18 @@ PO-1 to PO-16 were approved with the closure assessment `RBAC-DB-BE-CLOSURE-ASSE
 - A past gap recorded by a role edit is stored under the editor's user id, because the schema requires one; the reason and event say it was historical.
 - Account history is read from `platform_audit_event`. Any future retention process must keep `user_account.status_changed` records.
 - A direct database write bypasses these rules.
+
+## DEC-RBAC-CLOSURE-002 — Role create and copy return the saved role (23 December 2026, APPROVED by the Product Owner, F-2 of `RBAC-RESUME-001`)
+
+A successful role create, template copy or role copy returns the saved role to its creator. No separate `role.view` is required for that response. Creation, copying, source-role access, institutional scope, protected governance and ceiling requirements are unchanged, and listing or inspecting roles still requires `role.view`. A copy response therefore shows the permissions copied into the new role. Developer-verified; independent acceptance pending.
+
+## DEC-RBAC-014-R2 — Teaching assignments and teacher access (23 December 2026, APPROVED by the Product Owner; stage S1 implemented as a candidate)
+
+1. Current-class viewing, historical School-wide read-only viewing and subject-specific marks writing are separate behaviours on the one RBAC foundation. No second authorization engine; no `ASSIGNED` grant status; no teacher role template. The independent RBAC assessment concluded "keep foundation, simplify experience".
+2. An assignment records responsibility. It grants no permission; viewing is derived from it in a later stage, and marks writing will need both a permission and the matching subject assignment.
+3. `teaching_assignment.manage`, held independently at the School, is sufficient to assign teachers; the assigner need not hold the viewing rights the teacher will receive. No self-assignment. The permission cannot be delegated.
+4. Assignments are ended or cancelled, never deleted; they keep the teacher's name. Membership removal and School staff removal end live assignments; suspension does not.
+5. A `CampusAdministrator`, temporary delegation or platform support grant cannot manage assignments.
+
+**Stages S2 to S7 implemented as a candidate (23 December 2026).** Engineering choices made within the approved policy, for review: history needs a completed or current assignment since the start of the most recently ended academic year, so that neither a year change nor a gap between assignments cuts access; a record `DENY` refuses School-wide student operations for that person rather than partially filtering them; record exceptions use `role.manage`, the contact review uses `student_relationship.manage`, and staff work contacts use `teaching_assignment.manage`; no new permission code was added.
+

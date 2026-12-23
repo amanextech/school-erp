@@ -14,7 +14,8 @@ from app.facilities.models import CampusBuilding, CampusFacility, CampusFloor
 def test_009_permission_catalogue_and_default_principal_boundary() -> None:
     assert "academic_capacity.approve" in CATALOGUE
     assert "academic_capacity.approve" in SCHOOL_APPLICABLE
-    assert "academic_capacity.approve" not in DEFAULT_PRINCIPAL_PERMISSIONS
+    # RBAC-IMPL-001-R2 (approved, activated at 0044) added it to the Principal bundle.
+    assert "academic_capacity.approve" in DEFAULT_PRINCIPAL_PERMISSIONS
 
 
 def test_009_tables_and_columns_registered() -> None:

@@ -265,7 +265,7 @@ def allocate_identifier(
 ) -> tuple[StudentIdentifier, bool]:
     """Issue the school's next number of a registry to the student's live record, once."""
     registry = _registry(registry)
-    school, _ = begin(session, ctx, organization_id, school_id, ALLOCATE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, ALLOCATE, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, write=True, for_update=True)
     record = _live_record(session, organization_id, school_id, student.id)
     day = _check_day(effective_on, _school_today(school), "effective_on")
@@ -341,7 +341,7 @@ def issue_manual_identifier(
 ) -> StudentIdentifier:
     """A number outside the scheme (an exception). Needs the correction authority and a reason."""
     registry = _registry(registry)
-    school, _ = begin(session, ctx, organization_id, school_id, CORRECT, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, CORRECT, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, write=True, for_update=True)
     record = _live_record(session, organization_id, school_id, student.id)
     clean_value = _clean(value, "value", 120, required=True)
@@ -383,7 +383,7 @@ def correct_identifier(
     new_value: str,
     reason: str,
 ) -> StudentIdentifier:
-    school, _ = begin(session, ctx, organization_id, school_id, CORRECT, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, CORRECT, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, write=True, for_update=True)
     old = _identifier(session, organization_id, school_id, student.id, identifier_id, for_update=True)
     if old.row_version != expected_row_version:
@@ -445,7 +445,7 @@ def list_identifiers(
     include_history: bool,
     as_of: date | None,
 ) -> list[StudentIdentifier]:
-    begin(session, ctx, organization_id, school_id, VIEW)
+    begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     query = select(StudentIdentifier).where(
         StudentIdentifier.organization_id == organization_id,
@@ -537,7 +537,7 @@ def establish_register_entry(
     *,
     registered_on: date | None = None,
 ) -> GeneralRegisterEntry:
-    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, write=True, for_update=True)
     record = _live_record(session, organization_id, school_id, student.id)
     today = _school_today(school)
@@ -630,7 +630,7 @@ def entry_view(session: Session, entry: GeneralRegisterEntry) -> EntryView:
 def list_register(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int, *, as_of: date | None
 ) -> list[EntryView]:
-    begin(session, ctx, organization_id, school_id, VIEW)
+    begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     entries = session.scalars(
         select(GeneralRegisterEntry).where(
@@ -680,7 +680,7 @@ def record_exit_reference(
     reference: str | None,
 ) -> GeneralRegisterEntry:
     """Records that a later workflow ended the student's time here. It decides nothing itself."""
-    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, for_update=True)
     entry = _entry(session, organization_id, school_id, student.id, entry_id, for_update=True)
     if entry.row_version != expected_row_version:
@@ -717,7 +717,7 @@ def finalize_entry(
     *,
     expected_row_version: int,
 ) -> GeneralRegisterEntry:
-    begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, for_update=True)
     entry = _entry(session, organization_id, school_id, student.id, entry_id, for_update=True)
     if entry.row_version != expected_row_version:
@@ -741,7 +741,7 @@ def finalize_entry(
 def evaluate_readmission(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int
 ) -> tuple[ReadmissionState, StudentSchoolRecord | None, GeneralRegisterEntry | None]:
-    school, _ = begin(session, ctx, organization_id, school_id, VIEW)
+    school, _ = begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     live = session.scalar(
         select(StudentSchoolRecord).where(
@@ -827,7 +827,7 @@ def record_readmission_decision(
     reason: str,
     basis_reference: str,
 ) -> RegisterReadmissionDecision:
-    school, _ = begin(session, ctx, organization_id, school_id, DECIDE, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, DECIDE, write=True, confined=True)
     student = visible_student(session, organization_id, school_id, student_id, for_update=True)
     previous = _entry(session, organization_id, school_id, student.id, previous_entry_id, for_update=True)
     chosen = (decision or "").strip().upper()
@@ -884,7 +884,7 @@ def record_readmission_decision(
 def list_readmission_decisions(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int
 ) -> list[RegisterReadmissionDecision]:
-    begin(session, ctx, organization_id, school_id, VIEW)
+    begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     return list(
         session.scalars(

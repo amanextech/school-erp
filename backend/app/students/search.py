@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.authz.context import AuthContext
 from app.errors import InvalidInput
-from app.students._scope import begin
+from app.students._scope import begin, restriction_conditions
 from app.students.enrollment import HISTORY, MAX_PAGE
 from app.students.enrollment_models import StudentEnrollment, StudentEnrollmentPlacement
 from app.students.models import Student, StudentIdentityVersion, StudentSchoolRecord
@@ -89,7 +89,7 @@ def search_students(
     limit: int = 50,
     offset: int = 0,
 ) -> SearchPage:
-    _, access = begin(session, ctx, organization_id, school_id, "student.view")
+    _, access = begin(session, ctx, organization_id, school_id, "student.view", confined=True)
     if sort not in SORTS:
         raise InvalidInput("sort must be name, admission_no, gr_no or student_id.")
     if record_status not in (None, "ACTIVE", "ENDED"):
@@ -113,6 +113,7 @@ def search_students(
     conditions = [
         Student.organization_id == organization_id,
         Student.id.in_(visible),
+        *restriction_conditions(session, organization_id, school_id, Student.id),
         StudentIdentityVersion.organization_id == Student.organization_id,
         StudentIdentityVersion.student_id == Student.id,
         StudentIdentityVersion.superseded_at.is_(None),

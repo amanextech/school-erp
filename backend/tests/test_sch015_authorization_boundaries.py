@@ -78,6 +78,8 @@ TABLES = {
     "register_entry_id": "general_register_entry",
     "student_enrollment_id": "student_enrollment",
     "subject_enrollment_id": "student_subject_enrollment",
+    "record_access_id": "staff_record_access",
+    "academic_year_id": "academic_year",
     "exception_id": "student_eligibility_exception",
 }
 BY_SEGMENT = {
@@ -159,6 +161,10 @@ class World:
         self.env = env = Env(sessions, "A15", ALL_PERMS)
         self.org = env.org_id
         self.s1, self.s2 = env.s1.id, env.s2.id
+        # Every School of the Trust, including the third one created below, has Student
+        # Management: a refusal in this file must come from authorization, not from a
+        # missing subscription.
+        sup.grant_module_entitlement(sessions, self.org)
         self.failed: list[str] = []
         self._populate()
         self.ids = self._collect()
@@ -302,6 +308,11 @@ class World:
         post("/numbering-schemes", {"scheme_code": "NS", "reference_type": "CUSTOM", "padding_width": 3,
                                     "start_number": 1, "format_pattern": "{SEQ}", "reset_policy": "NEVER",
                                     "effective_from": today})
+        # A record exception that has not started yet, so it restricts nothing here.
+        if first.get("id"):
+            post("/record-access",
+                 {"membership_id": env.mgr.membership.id, "effect": "DENY", "target_kind": "STUDENT",
+                  "student_id": first["id"], "starts_on": iso(TODAY + timedelta(days=200)), "reason": MARK})
         operator = support_operator(self.sessions, "support@platform.test")
         granted = env.admin.post(
             f"{org}/support-grants", headers={**env.ha, "Idempotency-Key": str(uuid.uuid4())},
@@ -614,6 +625,7 @@ def test_the_world_is_populated(world: World) -> None:
 def test_wrong_actors_are_refused_everywhere(sessions: Sessions, world: World) -> None:
     env = world.env
     other = sup.make_tenant(sessions, "B15")
+    sup.grant_module_entitlement(sessions, other.organization.id)
     other_admin = _client(sessions, other.admin.user_id, "b15-admin")
     other_ws = _ws(other_admin, other.organization.id)
     _m, sibling, sibling_ws = _actor(sessions, env.tenant, "a15sib", ALL_PERMS, env.s2)

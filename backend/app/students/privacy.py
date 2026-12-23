@@ -187,7 +187,7 @@ def record_consent(
     reason: str | None,
     decided_on: date | None,
 ) -> StudentConsentDecision:
-    school, _ = begin(session, ctx, organization_id, school_id, CONSENT_RECORD, write=True)
+    school, _ = begin(session, ctx, organization_id, school_id, CONSENT_RECORD, write=True, confined=True)
     if decision not in CONSENT_DECISIONS or given_by_kind not in CONSENT_GIVERS:
         raise InvalidInput("decision or given_by_kind is not recognised.")
     student = visible_student(session, organization_id, school_id, student_id, for_update=True)
@@ -269,7 +269,7 @@ def list_consents(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int,
     *, purpose_id: int | None = None,
 ) -> list[StudentConsentDecision]:
-    begin(session, ctx, organization_id, school_id, CONSENT_VIEW)
+    begin(session, ctx, organization_id, school_id, CONSENT_VIEW, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     query = select(StudentConsentDecision).where(
         StudentConsentDecision.organization_id == organization_id,
@@ -285,7 +285,7 @@ def evaluate_purpose(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int, purpose_code: str
 ) -> dict[str, Any]:
     """May this purpose proceed for the student on the ground the institution configured?"""
-    begin(session, ctx, organization_id, school_id, CONSENT_VIEW)
+    begin(session, ctx, organization_id, school_id, CONSENT_VIEW, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     code = purpose_code.strip().upper().replace(" ", "_")
     # A school's own configuration wins over a trust-wide one.
@@ -344,7 +344,7 @@ def submit_request(
     requester_person_id: int | None,
     details: str,
 ) -> StudentPrivacyRequest:
-    begin(session, ctx, organization_id, school_id, PRIVACY_SUBMIT, write=True)
+    begin(session, ctx, organization_id, school_id, PRIVACY_SUBMIT, write=True, confined=True)
     if category not in REQUEST_CATEGORIES:
         raise InvalidInput("category is not recognised.")
     if requester_kind not in CONSENT_GIVERS:

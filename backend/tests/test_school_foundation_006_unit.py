@@ -24,8 +24,8 @@ def test_006_permissions_and_governance_boundaries() -> None:
     }
     assert expected.issubset(PERMISSIONS)
     assert len(PERMISSIONS) >= 34
-    # Must NOT silently expand DEFAULT_PRINCIPAL_PERMISSIONS without PO decision.
-    assert expected.isdisjoint(DEFAULT_PRINCIPAL_PERMISSIONS)
+    # RBAC-IMPL-001-R2 (approved, activated at 0044) added these five to the Principal bundle.
+    assert expected <= DEFAULT_PRINCIPAL_PERMISSIONS
     assert {"school_regulatory.view", "committee.view"}.issubset(SUPPORT_GRANTABLE)
     assert {"school_regulatory.manage", "school_regulatory.verify", "committee.manage"}.isdisjoint(
         SUPPORT_GRANTABLE

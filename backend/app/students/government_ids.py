@@ -181,7 +181,7 @@ def record_identifier(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int, *, type_id: int,
     value: str, effective_from: date | None, issuing_authority_reference: str | None,
 ) -> IdentifierView:
-    _, access = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    _, access = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     visible_student(session, organization_id, school_id, student_id, write=True)
     kind = _type(session, organization_id, school_id, type_id)
     if kind.status != "ACTIVE":
@@ -213,7 +213,7 @@ def list_identifiers(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int,
     *, reveal: bool = False, include_history: bool = False,
 ) -> list[IdentifierView]:
-    _, access = begin(session, ctx, organization_id, school_id, VIEW)
+    _, access = begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     if reveal:
         access.require(REVEAL, school_id)
     visible_student(session, organization_id, school_id, student_id)
@@ -249,7 +249,7 @@ def correct_identifier(
     *, new_value: str, reason: str, expected_row_version: int, issuing_authority_reference: str | None,
 ) -> IdentifierView:
     """Supersede the current value with the next one. The old row stays, with the reason on the new one."""
-    _, access = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    _, access = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     visible_student(session, organization_id, school_id, student_id, write=True)
     old = _own_row(session, organization_id, school_id, student_id, identifier_id, for_update=True)
     kind = _type(session, organization_id, school_id, old.type_id)
@@ -288,7 +288,7 @@ def verify_identifier(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int, identifier_id: int,
     *, decision: str, reference: str | None, expected_row_version: int,
 ) -> IdentifierView:
-    _, access = begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    _, access = begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     visible_student(session, organization_id, school_id, student_id, write=True)
     row = _own_row(session, organization_id, school_id, student_id, identifier_id, for_update=True)
     kind = _type(session, organization_id, school_id, row.type_id)

@@ -72,6 +72,33 @@ def _role_payload(
     }
 
 
+def _saved_role(session: Session, organization_id: int, role_id: int) -> dict[str, Any]:
+    """The role a change has just committed, for the caller who was authorized to make it.
+
+    No second authorization: it could refuse (create and copy need role.manage, inspection
+    needs role.view) after the change was saved. Only for the role the caller just wrote;
+    reading a role otherwise goes through get_role_for_user.
+    """
+    with session.begin():
+        role = session.scalar(
+            select(Role)
+            .where(Role.organization_id == organization_id, Role.id == role_id)
+            .execution_options(populate_existing=True)
+        )
+        codes = list(
+            session.scalars(
+                select(Permission.code)
+                .join(RolePermission, RolePermission.permission_id == Permission.id)
+                .where(
+                    RolePermission.organization_id == organization_id,
+                    RolePermission.role_id == role_id,
+                    RolePermission.grant_status == ACTIVE,
+                )
+            )
+        )
+        return _role_payload(role, codes)
+
+
 def list_permissions_for_user(
     session: Session,
     user_id: int,
@@ -332,14 +359,7 @@ def copy_role_from_template_for_user(
         school_id=school_id,
         override_permissions=permissions,
     )
-    return get_role_for_user(
-        session,
-        actor_user_id,
-        organization_id,
-        created.id,
-        school_id=school_id,
-        correlation_id=correlation_id,
-    )
+    return _saved_role(session, organization_id, created.id)
 
 
 @authority_operation
@@ -373,14 +393,7 @@ def copy_existing_role_for_user(
         scope=scope_type,
         school_id=school_id,
     )
-    return get_role_for_user(
-        session,
-        actor_user_id,
-        organization_id,
-        created.id,
-        school_id=school_id,
-        correlation_id=correlation_id,
-    )
+    return _saved_role(session, organization_id, created.id)
 
 
 def preview_role_change_impact_for_user(
@@ -444,14 +457,7 @@ def create_role_for_user(
         scope=scope_type,
         school_id=school_id,
     )
-    return get_role_for_user(
-        session,
-        actor_user_id,
-        organization_id,
-        created.id,
-        school_id=school_id,
-        correlation_id=correlation_id,
-    )
+    return _saved_role(session, organization_id, created.id)
 
 
 @authority_operation
@@ -496,26 +502,7 @@ def update_role_for_user(
         status=status,
         permissions=permissions,
     )
-    # The caller was authorized to make the change, so report what was saved. Authorizing a
-    # second read could answer "not found" after the change had committed.
-    with session.begin():
-        role = session.scalar(
-            select(Role)
-            .where(Role.organization_id == organization_id, Role.id == role_id)
-            .execution_options(populate_existing=True)
-        )
-        codes = list(
-            session.scalars(
-                select(Permission.code)
-                .join(RolePermission, RolePermission.permission_id == Permission.id)
-                .where(
-                    RolePermission.organization_id == organization_id,
-                    RolePermission.role_id == role_id,
-                    RolePermission.grant_status == ACTIVE,
-                )
-            )
-        )
-        return _role_payload(role, codes)
+    return _saved_role(session, organization_id, role_id)
 
 
 def list_role_assignments_for_user(

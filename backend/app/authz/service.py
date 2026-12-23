@@ -681,6 +681,10 @@ def set_membership_status(
             _revoke_delegations(
                 session, context, membership.id, reason="Membership removed"
             )
+            # Teaching responsibility ends with the membership; the rows remain as history.
+            from app.teaching.service import end_for_departure
+
+            end_for_departure(session, context, organization.id, membership.id)
         if changes:
             if status == REVOKED:
                 changes["withdrawn_assignment_ids"] = sorted(item.id for item in assignments)
@@ -768,6 +772,9 @@ def remove_school_staff(
             school_id=school_id,
             reason="School staff removed",
         )
+        from app.teaching.service import end_for_departure
+
+        end_for_departure(session, context, organization.id, membership.id, school_id=school_id)
     return assignments
 
 

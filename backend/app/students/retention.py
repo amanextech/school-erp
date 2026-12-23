@@ -210,7 +210,7 @@ def place_hold(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int,
     *, hold_kind: str, reason: str, reference: str | None,
 ) -> StudentRetentionHold:
-    begin(session, ctx, organization_id, school_id, MANAGE, write=True)
+    begin(session, ctx, organization_id, school_id, MANAGE, write=True, confined=True)
     if hold_kind not in ("LEGAL", "INSTITUTIONAL"):
         raise InvalidInput("hold_kind must be LEGAL or INSTITUTIONAL.")
     student = visible_student(session, organization_id, school_id, student_id)
@@ -252,7 +252,7 @@ def release_hold(
 def list_holds(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int
 ) -> list[StudentRetentionHold]:
-    begin(session, ctx, organization_id, school_id, VIEW)
+    begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     return list(
         session.scalars(
@@ -307,7 +307,7 @@ def evaluate_retention(
     session: Session, ctx: AuthContext, organization_id: int, school_id: int, student_id: int,
     *, as_of: date | None = None,
 ) -> dict[str, Any]:
-    school, _ = begin(session, ctx, organization_id, school_id, VIEW)
+    school, _ = begin(session, ctx, organization_id, school_id, VIEW, confined=True)
     student = visible_student(session, organization_id, school_id, student_id)
     day = as_of or _school_today(school)
     holds = session.scalar(

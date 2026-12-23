@@ -89,18 +89,22 @@ def list_user_workspaces(session: Session, user_id: int) -> dict[str, Any]:
                     "permissions": sorted(access.tenant),
                 }
             )
-        if access.schools:
+        # RBAC-014-R2: a teacher view needs a School workspace even without role permissions.
+        from app.teaching.access import teaching_school_ids
+
+        teaching = teaching_school_ids(session, ctx)
+        if access.schools or teaching:
             schools = {
                 s.id: s
                 for s in session.scalars(
                     select(School)
-                    .where(School.organization_id == org.id, School.id.in_(access.schools))
+                    .where(School.organization_id == org.id, School.id.in_(set(access.schools) | teaching))
                     .order_by(School.school_code, School.id)
                 )
             }
             for school_id, school in schools.items():
                 perms = access.schools.get(school_id, frozenset())
-                if not perms:
+                if not perms and school_id not in teaching:
                     continue
                 workspaces.append(
                     {
@@ -199,7 +203,10 @@ def select_workspace_context(
                 tenant_school_perms = {p for p in tenant_school_perms if is_inactive_school_readable(p)}
             effective = sorted(tenant_school_perms | access.schools.get(school_id, frozenset()))
             if not effective:
-                raise AccessDenied("Not permitted for this school workspace.")
+                from app.teaching.access import teaching_school_ids
+
+                if school.id not in teaching_school_ids(authority_session, ctx):
+                    raise AccessDenied("Not permitted for this school workspace.")
         else:
             effective = sorted(access.tenant)
             if not effective:

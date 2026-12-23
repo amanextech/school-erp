@@ -108,6 +108,13 @@ class StudentGuardianRelationship(Tracked, Base):
             " AND (verified_at IS NULL OR verified_by_user_id IS NOT NULL)",
             name="verification_trail",
         ),
+        CheckConstraint("contact_restriction IN ('NONE', 'WITHHOLD')", name="contact_restriction"),
+        CheckConstraint(
+            "(contact_restriction = 'WITHHOLD') = (restriction_reason IS NOT NULL)"
+            " AND (contact_restriction = 'WITHHOLD') = (restricted_at IS NOT NULL)"
+            " AND (contact_restriction = 'WITHHOLD') = (restricted_by_user_id IS NOT NULL)",
+            name="restriction_trail",
+        ),
         Index("ix_guardian_rel_person", "organization_id", "person_id"),
         Index("ix_guardian_rel_student", "organization_id", "student_id", "status"),
         TABLE_OPTIONS,
@@ -126,6 +133,11 @@ class StudentGuardianRelationship(Tracked, Base):
     verified_at: Mapped[datetime | None] = mapped_column(INSTANT)
     evidence_document_id: Mapped[int | None] = mapped_column(ID)
     created_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    # RBAC-014-R2-S6: WITHHOLD hides this relationship's phone and email from ordinary readers.
+    contact_restriction: Mapped[str] = mapped_column(STATUS, default="NONE", server_default="NONE")
+    restriction_reason: Mapped[str | None] = mapped_column(String(500))
+    restricted_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    restricted_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
     live_marker: Mapped[int | None] = mapped_column(
         TINYINT, Computed("IF(status = 'ACTIVE', 1, NULL)", persisted=True)
     )

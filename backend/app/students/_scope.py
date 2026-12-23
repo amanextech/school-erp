@@ -24,6 +24,7 @@ from app.errors import AccessDenied, Conflict, NotFound
 from app.organizations.models import ACTIVE, School
 from app.organizations.school_scope import enforce_school_context
 from app.students.models import Student, StudentIdentityVersion, StudentSchoolRecord
+from app.teaching.restrictions import actor_restriction
 
 
 def begin(
@@ -35,8 +36,13 @@ def begin(
     *,
     write: bool = False,
     lock_school: bool = False,
+    confined: bool = False,
 ) -> tuple[School, Access]:
-    """Lock the organization (shared), then check workspace, permission (any one of a tuple) and school."""
+    """Lock the organization (shared), then check workspace, permission (any one of a tuple) and school.
+
+    A person under a record restriction (RBAC-014-R2-S5) may use only operations that stay
+    within the students they may still reach: those pass ``confined=True`` and either go
+    through ``visible_student`` or filter their query. Everything else is refused."""
     org = lock_organization(session, organization_id, exclusive=False)
     if org is None or ctx.organization_id != organization_id:
         raise AccessDenied("Not permitted.")
@@ -62,6 +68,13 @@ def begin(
         raise NotFound("School not found.")
     if write and school.status != ACTIVE:
         raise Conflict("School is not active.")
+    restriction = actor_restriction(session, ctx, school)
+    session.info[_RESTRICTION] = restriction
+    if restriction is not None and not confined:
+        raise AccessDenied(
+            "Your access to some student records is restricted, so this operation is not available.",
+            reason="RECORD_RESTRICTION_FAIL_CLOSED",
+        )
     require_module_entitlement(
         session,
         organization_id,
@@ -71,6 +84,17 @@ def begin(
         allow_expired_write=is_expiry_exempt_permission(permission),
     )
     return school, access
+
+
+_RESTRICTION = "record_restriction"
+
+
+def restriction_conditions(session: Session, organization_id: int, school_id: int, column) -> list:
+    """Conditions for the restriction that ``begin`` found for this School, if any."""
+    found = session.info.get(_RESTRICTION)
+    if found is None or (found.organization_id, found.school_id) != (organization_id, school_id):
+        return []
+    return found.conditions(column)
 
 
 def visible_student(
@@ -94,6 +118,7 @@ def visible_student(
         Student.organization_id == organization_id,
         Student.id == student_id,
         exists().where(*condition),
+        *restriction_conditions(session, organization_id, school_id, Student.id),
     )
     if for_update:
         query = query.with_for_update()

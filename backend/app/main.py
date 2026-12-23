@@ -34,6 +34,8 @@ from app.api.operations import router as operations_router
 from app.api.organizations import router as organizations_router
 from app.api.rbac_overrides import router as rbac_overrides_router
 from app.api.rbac_delegations import router as rbac_delegations_router
+from app.api.teaching_assignments import router as teaching_assignments_router
+from app.api.teacher_views import router as teacher_views_router
 from app.api.entitlements import (
     platform_router as entitlements_platform_router,
     tenant_router as entitlements_tenant_router,
@@ -375,6 +377,8 @@ def create_app(
     app.include_router(organizations_router, prefix="/api/v1")
     app.include_router(rbac_overrides_router, prefix="/api/v1")
     app.include_router(rbac_delegations_router, prefix="/api/v1")
+    app.include_router(teaching_assignments_router, prefix="/api/v1")
+    app.include_router(teacher_views_router, prefix="/api/v1")
     app.include_router(entitlements_platform_router, prefix="/api/v1")
     app.include_router(entitlements_tenant_router, prefix="/api/v1")
     app.include_router(academics_router, prefix="/api/v1")
