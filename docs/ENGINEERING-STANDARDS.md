@@ -1,7 +1,7 @@
 # VEENAKSHARA — Engineering Standards
 
 > **Status: APPROVED.** Adopted by the Product Owner in `EOD-CHECKPOINT-004` (11 December 2026), from the `PRE-COMMIT-HEALTH-001` proposal.
-> **Applies to:** every implementation agent (currently Antigravity) and every human contributor. It covers the frontend (`web/`), the backend (`backend/`) and the database.
+> **Applies to:** every implementation agent (primary development agent: Claude Code, since 22 December 2026) and every human contributor. It covers the frontend (`web/`), the backend (`backend/`) and the database.
 > **Precedence:** root [`AGENTS.md`](../AGENTS.md) governs agents, Git and testing. [`ARCHITECTURE-DECISIONS.md`](ARCHITECTURE-DECISIONS.md) and [`PRODUCT-SCOPE.md`](PRODUCT-SCOPE.md) govern architecture and scope. This document governs *how* code is written inside those decisions. It adds no new architectural layer, role or product feature.
 > **Changes:** any change to this document needs Product Owner approval.
 
@@ -215,8 +215,8 @@ The same workflow appears in root [`AGENTS.md`](../AGENTS.md):
 
 | Stage | Meaning | Who and when |
 |---|---|---|
-| 1. Migration creation | An individual Alembic revision is written whenever an actual schema change requires it | Antigravity, within the assignment |
-| 2. Disposable verification | The **complete applicable chain** is applied to fresh disposable databases, with focused Backend tests, `alembic check`, grants, populated upgrade rehearsal where appropriate, and backup, restore, restart and damaged-backup drills | Antigravity, every assignment |
+| 1. Migration creation | An individual Alembic revision is written whenever an actual schema change requires it | The implementing agent, within the assignment |
+| 2. Disposable verification | The **complete applicable chain** is applied to fresh disposable databases, with focused Backend tests, `alembic check`, grants, populated upgrade rehearsal where appropriate, and backup, restore, restart and damaged-backup drills | The implementing agent, every assignment; independent verification when assigned |
 | 3. Technical acceptance | The Technical Architect accepts the assignment's scope; for milestones, an independent assessment comes first | Technical Architect, then Product Owner |
 | 4. Persistent activation | Accumulated, accepted candidate migrations are applied **together, in sequence**, to `school_erp_dev` after a major accepted milestone | Only with explicit Product Owner approval |
 

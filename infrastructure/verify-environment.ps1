@@ -18,11 +18,16 @@
 param(
     [int]$Port = 3317,
     [string]$RestoreCheck,
-    [string[]]$PytestArgs = @('-q'),
+    [string[]]$PytestArgs,
     [switch]$SkipRecoveryDrills
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Under bounded-run.ps1 the log is the progress report: one line per test with its [done/total] count.
+if (-not $PytestArgs) {
+    $PytestArgs = if ($env:SCHOOL_ERP_RUN_DIR) { @('-v', '-o', 'console_output_style=count') } else { @('-q') }
+}
 
 $infrastructure = $PSScriptRoot
 $backend = Join-Path (Split-Path $infrastructure -Parent) 'backend'
@@ -149,6 +154,10 @@ $compose = @('compose', '-p', $name, '-f', (Join-Path $infrastructure 'compose.y
 $failed = $true
 
 try {
+    # Under bounded-run.ps1: register what this run owns, so a timeout can still remove it.
+    if ($env:SCHOOL_ERP_RUN_DIR) {
+        Add-Content (Join-Path $env:SCHOOL_ERP_RUN_DIR 'owned.jsonl') (@{ name = $name; work = $work } | ConvertTo-Json -Compress) -Encoding utf8
+    }
     Step "Disposable environment $name on 127.0.0.1:$Port"
     New-Item -ItemType Directory -Force (Join-Path $work 'secrets') | Out-Null
     $bytes = New-Object byte[] 32

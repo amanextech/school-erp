@@ -1,5 +1,7 @@
 # School ERP — Mandatory Agent Operating Instructions
 
+> **Governance update — 22 December 2026 (`AGENT-GOVERNANCE-REMEDIATION-001`).** Claude Code is the primary Database, Backend and Frontend development agent; Antigravity performs independent assessment and verification. Execution and progress rules are consolidated below. The 15 December role allocation in the next record is superseded.
+>
 > **Governance update — 15 December 2026 (`INDEPENDENT-AUTHORITY-REMEDIATION-001`).** Revised permanent agent operating model approved by the Product Owner: **ChatGPT** is Solution Architect (technical planning, implementation prompts, technical acceptance); **Antigravity** owns Database architecture, Database implementation, Backend implementation, migrations, Backend testing, and associated infrastructure; **Claude Code** owns Frontend implementation, Frontend testing, browser acceptance, responsive testing, accessibility testing, and explicitly assigned independent technical assessments; **Product Owner** retains product decisions, approvals, Excel activity tracker, and Git operations. Prior `PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001` (14 December 2026) and `GOV-002` (11 December 2026) agent-assignment records are preserved below as superseded history.
 >
 > *(Superseded governance record — 14 December 2026, `PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001`, following `PLATFORM-BACKEND-003-R1`.)* Neither Antigravity nor Claude is permanently assigned as an implementation agent; implementation agent selection may change depending on availability, and any assigned coding agent must follow this root `AGENTS.md` and [`docs/ENGINEERING-STANDARDS.md`](docs/ENGINEERING-STANDARDS.md). Platform Administration (`PLATFORM-BACKEND-001`–`004`, `PLATFORM-COMPLETION-001`, `PLATFORM-AUDIT-REMEDIATION-001` at revision `0025`) and `FOUNDATION-REGRESSION-REMEDIATION-001` are complete and accepted by the Technical Architect for continued development, awaiting the Product Owner's manual consolidated Git checkpoint before remaining School Foundation work proceeds.
@@ -23,9 +25,9 @@ This section governs where any older text in this file differs. Setup, ports and
 7. Activating anything on `school_erp_dev` needs the Product Owner's specific approval.
 8. One Excel tracker, held outside the repository (`VEENAKSHARA_MVP_Activity_Tracker.xlsx` in the Product Owner's OneDrive). The Product Owner exclusively maintains it. Never create, restore or duplicate a repository copy.
 9. Full CI is for major application milestones. Recovery CI stays separate.
-10. Long runs stay non-blocking and show live progress (testing policy, point 10).
+10. Long runs stay non-blocking and report progress ([Execution, timeout and progress rules](#execution-timeout-and-progress-rules-agent-governance-remediation-001-22-december-2026)).
 
-**Open:** the two-account allocation of `INT-12` no longer applies, and no new standing split of agent roles has been decided. Until the Product Owner decides one, an agent covers the layers its assignment names.
+**Roles:** decided on 22 December 2026 (see Agent responsibilities).
 
 ## Required reading, in order
 1. This root `AGENTS.md`.
@@ -52,22 +54,26 @@ The product is **VEENAKSHARA** (वीणाक्षर), a School Management E
 - **MVP:** Admissions, Student Management and Student Fee Management only, plus essential shared administration, authorization and automation foundations. Do not broaden into full accounting or other school modules without approval.
 - **Pilot:** three differently structured schools and approximately 3,000 **entirely synthetic** student records with realistic related admissions, guardians, academic and fee data, isolated from real customer data.
 
-## Agent responsibilities — Product Owner governance (`INDEPENDENT-AUTHORITY-REMEDIATION-001`, 15 December 2026)
+## Agent responsibilities — Product Owner decision, 22 December 2026 (`AGENT-GOVERNANCE-REMEDIATION-001`)
 
-Work delivered under `GOV-001`, `GOV-002`, and `PLATFORM-BACKEND-003-R1` stays valid; historical records of who did it are kept unchanged.
+Work delivered under earlier allocations stays valid; historical records of who did it are kept unchanged.
 
-- **Solution Architect (ChatGPT):** technical architecture, implementation planning and prompts, architecture guidance, acceptance reviews (technical acceptance), scope reconciliation, technical risk and dependency review, and Product Owner decision support.
-- **Database & Backend Agent (Antigravity):** Database architecture, Database implementation, Python/FastAPI Backend implementation, SQLAlchemy and MariaDB integration, Alembic migrations (authoring individual traceable revisions and verifying the complete chain on disposable databases; persistent activation is milestone-based and needs Product Owner approval: `MIG-01`–`MIG-05`, [`docs/ENGINEERING-STANDARDS.md` §6A](docs/ENGINEERING-STANDARDS.md#6a-database-migration-lifecycle--milestone-based-persistent-activation-product-scope-revision-001-approved-15-december-2026)), Backend testing (disposable MariaDB and unit/structural suites), associated infrastructure, and Backend API documentation (`docs/FOUNDATION-API-REFERENCE.md`).
-- **Frontend & Assessment Agent (Claude Code):** Next.js, React and TypeScript Frontend implementation (`web/`), shared design system, Frontend unit/contract testing (including `web/tests/contract/openapi.json` synchronization), browser journey testing and acceptance, responsive testing, accessibility testing, Frontend API contract synchronization at the start of each Frontend assignment, explicitly assigned independent technical assessments, and explicitly assigned documentation reconciliation. Frontend rules: [`web/AGENTS.md`](web/AGENTS.md).
-- **Product Owner:** final authority over product decisions, scope approval, approvals, production authorization, consequential architecture and security decisions, visual and milestone acceptance, production changes, persistent database changes (including migrations), full regression suites, the Excel MVP Activity Tracker, and every Git write operation.
+- **Solution Architect (ChatGPT):** technical architecture, requirements, acceptance criteria, implementation planning and prompts, and technical acceptance review.
+- **Primary development agent (Claude Code):** Database, Backend and Frontend development, including migrations authored and verified on disposable databases (`MIG-01`–`MIG-05`, [`docs/ENGINEERING-STANDARDS.md` §6A](docs/ENGINEERING-STANDARDS.md#6a-database-migration-lifecycle--milestone-based-persistent-activation-product-scope-revision-001-approved-15-december-2026)), API contracts and their documentation, focused developer testing (backend, frontend, browser, responsive and accessibility), remediation and implementation documentation. Frontend rules: [`web/AGENTS.md`](web/AGENTS.md).
+- **Independent assessment agent (Antigravity):** independent technical assessment, security review, detailed regression verification and verification evidence. It changes application source only under an explicit assignment. A full regression suite still needs Product Owner authorization (testing policy point 2).
+- **Product Owner:** final authority over product decisions, scope, approvals, production authorization, persistent migration and data changes, full regression suites, the Excel MVP Activity Tracker and manual Git checkpoints (every Git write).
+
+*Superseded record — `INDEPENDENT-AUTHORITY-REMEDIATION-001` (15 December 2026): Antigravity owned Database and Backend; Claude Code owned Frontend and assigned assessments; ChatGPT and Product Owner as above.*
 
 **Autonomy versus control.** Routine implementation, inspection, focused testing and safe corrective work inside an assigned scope proceed without repeated approval requests. Git writes, persistent database migrations or data changes, production changes and consequential product or security decisions always need explicit Product Owner approval.
 
 **Foundation scope and sequence (`PRODUCT-SCOPE-REVISION-001`, 15 December 2026).** The Foundation MVP has 54 activities: 19 Trust Foundation and 35 School Foundation ([`docs/PRODUCT-SCOPE.md`](docs/PRODUCT-SCOPE.md#foundation-mvp-scope--revised-15-december-2026-product-scope-revision-001)). School Foundation is completed and accepted before expanded Trust Foundation work. School and Trust feature assignments do not alternate. Frontend is a consolidated pass after Database and Backend acceptance ([`docs/IMPLEMENTATION-ROADMAP.md`](docs/IMPLEMENTATION-ROADMAP.md#foundation-development-sequence--revised-15-december-2026-product-scope-revision-001)). Shared infrastructure is implemented once, but each business activity keeps its own acceptance.
 
-**Migration activation (`MIG-01`–`MIG-05`, 15 December 2026).** Persistent migrations are activated per accepted milestone, not per assignment, with Product Owner approval. `school_erp_dev` is at `0043` (`MIG-SCH-0043-001`, 19 December 2026). Never run the application against a persistent database at an incompatible revision. Never rewrite an activated migration.
+**Migration activation (`MIG-01`–`MIG-05`, 15 December 2026).** Persistent migrations are activated per accepted milestone, not per assignment, with Product Owner approval. `school_erp_dev` is at `0047` (verified read-only on 22 December 2026, `RBAC-DB-BE-REMEDIATION-001`). Never run the application against a persistent database at an incompatible revision. Never rewrite an activated migration.
 
-**Documentation ownership during `PRODUCT-SCOPE-REVISION-001` (Product Owner, 15 December 2026).** Claude Code is the only authorized editor of project documentation while this restriction is active. Antigravity must not read or modify project documentation, and no agent may be instructed to make overlapping documentation updates. Implementation reports go to the Technical Architect and Product Owner, and Claude Code reconciles them into the permanent records. The Product Owner lifts this restriction.
+**Documentation ownership during `PRODUCT-SCOPE-REVISION-001` (Product Owner, 15 December 2026).** Claude Code is the only authorized editor of project documentation while this restriction is active. No agent may be instructed to make overlapping documentation updates. Implementation reports go to the Technical Architect and Product Owner, and Claude Code reconciles them into the permanent records. The Product Owner lifts this restriction.
+
+**Antigravity read access (Product Owner, 22 December 2026, `RBAC-DB-BE-CLOSURE-ASSESSMENT-001`; supersedes the earlier prohibition on Antigravity reading project documentation).** Antigravity may read project documentation, source code, acceptance criteria, architecture records, governance instructions, risk registers and verification evidence for independent assessment and regression verification. Without separate authorization it does not modify source code, repository documentation, database structures, persistent database records, Git state or the Excel tracker. It may create independent assessment and verification reports under the designated Reports directories.
 
 **The MVP Activity Tracker is maintained exclusively by the Product Owner. Implementation agents must never modify the Excel workbook. Agents may inspect it read-only and report recommended status changes.**
 
@@ -94,20 +100,12 @@ Work delivered under `GOV-001`, `GOV-002`, and `PLATFORM-BACKEND-003-R1` stays v
 3. **Impact-based selection.** Consider the changed source files, direct and indirect dependencies, shared services, API contracts, authentication and authorization boundaries, database constraints and relevant regression coverage. The selection must be technically sufficient, not merely small. For an expensive focused selection, report its scope and rationale before running it.
 4. **Failed tests.** Find the root cause and classify it: product defect, incorrect test, environment problem or pre-existing issue. Correct it within the authorized scope and rerun only the affected tests and necessary dependencies, never the whole suite automatically. **If two corrective attempts fail to resolve the same issue, stop that retry cycle and report the blocker.** Do not retry a failing command without a new technical justification.
 5. **Reuse evidence.** Reuse completed verification while the relevant source, dependencies, configuration and test conditions are unchanged. Recover results from existing reports instead of repeating successful commands. Always distinguish historical evidence, current-source verification, interrupted or incomplete runs, tests not executed and remaining qualification requirements. **An interrupted run never counts as a successful verification.**
-6. **Ownership.** The implementation agent (Antigravity under GOV-002) owns backend, database, frontend and browser verification. Do not repeat successful verification recorded in `docs/completed-work/` without a demonstrated need.
+6. **Ownership.** The primary development agent owns focused backend, database, frontend and browser verification; independent regression and security verification is assigned separately. Do not repeat successful verification recorded in `docs/completed-work/` without a demonstrated need.
 7. **Safeguards.** Efficiency never justifies weakening security requirements, removing meaningful assertions, concealing failures, misrepresenting results, skipping essential authorization checks, or testing against persistent development databases. Use only the approved disposable infrastructure (`infrastructure/verify-environment.ps1`, `infrastructure/e2e-environment.ps1`).
 8. **Execution efficiency.** Avoid duplicate background commands, excessive polling, repeated full runs, unnecessary production builds, repeated external-provider verification, repeated inspection of unchanged files, processing large logs when a summary suffices, and broad audits unrelated to the assignment. Check for running commands before launching replacements. Clean up only the disposable resources that belong to the authorized assignment.
 9. **Reporting.** Every implementation report states the newly executed tests, reused evidence, actual results, tests not executed and why, remaining verification requirements, and unresolved failures and risks.
 
-10. **Live progress (Product Owner, 19 December 2026).** Every long-running test or verification run shows its progress while it runs: batch and status, a bar and percentage from actual completed counts (never from elapsed time), total, completed, passed, failed and remaining tests, elapsed time, last activity, timeout and current test. Where the total is unknown, show elapsed time, current operation and activity instead of a percentage. Update at least every 15-30 seconds, with verbose unbuffered output; keep full logs without hiding progress in them, and keep a progress file outside the repository where the interface buffers output. Tell preparation, start-up, a long single test and a stall apart: after 60 seconds without visible progress, check the process, its CPU use and its log before acting. Do not end a healthy process for being quiet; enforce the timeout and stop only owned processes.
-
-11. **Command execution controls (updated 20 December 2026; supersedes `EXECUTION-CONTROL-003`).** Background work, parallel isolated test shards, waiting and completion monitoring are allowed when bounded, owned and cheap.
-    - **Deadline on every long command.** Run any command expected to take more than about 60 seconds through `infrastructure/bounded-run.ps1 -Command '<text>' -TimeoutSeconds <n> -Label <name>`. It returns at once with a run id, enforces the deadline (state `TIMED_OUT`, exit code `124`) and stops only the process tree it started. Choose the deadline from the expected duration plus a margin (focused backend suite 15 minutes, one browser spec 10 minutes, a type or lint check 5 minutes); raising it needs a stated reason.
-    - **Background execution and monitoring.** Background commands, parallel isolated test shards, bounded waiting and completion monitoring are permitted. Keep monitoring purposeful and cheap; avoid tight busy-loops or duplicate copies of a running command.
-    - **Progress and ownership.** For materially long operations, visibly report actual completed/total counts where known, phase, elapsed time, failures and run id (never fabricated percentages when totals are unknown). Record the run id, the child and supervisor process ids, the log path and, for browser runs, the exact report directory (`FOUNDATION-CLOSURE-002-<id>`) the run produced, and read results only from those. Stop only processes the run owns. Never infer "the latest report" by time alone while another run could be writing one.
-    - **Stalls and cleanup.** After the deadline passes the run is already stopped by the runner; report it as `TIMED_OUT`, never as a pass. An owned process that is alive but idle beyond 60 seconds is inspected (CPU, log) before any action, per point 10. Clean up owned disposable resources after success, failure or timeout while preserving logs and results. Do not terminate unrelated resources.
-    - **Targeted reruns.** After a failure, rerun only the failing test file or test and its direct dependencies (point 4). Fix the cause first; never relaunch unchanged. Do not rerun passing files after an unrelated fix, and do not start a second copy of a run that is still within its deadline.
-    - **Non-blocking launch.** An unfinished run is never reported as passed. Start disposable-stack and browser runs through the runner so deadlines, logs and owned-process cleanup remain enforced.
+10. **Execution, timeouts and progress.** Follow [Execution, timeout and progress rules](#execution-timeout-and-progress-rules-agent-governance-remediation-001-22-december-2026), the only statement of those rules.
 
 ### Standing rules
 - **Shared governance:** Every agent assigned to this repository, whichever stack, must read the root `AGENTS.md` and all relevant project architecture and governance documents before beginning every assigned task.
@@ -115,6 +113,42 @@ Work delivered under `GOV-001`, `GOV-002`, and `PLATFORM-BACKEND-003-R1` stays v
 - **Scope discipline:** Agents must work only within the specifically authorized task scope. Cross-stack changes require explicit authorization.
 - **Git restrictions:** No agent may stage, commit, push, merge, switch branches or otherwise modify Git repository state without explicit Product Owner authorization.
 - **Architecture approval boundary:** Checkpoint 003 architecture approval does not authorize application development, database migrations, infrastructure deployment or production changes.
+
+## Execution, timeout and progress rules (`AGENT-GOVERNANCE-REMEDIATION-001`, 22 December 2026)
+
+This is the one authoritative set of rules for running commands and reporting progress, for every agent. Other documents point here and do not restate thresholds. It replaces testing policy points 10 and 11 of 19-20 December 2026 (in Git history) and any "non-blocking execution" block in an assignment prompt that differs.
+
+### Running commands
+1. **Short, predictable commands run in the foreground** with a suitable timeout. So may source inspection, routine development, compilation, type checking, linting and focused tests.
+2. **Long test and verification runs may run in a tracked background task**, one whose completion the agent's harness reports. No detached process is launched without a way to learn that it ended.
+3. **Use `infrastructure/bounded-run.ps1` where its deadline, logs, process ownership or cleanup are needed**: always for disposable stacks (`verify-environment.ps1`, `e2e-environment.ps1`), and for other work when a run is long or could hang. Start it with `-Wait` inside a tracked background task, so the run has both a deadline and a completion notice. Each top-level statement of `-Command` is checked: the first failure ends the run with its exit code.
+4. **Set a deadline from the kind of work and its past duration** (examples: type or lint check 5 minutes, one browser spec 10, focused backend suite 15; the runner allows up to 60). State it when the run starts; raising it needs a stated reason.
+5. **No unnecessary parallel runs, tight polling loops or repeated launches.** Never start a second copy of a run that is still within its deadline. After a failure, fix the cause and rerun only what failed and its direct dependencies (testing policy point 4).
+
+### Progress reporting
+Progress updates **in the conversation** are the primary way the Product Owner follows an assignment. The task list complements them and does not replace them. A log the Product Owner may watch is optional: they must never need it to know the status.
+
+1. Send a short message before starting substantive work; at a significant finding; when a phase completes; when a long run starts (what, deadline, run id); on any failure, blocker or unexpected result; when a significant test result arrives; and when the assignment completes.
+2. Aim for an update about every 30-60 seconds during active investigation and implementation, and every 1-2 minutes during a long run when there is something observable. During a background run, use one bounded check (`bounded-run.ps1 -Status <runId> -WaitSeconds 90`) between updates. This is an explicit exception to general "do not poll" guidance; a tight loop is still not allowed.
+3. Report actual completed, total and failed counts, percentage and elapsed time where the log gives them. Otherwise report the stage and elapsed time. Never invent a percentage, a remaining-time estimate or a result.
+4. If the harness prevents observing or writing for a while, say so.
+
+### Stalls, timeouts and completion
+1. **About five minutes without new log output starts an investigation, not a termination**: process state, CPU, log growth, child processes, container health, I/O or external dependencies, and the deadline. No single inactive indicator proves a stall; a process can be healthy while waiting.
+2. Stop only processes the assignment owns, and only when a failure or stall is established or the deadline has passed. Report the actual reason. Do not wait indefinitely for an unresponsive operation, and do not end a healthy one because a short observation interval passed.
+3. **The assignment is not complete while a mandatory run is active, unexecuted or unresolved**, and launching it in the background does not discharge it. Never report `PASS` in that state, or for `TIMED_OUT`, `ORPHANED` or `UNKNOWN`. If it cannot be finished, report `PARTIAL` or `BLOCKED` with the outstanding operations, run ids, observed states, log paths and how to continue.
+4. Record the run id, log path and, for browser runs, the exact report directory the run produced, and read results only from those.
+5. Clean up only the disposable resources the run owns, preserving logs and results. A timed-out runner removes what the run registered; `bounded-run.ps1 -Cleanup <runId>` does the same for an abandoned run. Never clean up Docker or processes broadly.
+
+### Optional live log (Product Owner)
+From any PowerShell window in the repository:
+
+```powershell
+.\infrastructure\bounded-run.ps1 -Status list
+.\infrastructure\bounded-run.ps1 -Watch <runId>
+```
+
+`Ctrl+C` stops the view only. Logs are in `%LOCALAPPDATA%\SchoolERP\runs\<runId>\`.
 
 ## Repository / Git governance — Product Owner decision, 10 December 2026
 - **Repository:** One repository, held in `D:\School-ERP\Main`, and development happens on `main`. The linked worktree `D:\School-ERP\Student` is preserved for now (`LAPTOP-SWITCH-001`). Backups, evidence and proof-of-concept folders sit beside them, outside Git. No further worktrees are added.

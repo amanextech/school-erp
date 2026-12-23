@@ -136,6 +136,10 @@ $processes = @()
 $failed = $true
 
 try {
+    # Under bounded-run.ps1: register what this run owns, so a timeout can still remove it.
+    if ($env:SCHOOL_ERP_RUN_DIR) {
+        Add-Content (Join-Path $env:SCHOOL_ERP_RUN_DIR 'owned.jsonl') (@{ name = $name; work = $work } | ConvertTo-Json -Compress) -Encoding utf8
+    }
     Step "Disposable full-stack environment $name (db $DbPort, api $ApiPort, web $WebPort)"
     New-Item -ItemType Directory -Force (Join-Path $work 'secrets') | Out-Null
     New-Item -ItemType Directory -Force $captureDir | Out-Null

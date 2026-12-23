@@ -75,6 +75,6 @@ Read-only. It never migrates or repairs. Exit codes: `0` CURRENT, `2` BEHIND, `3
 
 Every new test file must be listed once in `infrastructure/ci-backend-shards.json`.
 
-## Long runs: bounded execution and monitoring (updated 20 December 2026)
+## Long runs
 
-Start long runs with `infrastructure/bounded-run.ps1` and inspect them with `-Status <runId>`. Background commands, parallel isolated test shards, waiting and completion monitoring are allowed (superseding the revoked `EXECUTION-CONTROL-003` prohibition), with reasonable deadlines, accurate progress reporting, stall detection, owned-process cancellation and cleanup after success, failure or timeout. The rule is in [AGENTS.md](../AGENTS.md), testing efficiency policy, point 11.
+The only statement of the execution, timeout and progress rules is in [AGENTS.md](../AGENTS.md#execution-timeout-and-progress-rules-agent-governance-remediation-001-22-december-2026). `infrastructure/bounded-run.ps1` provides the deadline, logs, status and optional live view; `infrastructure/verify-bounded-run.ps1` checks the runner with synthetic commands.

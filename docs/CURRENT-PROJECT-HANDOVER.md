@@ -1,5 +1,7 @@
 # VEENAKSHARA — Current Project Handover & Continuation Guide
 
+> **`RBAC-DB-BE-REMEDIATION-001` (22 December 2026): RBAC Database and Backend gaps G-01 to G-19 remediated and developer-verified; independent acceptance pending; RBAC frontend development suspended.** `school_erp_dev` is at revision `0047` (146 tables, 4 triggers, 127 permissions); the remediation added no migration, permission or template change. Decisions PO-1 to PO-19: `DEC-RBAC-CLOSURE-001`. Architecture: [RBAC-AUTHORIZATION-ARCHITECTURE.md](RBAC-AUTHORIZATION-ARCHITECTURE.md). Evidence: Reports\RBAC `RBAC-DB-BE-REMEDIATION-001-*`. Not available in this repository: the ASUS-laptop historical verification reports; nothing was reconstructed. `SCH-014` / `RISK-SF-010` (frontend) stays open. Nothing committed.
+
 > **`SCHOOL-REGRESSION-001` (20 December 2026):** Fresh comprehensive School Foundation regression completed on `D:\School-ERP\Main` (`main` @ `15d16aa` + uncommitted working tree). Implemented scope **`PASS`**; overall milestone **`PARTIAL`** (**`104/105`** recommended Completed; **`SCH-014` FE stays `Pending`** on `RISK-SF-010` delegation grant lifecycle). Disposable DB/backend (`8b1cabb6`): **`1,370/1,370`** (42 files, backup/restore/restart/damaged-backup drills verified); unit/structural: **`209` passed, `1` skipped**; Frontend: `tsc` `0`, ESLint `0`, full Vitest **`1,106/1,106`** (`51/51` files), `next build` **`92/92`**; E2E: **`15/15`** (`1859ffe6`, `7d057e77`, `25e694a2`). Evidence: `D:\School-ERP-Verification-Evidence\SCHOOL-REGRESSION-001\`. Suitable for a **controlled Product Owner Git checkpoint**; nothing committed.
 
 > **School Foundation Consolidated Acceptance Verification (20 December 2026):** `PARTIAL` — **`104/105`** recommended Completed (`35/35` DB, `35/35` BE, `34/35` FE); **`SCH-014`** remains `Pending` solely on the delegation grant lifecycle (`RISK-SF-010`, comprehensive RBAC initiative). Extended `school-settings.spec.ts` Test 6 verified typed `planned_capacity` thresholds end-to-end in real browser (`6/6`, `FOUNDATION-CLOSURE-002-eb59ed77`). Uncovered APIs: `122` of `579` (`0` genuine School Foundation functional gaps). Database unchanged at `0043`; nothing committed. Record: [SCHOOL-FOUNDATION.md](completed-work/SCHOOL-FOUNDATION.md).
@@ -84,9 +86,9 @@
 
   No Admissions, Student Management or Student Fees implementation is authorized.
 - **Operating model (`AGENTS.md`):**
-  - **Antigravity:** database architecture, Backend, migrations, Backend verification, associated infrastructure, Backend API documentation.
-  - **Claude Code:** Frontend, Frontend tests, browser, responsive and accessibility testing, Frontend API contract synchronization, explicitly assigned independent assessments and documentation reconciliation.
-  - **ChatGPT:** technical architecture, planning, acceptance reviews, scope reconciliation, risk and dependency review.
+  - **Claude Code:** primary Database, Backend and Frontend development, focused testing, remediation and implementation documentation (22 December 2026).
+  - **Antigravity:** independent technical assessment, security review, detailed regression verification and verification evidence.
+  - **ChatGPT:** technical architecture, requirements, acceptance criteria, implementation planning and technical acceptance review.
   - **Product Owner:** product decisions, scope approval, persistent migration approval, tracker maintenance, Git, production authorization.
 - **Pending production qualification:** real production owner provisioning, production email/SMS providers, production Turnstile keys, hosted GitHub CI qualification, legacy `school_erp_test` retirement, formal accessibility certification, and full regression at the release milestone. Production qualification is **not** completed.
 - *(Superseded 15 December 2026: the earlier statement that `school_erp_dev` is "now at `0027`" and that the next milestone is the remaining `SCH-013`/`014`/`015`/`020` work. The persistent revision is `0028`, and that work is now the candidate `SCHOOL-FOUNDATION-005`.)*
@@ -121,7 +123,7 @@
 
   Technical recommendations exist for `G-2`–`G-7` but are **not** approved ([ARCHITECTURE-DECISIONS.md](ARCHITECTURE-DECISIONS.md#product-scope-revision-001--expanded-foundation-scope-and-shared-service-direction-15-december-2026)).
 - **Migration strategy (`MIG-01`–`MIG-05`):** milestone-based persistent activation; complete-chain disposable verification for every batch; non-transactional MariaDB DDL recovered from verified backups; production baseline consolidation is an evaluation only.
-- **Documentation ownership:** Claude Code is the only authorized documentation editor during `PRODUCT-SCOPE-REVISION-001`. Antigravity does not read or modify project documentation while this restriction is active.
+- **Documentation ownership:** Claude Code is the only authorized documentation editor during `PRODUCT-SCOPE-REVISION-001`. Antigravity does not modify project documentation; it may read it for independent assessment (Product Owner, 22 December 2026, root [`AGENTS.md`](../AGENTS.md)).
 - **Tracker note:** the tracker percentages in §4 were computed on the pre-revision 203-activity basis. The Product Owner maintains the workbook; agents do not modify it.
 
 ## 7. Authoritative Permanent References
