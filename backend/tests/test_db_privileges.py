@@ -511,7 +511,17 @@ AUTHORITY_WRITES = {
     ),
     "password_recovery_token": (
         "*",
-        {"status", "consumed_at"} | COMMON,
+        {"status", "consumed_at", "token_hash", "expires_at", "attempts_used"} | COMMON,
+    ),
+    "transactional_outbox": (
+        "*",
+        {"status", "destination", "attempts", "next_attempt_at", "last_outcome"} | COMMON,
+    ),
+    "account_activation": ("*", {"status", "attempts_used", "consumed_at"} | COMMON),
+    "account_recovery_case": (
+        "*",
+        {"status", "organization_id", "expires_at", "initiated_by_user_id", "identity_method",
+         "evidence_reference", "approved_by_user_id", "approved_at", "completed_at"} | COMMON,
     ),
     "contact_link_challenge": (
         "*",

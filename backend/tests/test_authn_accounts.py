@@ -1142,8 +1142,8 @@ def test_mobile_otp_registration_completion_expiry_attempts_cooldown_replay_and_
         fail_resp = _post_with_pre_auth_csrf(
             client, "/api/v1/auth/register/mobile/otp", {"intent_token": intent_token}
         )
-        assert fail_resp.status_code == 503
-        assert fail_resp.json()["code"] == "SMS_DELIVERY_FAILED"
+        # AUTH-BATCH-003 (M-1): sent after the response, so the failure is not reported.
+        assert fail_resp.status_code == 202
     with sessions() as s:
         assert (
             s.scalar(
@@ -1747,8 +1747,8 @@ def test_email_otp_registration_completion_expiry_attempts_cooldown_replay_and_c
         fail_resp = _post_with_pre_auth_csrf(
             client, "/api/v1/auth/register/email/otp", {"intent_token": intent_token}
         )
-        assert fail_resp.status_code == 503
-        assert fail_resp.json()["code"] == "EMAIL_DELIVERY_FAILED"
+        # AUTH-BATCH-003 (M-1): sent after the response, so the failure is not reported.
+        assert fail_resp.status_code == 202
     with sessions() as s:
         assert (
             s.scalar(
@@ -2139,7 +2139,7 @@ def test_email_otp_login_session_csrf_fixation_privacy_and_isolation(
 
 
 def test_password_recovery_eligibility_tokens_reset_revocation_and_security(
-    sessions: Sessions,
+    sessions: Sessions, monkeypatch,
 ) -> None:
     app = create_app()
     authority_factory = sessions.kw["info"]["authority"]
@@ -2403,7 +2403,13 @@ def test_password_recovery_eligibility_tokens_reset_revocation_and_security(
         == 401
     )
 
-    # Verified-mobile-only user recovers via SMS adapter + concurrent reset race.
+    # Verified-mobile-only: the number alone sends nothing. With a continuity signal stood in,
+    # the SMS link and its concurrent reset race behave as before.
+    withheld = _post_with_pre_auth_csrf(
+        client, "/api/v1/auth/password/forgot", {"identifier": "+91 98765 40001"}
+    )
+    assert withheld.status_code == 202 and sms_adapter.recovery_sent == []
+    monkeypatch.setattr(acct_service, "_mobile_continuity_proven", lambda *_: True)
     assert (
         _post_with_pre_auth_csrf(
             client, "/api/v1/auth/password/forgot", {"identifier": "+91 98765 40001"}

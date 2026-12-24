@@ -1,6 +1,6 @@
 {
   "_purpose": "TEMPORARY baseline of published backend operations that have no Frontend client yet (FE-PREP-001, 17 Dec 2026). Exact METHOD + path only; no wildcards. The coverage guard in api-contract.test.ts fails if an uncovered operation is missing here, and also if an entry here is covered by the client, absent from openapi.json, or duplicated. Remove an entry in the same change that implements its client call. Do not add entries to silence new backend operations without Product Owner approval.",
-  "_baselineCount": 147,
+  "_baselineCount": 159,
   "operations": [
     "GET /api/v1/organizations/{organization_id}/campus-assignments/{assignment_id}",
     "GET /api/v1/organizations/{organization_id}/campuses/{campus_id}/administrators",
@@ -148,7 +148,19 @@
     "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/guardians/{relationship_id}/contact-restriction",
     "POST /api/v1/auth/contacts/email/remove",
     "POST /api/v1/auth/contacts/mobile/remove",
-    "POST /api/v1/auth/password/change/otp"
+    "POST /api/v1/auth/password/change/otp",
+    "POST /api/v1/auth/activation/start",
+    "POST /api/v1/auth/activation/complete",
+    "POST /api/v1/auth/password/recovery/verify",
+    "POST /api/v1/auth/recovery/assisted/request",
+    "POST /api/v1/auth/recovery/assisted/complete",
+    "POST /api/v1/organizations/{organization_id}/members/invitations/{invitation_id}/notify",
+    "POST /api/v1/organizations/{organization_id}/recovery-cases/{case_number}/verify",
+    "POST /api/v1/organizations/{organization_id}/recovery-cases/{case_number}/approve",
+    "POST /api/v1/organizations/{organization_id}/recovery-cases/{case_number}/cancel",
+    "POST /api/v1/invitations/{invitation_id}/mobile-code",
+    "GET /api/v1/organizations/{organization_id}/recovery-cases",
+    "GET /api/v1/organizations/{organization_id}/recovery-cases/{case_number}"
   ],
   "_history": [
     {
@@ -373,6 +385,57 @@
         },
         "removal": "Temporary: remove each entry in the change that implements its Frontend client."
       }
+    },
+    {
+      "assignment": "AUTH-BATCH-003-R1",
+      "date": "2026-12-24",
+      "count": 156,
+      "approved_by": "Product Owner",
+      "added": [
+        "POST /api/v1/auth/activation/start",
+        "POST /api/v1/auth/activation/complete",
+        "POST /api/v1/auth/password/recovery/verify",
+        "POST /api/v1/auth/recovery/assisted/request",
+        "POST /api/v1/auth/recovery/assisted/complete",
+        "POST /api/v1/organizations/{organization_id}/members/invitations/{invitation_id}/notify",
+        "POST /api/v1/organizations/{organization_id}/recovery-cases/{case_number}/verify",
+        "POST /api/v1/organizations/{organization_id}/recovery-cases/{case_number}/approve",
+        "POST /api/v1/organizations/{organization_id}/recovery-cases/{case_number}/cancel"
+      ],
+      "kept_uncovered": {
+        "reasons": {
+          "POST /api/v1/auth/activation/start": "AUTH-033: needs the /activate screen.",
+          "POST /api/v1/auth/activation/complete": "AUTH-033: needs the /activate screen.",
+          "POST /api/v1/auth/password/recovery/verify": "AUTH-034: needs the recovery-code step.",
+          "POST /api/v1/auth/recovery/assisted/request": "AUTH-034/AUTH-022: needs the assisted-recovery request screen.",
+          "POST /api/v1/auth/recovery/assisted/complete": "AUTH-034/AUTH-022: needs the assisted-recovery completion screen.",
+          "POST /api/v1/organizations/{organization_id}/members/invitations/{invitation_id}/notify": "AUTH-033: needs the resend-invitation control.",
+          "POST /api/v1/organizations/{organization_id}/recovery-cases/{case_number}/verify": "AUTH-034: needs the staff recovery-case screen.",
+          "POST /api/v1/organizations/{organization_id}/recovery-cases/{case_number}/approve": "AUTH-034: needs the staff recovery-case screen.",
+          "POST /api/v1/organizations/{organization_id}/recovery-cases/{case_number}/cancel": "AUTH-034: needs the staff recovery-case screen."
+        },
+        "removal": "Temporary: remove each entry in the change that implements its Frontend client."
+      }
+    },
+    {
+      "assignment": "AUTH-BATCH-003-R1",
+      "date": "2026-12-24",
+      "count": 159,
+      "approved_by": "Product Owner",
+      "added": [
+        "POST /api/v1/invitations/{invitation_id}/mobile-code",
+        "GET /api/v1/organizations/{organization_id}/recovery-cases",
+        "GET /api/v1/organizations/{organization_id}/recovery-cases/{case_number}"
+      ],
+      "kept_uncovered": {
+        "reasons": {
+          "POST /api/v1/invitations/{invitation_id}/mobile-code": "AUTH-033: needs the mobile invitation acceptance code step.",
+          "GET /api/v1/organizations/{organization_id}/recovery-cases": "AUTH-034: needs the staff recovery-case list.",
+          "GET /api/v1/organizations/{organization_id}/recovery-cases/{case_number}": "AUTH-034: needs the staff recovery-case detail screen."
+        },
+        "removal": "Temporary: remove each entry in the change that implements its Frontend client."
+      },
+      "note": "GET /api/v1/platform/assisted-recovery-cases and .../{case_number} also have no client yet; the coverage guard does not check Platform operations, so they are not listed."
     }
   ]
 }

@@ -145,10 +145,14 @@ RBAC_PERMISSIONS = frozenset(
 # Added by the teaching-assignment foundation (migration 0048).
 TEACHING_PERMISSIONS = frozenset({"teaching_assignment.view", "teaching_assignment.manage"})
 
+# Added for assisted account recovery (migration 0053, AUTH-BATCH-003-R1).
+RECOVERY_PERMISSIONS = frozenset({"account_recovery.manage"})
+
 APPROVED_PERMISSIONS = (
     BASELINE_PERMISSIONS
     | TRUST_FOUNDATION_PERMISSIONS
     | STUDENT_FOUNDATION_PERMISSIONS
     | RBAC_PERMISSIONS
     | TEACHING_PERMISSIONS
+    | RECOVERY_PERMISSIONS
 )

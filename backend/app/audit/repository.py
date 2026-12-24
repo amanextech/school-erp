@@ -489,7 +489,7 @@ class AlertRule:
     per_account: bool
 
 
-# Proposed thresholds, awaiting Product Owner approval (docs/AUTHENTICATION-OPERATIONS.md).
+# Operational defaults approved in AUTH-BATCH-002-R1 (docs/AUTHENTICATION-OPERATIONS.md).
 ALERT_RULES: tuple[AlertRule, ...] = (
     AlertRule(
         "SIGN_IN_FAILURES",
@@ -513,6 +513,11 @@ def list_authentication_alerts(session: Session, context) -> list[dict]:
     Refusal records are rate limited, so each row also carries how many it stands for.
     """
     require_platform_role(session, context, OWNER, SECURITY)
+    return crossed_alerts(session)
+
+
+def crossed_alerts(session: Session) -> list[dict]:
+    """The computation alone, for the server's own notification of authorized operators."""
     model = PlatformSecurityEvent
     now = session.scalar(select(UTC_NOW))
     count = func.count(model.id) + func.coalesce(func.sum(model.suppressed_before), 0)

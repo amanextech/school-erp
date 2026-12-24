@@ -444,9 +444,11 @@ def test_email_registration_takes_the_notice_before_collecting_the_address(
         )
     adapter = FakeEmailDeliveryAdapter()
     with authority() as s:
-        acct_service.issue_email_registration_otp(
+        _body, pending = acct_service.issue_email_registration_otp(
             s, intent_token=begun["intent_token"], email_adapter=adapter
         )
+    with authority() as s:
+        acct_service.dispatch_login_otp_delivery(s, pending=pending, email_adapter=adapter)
     with authority() as s:
         account = acct_service.complete_email_registration(
             s, intent_token=begun["intent_token"], otp_code=str(adapter.sent[-1]["otp_code"])

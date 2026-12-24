@@ -138,3 +138,74 @@ No statement here is a claim of legal compliance, and no statutory deadline is a
 * DPDP Act and Rules: breach notification to the Board and to affected people, content and timing, and the roles of AMANEX and each institution.
 * Retention and erasure periods for registration data, authentication metadata and audit records; whether seven years is required or excessive.
 * Institutional notification duties under customer contracts.
+
+---
+
+# Transactional email, activation and recovery (AUTH-BATCH-003: AUTH-032 to AUTH-036)
+
+Developer-verified with controlled adapters only. **No real email or SMS has been sent, and no provider, DNS record or credential has been configured.**
+
+## 9. Microsoft Graph configuration (not yet performed)
+
+| Setting | Meaning |
+|---|---|
+| `SCHOOL_ERP_MAIL_TRANSPORT` | `graph`, or unset (no live email) |
+| `SCHOOL_ERP_GRAPH_TENANT_ID`, `SCHOOL_ERP_GRAPH_CLIENT_ID` | Entra directory and application ids |
+| `SCHOOL_ERP_GRAPH_CLIENT_SECRET_FILE` (or `..._CLIENT_SECRET`) | Application client secret, outside Git |
+| `SCHOOL_ERP_MAIL_FROM` | The one approved sending mailbox |
+| `SCHOOL_ERP_PUBLIC_WEB_URL` | `https` address used in links |
+| `SCHOOL_ERP_MAIL_ALLOWED_RECIPIENTS` | Addresses or `@domain` entries; **required outside production** |
+| `SCHOOL_ERP_MAIL_MAX_PER_MINUTE` (30), `..._MAX_PER_RECIPIENT_HOUR` (10) | Send limits, shared by all instances through Valkey (proposed defaults; confirm against the mailbox limits) |
+
+A partial configuration stops startup. Live email and capture adapters cannot both be selected. Nothing falls back to capture in staging or production.
+
+**Least privilege, to be done before live use (needs Product Owner authorization):** register one application in the existing AMANEX Microsoft 365 tenant; grant only the `Mail.Send` application permission; restrict it to the sending mailbox with an Exchange application access policy and verify that sending as another mailbox is refused. No mail-reading permission, new mailbox, tenant or subscription.
+
+**Credential rotation:** add a second client secret, replace the file, restart the API, confirm delivery, delete the old secret. Note its expiry date; an expired secret shows as `TEMPORARY_FAILURE` / `AUTHENTICATION`.
+
+**Sent Items.** Messages are sent in MIME form so both plain text and HTML arrive; Microsoft Graph keeps a copy in the mailbox's Sent Items. That copy can contain an unexpired code or link. Graph's `saveToSentItems=false` applies to the JSON form, which carries one body part only, so the MIME form was kept. No mailbox read or delete permission is requested to remove copies. Before live use: restrict access to the mailbox to named administrators, apply a short Exchange retention policy to Sent Items, and confirm both during live qualification.
+
+**Shared send limits.** Counts are kept in Valkey under a keyed digest of the recipient, never the address. If Valkey cannot be reached nothing is sent (`LIMIT_UNAVAILABLE`); durable notices keep their bounded retries, and the user can request a code or link again. Staging and production refuse to start the adapter without a shared limiter.
+
+## 10. Delivery behaviour
+
+- `SENT` means the provider accepted the message, never that it was received. A timeout is recorded as `TIMEOUT` and is not resent by the adapter.
+- Security notices, invitation notices and operator alerts are written to `transactional_outbox` with the change, without any secret, then retried after 1, 5, 15 and 60 minutes, five attempts in all. Delivery is **at least once**: a timeout or a stopped process can duplicate a notice.
+- One-time codes, reset links and activation links are **not** stored. If the process stops between the response and the send, the user requests another. This limitation needs explicit Product Owner acceptance before live use.
+- The retry and alert worker runs every minute when live email is configured or `SCHOOL_ERP_AUTH_MAINTENANCE_INTERVAL_SECONDS` is set. `python -m app.authn.maintenance` also drains the outbox.
+- Alert emails go to Platform Owners and Security operators, at most hourly per alert, and name no account or count. Nothing is suspended automatically.
+
+## 11. Activation and recovery
+
+- Activation: `POST /auth/activation/start` takes `email` or `mobile_number` and sends a 30-minute single-use link (email only) and a 10-minute code to the invited contact. The invitee sets their own password, signs in and accepts the invitation; activation alone grants nothing. Existing accounts get no activation.
+- **Mobile-only staff:** a school-scope staff invitation may name `invited_mobile` instead of an email. Until then the invitee sees only that an invitation is waiting (id and expiry), with no institution, role or school. `POST /invitations/{id}/mobile-code` without a body sends a code; with `{"mobile_code"}` it shows the invitation; `POST /invitations/{id}/accept` with the same code accepts it. A token alone does neither. Platform Operator onboarding is unchanged.
+- Recovery uses the channel asked for, or nothing. `EMAIL`, or no channel, uses the verified email: a 30-minute reset link, or a 10-minute code (`method: "CODE"`, then `/auth/password/recovery/verify`, then `/auth/password/reset`). `SMS` is **never sent at present**: possession of a number does not show it still belongs to the same person, and no continuity signal is available. A request is never moved to another channel, and every answer reads the same.
+- **Frontend guidance:** after any recovery request, say that if nothing arrives the person can try another method or ask their institution for assisted recovery. Do not say which methods the account has.
+- **Reset-link format:** the link still carries the token in the query string. Moving it to the URL fragment (as activation links do) must be released together with the Frontend change that reads it.
+
+### Assisted recovery
+
+**Off** unless `SCHOOL_ERP_ASSISTED_RECOVERY_ENABLED=true`, and never on in staging or production, until independently accepted. Enable it only in disposable environments.
+
+1. The person calls `POST /auth/recovery/assisted/request` (username, mobile number or unverified email) and keeps the returned secret on that device.
+2. A first authority checks them in person (institutional record or photo identity) and verifies the case, naming their `membership_id`. Only that attestation and a short reference are stored; never a document or its number.
+3. A second, different authority approves. Privileged, Trust-scoped and multi-institution accounts need a Platform Owner or Security operator.
+4. The person sets a password within 30 minutes, on the same device; a username is chosen if they have no other way to sign in. Sessions, workspace tokens, reset credentials and their other open cases end.
+
+Cases last 24 hours. Authority is `account_recovery.manage` (held by the protected Trust administrator role; a Trust administrator may add it to school roles; it cannot be delegated). Member management permissions do not confer it. Institution views: `GET /organizations/{id}/recovery-cases[/{case}]`. Platform views: `GET /platform/assisted-recovery-cases[/{case}]`. A Platform Owner or Security operator may cancel any open case with `POST /platform/assisted-recovery-cases/{case}/cancel`; cancelling is also how a case is rejected, and a cancelled or expired case never completes. The platform list shows verified and approved cases. Verify, approve and cancel need a recent re-authentication; refusals are audited. Platform Operator accounts are excluded and keep their own recovery procedure.
+
+### SMS wording (no provider yet)
+
+`app/authn/sms_templates.py` holds every message a future adapter would send: one ASCII segment, no link, no name. These are the texts to register under DLT. The capture adapter refuses a purpose that has no wording.
+
+### Before live SMS
+
+SMS stays off in staging and production. Still open: SMS sign-in and mobile-only accounts rest on possession alone, so SMS sign-in eligibility must be restricted (no memberships or platform roles, or a second factor) or a number-continuity signal obtained.
+
+## 12. Qualification still required (AUTH-035, AUTH-036)
+
+1. Email receipt on Microsoft, Gmail and one other approved inbox for: activation, sign-in code, step-up code, contact verification, recovery link and code, password change, security notice, invitations. Record delivery time and folder (inbox or junk).
+2. SPF, DKIM and DMARC: publish or confirm the records for the sending domain, then confirm `pass` in the received headers of each inbox.
+3. Browser journeys for the same list, after the Frontend changes.
+4. Refusals: expired, replayed, superseded, wrong purpose, wrong account, unauthorized sender mailbox.
+5. SMS: choose a provider, DLT registration (header and templates), receipt on two Indian networks, spending alert, and independent acceptance of the recycled-number safeguards (`RISK-AUTH-001`) before SMS is enabled anywhere outside development.

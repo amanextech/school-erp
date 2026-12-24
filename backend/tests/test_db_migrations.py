@@ -182,6 +182,9 @@ EVERYTHING = (
         "school_teacher_access_setting",
         "module_catalogue",
         "organization_module_entitlement",
+        "transactional_outbox",
+        "account_activation",
+        "account_recovery_case",
     }
 )
 BACKEND = Path(__file__).resolve().parents[1]

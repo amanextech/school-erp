@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 from dataclasses import dataclass
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from app.authn.proxy import TrustedProxyConfig
 
@@ -53,6 +54,7 @@ def _is_strong_secret(value: str | None) -> bool:
 
 # Independently managed keys and separate database identities (AUTH-026).
 _SECRET_SETTINGS = (
+    "SCHOOL_ERP_GRAPH_CLIENT_SECRET",
     "SCHOOL_ERP_CSRF_SECRET",
     "SCHOOL_ERP_OTP_SECRET",
     "SCHOOL_ERP_TURNSTILE_SECRET_KEY",
@@ -69,25 +71,44 @@ _DATABASE_USER_SETTINGS = (
 
 
 def _reused_secrets(env) -> list[str]:
-    """Problems naming the settings that share a secret or a database identity. No values."""
-    secrets = {name: env.get(name, "").strip() for name in _SECRET_SETTINGS}
+    """Problems naming the settings that share a secret or a database identity. No values.
+
+    Valkey takes its credential from the URL when one is set, otherwise from the password
+    file, otherwise from the password setting. Supplying a URL and a separate credential is
+    ambiguous and refused, and every supplied Valkey credential is compared.
+    """
+    secrets = [(name, env.get(name, "").strip()) for name in _SECRET_SETTINGS]
     password_file = env.get("SCHOOL_ERP_VALKEY_PASSWORD_FILE", "").strip()
     if password_file:
         try:
             with open(password_file, encoding="utf-8") as handle:
-                secrets["SCHOOL_ERP_VALKEY_PASSWORD"] = handle.read().strip()
+                secrets.append(("SCHOOL_ERP_VALKEY_PASSWORD_FILE", handle.read().strip()))
         except OSError:
             pass  # the limiter itself refuses an unreadable file
     problems: list[str] = []
-    for kind, values in (
-        ("secret", secrets),
-        ("database user", {name: env.get(name, "").strip() for name in _DATABASE_USER_SETTINGS}),
-    ):
+    url = env.get("SCHOOL_ERP_VALKEY_URL", "").strip()
+    if url:
+        try:
+            parts = urlsplit(url)
+            query = {name.lower() for name in parse_qs(parts.query, keep_blank_values=True)}
+            secrets.append(("SCHOOL_ERP_VALKEY_URL", unquote(parts.password or "")))
+        except ValueError:
+            query = set()
+            problems.append("SCHOOL_ERP_VALKEY_URL is not a valid URL")
+        if query & {"password", "username"}:
+            problems.append("SCHOOL_ERP_VALKEY_URL must not carry credentials in its query")
+        if password_file or env.get("SCHOOL_ERP_VALKEY_PASSWORD", "").strip():
+            problems.append(
+                "SCHOOL_ERP_VALKEY_URL must not be combined with a separate Valkey password"
+            )
+    users = [(name, env.get(name, "").strip()) for name in _DATABASE_USER_SETTINGS]
+    for kind, values in (("secret", secrets), ("database user", users)):
         seen: dict[str, str] = {}
-        for name, value in values.items():
-            if value and value in seen:
-                problems.append(f"{name} must differ from {seen[value]} (shared {kind})")
-            seen.setdefault(value, name)
+        for name, value in values:
+            first = seen.setdefault(value, name)
+            both_valkey = "VALKEY" in name and "VALKEY" in first
+            if value and first != name and not both_valkey:
+                problems.append(f"{name} must differ from {first} (shared {kind})")
     return problems
 
 

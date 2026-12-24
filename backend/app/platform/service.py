@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.audit.denials import guarded
 from app.audit.events import platform_event, tenant_event
+from app.authn.outbox import enqueue_invitation
 from app.authz.access import lock_organization
 from app.authz.context import PlatformContext, ScopeType
 from app.authn.models import UserInvitation
@@ -180,6 +181,7 @@ def appoint_first_administrator(
         )
         session.add(invitation)
         session.flush()
+        enqueue_invitation(session, invitation)
         action = "organization.first_administrator_invited"
         tenant_event(
             session,

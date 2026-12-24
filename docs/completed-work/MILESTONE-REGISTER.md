@@ -486,3 +486,23 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 - `AUTH-026`–`AUTH-029`, Database and Backend; developer-verified with focused tests, awaiting checkpoint, independent assessment and Product Owner decisions. No activity is marked Completed.
 - No migration (head stays `0052`); column grants on two registration-intent and two OTP challenge tables; two read-only Platform endpoints.
 - Evidence: `D:\\School-ERP\\Reports\\Authentication\\AUTH-BATCH-002-IMPLEMENTATION-REPORT.md`.
+
+## `AUTH-BATCH-003` — Transactional communication, activation and recovery (24 December 2026)
+
+- `AUTH-032`–`AUTH-036`, Database and Backend; developer-verified with controlled adapters. No activity is marked Completed; `AUTH-035` and `AUTH-036` need live qualification and independent acceptance.
+- Migration `0053` (outbox, activation, recovery cases, recovery codes), not activated on a persistent database.
+- Evidence: `D:\\School-ERP\\Reports\\Authentication\\AUTH-BATCH-003-IMPLEMENTATION-REPORT.md`.
+
+## `AUTH-BATCH-003-R1` — consolidated corrections (24 December 2026, developer-verified, not accepted)
+
+- Batch 2 findings (H-1, M-1, L-1 to L-4) corrected; shared mail limits; mobile-only staff onboarding; recovery channel rule; assisted recovery permission, case views and audit.
+- Migration `0053` remains a candidate; `school_erp_dev` stays at `0051`.
+- Not live-qualified: Microsoft 365, SMS, inbox receipt. Frontend work outstanding.
+- Evidence: `D:\School-ERP\Reports\Authentication\AUTH-BATCH-003-R1-CONSOLIDATED-REPORT.md`.
+
+## `AUTH-PASS-001` — Consolidated authentication Database and Backend (24 December 2026)
+
+- All actionable Database and Backend items from Batches 1 to 3 closed: mobile invitation disclosure, platform case cancellation, administrator invitation resend authority, SMS wording.
+- No new migration; `0053` unchanged and still a candidate; `school_erp_dev` stays at `0051`.
+- Outstanding items: Frontend (Pass 2), independent assessment and hardening (Pass 3), live providers. Register in the report.
+- Evidence: `D:\School-ERP\Reports\Authentication\AUTH-PASS-001-CONSOLIDATED-REPORT.md`.

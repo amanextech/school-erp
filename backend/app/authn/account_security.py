@@ -8,6 +8,7 @@ notices. Functions that change data run inside the caller's ``service_transactio
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import re
@@ -24,8 +25,10 @@ from sqlalchemy.orm import Session
 from app.audit.denials import record_auth_security_event
 from app.audit.events import platform_event
 from app.audit.models import DENIED, SUCCESS, PlatformAuditEvent
+from app.authn import outbox
 from app.authn.contracts import SecurityNoticeSender
 from app.authn.models import (
+    AccountRecoveryCase,
     AuthSession,
     ContactLinkChallenge,
     EmailOtpChallenge,
@@ -154,7 +157,13 @@ def _execution_identity() -> dict[str, str]:
     identifies a person only where each operator has their own host account.
     """
     if os.name == "nt":
-        user = os.getlogin()
+        # Asked of Windows for this process's token: works without a console or an
+        # interactive logon, and unlike the USERNAME variable a caller cannot set it.
+        buffer = ctypes.create_unicode_buffer(257)
+        size = ctypes.c_ulong(len(buffer))
+        if not ctypes.windll.advapi32.GetUserNameW(buffer, ctypes.byref(size)):
+            raise ctypes.WinError()
+        user = buffer.value
     else:
         import pwd
 
@@ -193,9 +202,19 @@ def record_revocation_attempt(
     )
 
 
+def _record_refused_revocation(session: Session, *, user_id: int | None, incident: str) -> None:
+    """Record a refused or failed attempt. A malformed reference is stored as INVALID only."""
+    try:
+        with service_transaction(session):
+            record_revocation_attempt(session, user_id=user_id, incident=incident, outcome=DENIED)
+    except Exception as error:  # noqa: BLE001 - the original failure is what matters
+        logger.error("a failed revocation could not be recorded: %s", type(error).__name__)
+
+
 def _audited_revocation(session: Session, *, user_id: int | None, incident: str, work):
     """Revoke and record in one transaction; a failed attempt is recorded on its own."""
     if not _INCIDENT_REFERENCE.match(incident):
+        _record_refused_revocation(session, user_id=user_id, incident=incident)
         raise InvalidInput("The incident reference must be 1 to 80 letters, digits or . _ / -")
     try:
         with service_transaction(session):
@@ -204,11 +223,7 @@ def _audited_revocation(session: Session, *, user_id: int | None, incident: str,
                 session, user_id=user_id, incident=incident, outcome=SUCCESS, counts=counts
             )
     except Exception:
-        try:
-            with service_transaction(session):
-                record_revocation_attempt(session, user_id=user_id, incident=incident, outcome=DENIED)
-        except Exception as error:  # noqa: BLE001 - the original failure is what matters
-            logger.error("a failed revocation could not be recorded: %s", type(error).__name__)
+        _record_refused_revocation(session, user_id=user_id, incident=incident)
         raise
     return counts
 
@@ -270,6 +285,15 @@ def supersede_recovery_tokens(session: Session, *, user_id: int) -> int:
     )
     for row in rows:
         row.status = "SUPERSEDED"
+    # An open assisted-recovery case is an outstanding recovery credential too.
+    session.execute(
+        update(AccountRecoveryCase)
+        .where(
+            AccountRecoveryCase.user_id == user_id,
+            AccountRecoveryCase.status.in_(("REQUESTED", "VERIFIED", "APPROVED")),
+        )
+        .values(status="CANCELLED")
+    )
     return len(rows)
 
 
@@ -304,6 +328,7 @@ class SecurityNotice:
     user_id: int
     event: str
     destination: str = field(repr=False)
+    outbox_id: int | None = None
 
 
 def verified_destinations(account: UserAccount) -> list[tuple[str, str]]:
@@ -332,8 +357,16 @@ def queue_notices(
             account,
             changes={"notice": event, "channel": channel},
         )
+        outbox_id = outbox.enqueue(
+            session,
+            kind="SECURITY_NOTICE",
+            channel=channel,
+            event=event,
+            destination=destination,
+            user_id=account.id,
+        )
         if notices is not None:
-            notices.append(SecurityNotice(channel, account.id, event, destination))
+            notices.append(SecurityNotice(channel, account.id, event, destination, outbox_id))
 
 
 @authority_operation
@@ -344,17 +377,13 @@ def dispatch_security_notices(
     email_adapter: object | None,
     sms_adapter: object | None,
 ) -> None:
-    """Hand committed notices to a capable adapter and audit the outcome. Never raises."""
+    """Send committed notices now and audit the outcome; a drain retries what fails."""
     for notice in notices:
-        adapter = email_adapter if notice.channel == "EMAIL" else sms_adapter
-        outcome = "NOT_CONFIGURED"
-        if isinstance(adapter, SecurityNoticeSender):
-            try:
-                outcome = adapter.send_security_notice(
-                    destination=notice.destination, notice=notice.event
-                ).status
-            except Exception:  # noqa: BLE001 - the change already committed
-                outcome = "EXCEPTION"
+        outcome = outbox.deliver(
+            session, notice.outbox_id, email_adapter=email_adapter, sms_adapter=sms_adapter
+        )
+        if outcome is None:  # already claimed or sent by a drain
+            continue
         with service_transaction(session):
             account = session.get(UserAccount, notice.user_id)
             if account is not None:

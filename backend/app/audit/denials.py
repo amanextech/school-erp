@@ -227,8 +227,12 @@ def record_refusal(
         "support_grant_id": context.grant_id if kind is SupportContext else None,
         "correlation_id": context.correlation_id if known else str(uuid.uuid4()),
     }
-    bind = session.get_bind()
-    engine = getattr(bind, "engine", bind)
+    try:
+        bind = session.get_bind()
+        engine = getattr(bind, "engine", bind)
+    except Exception as error:  # as below: recording never replaces the refusal
+        logger.error("A security event could not be recorded: %s", type(error).__name__)
+        return
 
     def write(suppressed_before: int, anonymous: bool = False) -> bool:
         row = values | {"suppressed_before": suppressed_before}
@@ -357,8 +361,12 @@ def record_auth_security_event(
     """Record a privacy-safe authentication security event on an isolated connection."""
     if outcome not in (SUCCESS, DENIED):
         raise ValueError("outcome must be SUCCESS or DENIED.")
-    bind = session.get_bind()
-    engine = getattr(bind, "engine", bind)
+    try:
+        bind = session.get_bind()
+        engine = getattr(bind, "engine", bind)
+    except Exception as error:  # as below: recording never replaces the refusal
+        logger.error("A security event could not be recorded: %s", type(error).__name__)
+        return
 
     def write(suppressed_before: int, anonymous: bool = False) -> bool:
         try:

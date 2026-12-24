@@ -126,6 +126,15 @@ class SecurityNoticeResult:
 
 
 @runtime_checkable
+class AccountActivationSender(Protocol):
+    """Optional capability of an email adapter: send a first-time activation (AUTH-033)."""
+
+    def send_activation(
+        self, *, email: str, activation_token: str, otp_code: str, expires_in_seconds: int
+    ) -> EmailDeliveryResult: ...
+
+
+@runtime_checkable
 class SecurityNoticeSender(Protocol):
     """Optional capability of an email or SMS adapter: tell a contact its account changed.
 

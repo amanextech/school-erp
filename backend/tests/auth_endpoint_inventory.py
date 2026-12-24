@@ -81,6 +81,21 @@ ENDPOINTS: dict[str, Endpoint] = {
     "POST /api/v1/auth/password/reset": _public(
         rate="password_reset", body="PasswordResetIn", sensitive="RECOVERY"
     ),
+    "POST /api/v1/auth/activation/start": _public(
+        turnstile="REGISTER", rate="password_forgot", body="ActivationStartIn", sensitive="CODE_DELIVERY"
+    ),
+    "POST /api/v1/auth/activation/complete": _public(
+        rate="password_reset", body="ActivationCompleteIn", sensitive="ACCOUNT_CREATION"
+    ),
+    "POST /api/v1/auth/password/recovery/verify": _public(
+        rate="password_reset", body="RecoveryCodeVerifyIn", sensitive="RECOVERY"
+    ),
+    "POST /api/v1/auth/recovery/assisted/request": _public(
+        turnstile="PASSWORD_RECOVERY", rate="password_forgot", body="AssistedRecoveryRequestIn", sensitive="RECOVERY"
+    ),
+    "POST /api/v1/auth/recovery/assisted/complete": _public(
+        rate="password_reset", body="AssistedRecoveryCompleteIn", sensitive="RECOVERY"
+    ),
     "GET /api/v1/auth/session": _read(),
     "GET /api/v1/auth/csrf": _read(),
     "GET /api/v1/auth/me": _read(),
@@ -127,6 +142,9 @@ ENDPOINTS: dict[str, Endpoint] = {
         "SESSION_IF_COOKIE", rate="invitation_check", body="InvitationTokenIn"
     ),
     "GET /api/v1/invitations/mine": _read(),
+    "POST /api/v1/invitations/{invitation_id}/mobile-code": _session(
+        rate="contact_link", body="InvitationAcceptMineIn", sensitive="MEMBERSHIP"
+    ),
     "POST /api/v1/invitations/{invitation_id}/accept": _session(sensitive="MEMBERSHIP"),
     "POST /api/v1/invitations/accept": _session(body="InvitationTokenIn", sensitive="MEMBERSHIP"),
 }

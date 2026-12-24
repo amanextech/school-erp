@@ -480,6 +480,7 @@ def invite_member(
         actor_user_id=auth_session.user_id,
         organization_id=organization_id,
         invited_email=payload.invited_email,
+        invited_mobile=payload.invited_mobile,
         role_id=payload.role_id,
         scope_type=ScopeType(payload.scope_type),
         school_id=payload.school_id,
@@ -507,6 +508,26 @@ def revoke_member_invitation(
         correlation_id=str(uuid.uuid4()),
     )
     return SuperAdminInvitationOut.model_validate(revoked)
+
+
+@router.post(
+    "/{organization_id}/members/invitations/{invitation_id}/notify",
+    response_model=SuperAdminInvitationOut,
+)
+def resend_member_invitation(
+    organization_id: int,
+    invitation_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> SuperAdminInvitationOut:
+    invitation = member_service.resend_member_invitation_for_user(
+        authority_session,
+        actor_user_id=auth_session.user_id,
+        organization_id=organization_id,
+        invitation_id=invitation_id,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return SuperAdminInvitationOut.model_validate(invitation)
 
 
 @router.get("/{organization_id}/members/{membership_id}", response_model=MemberOut)

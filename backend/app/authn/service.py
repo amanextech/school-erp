@@ -7,7 +7,7 @@ email delivery are implemented here (deferred to M1B-B+).
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
@@ -22,6 +22,10 @@ from app.authn.contracts import (
     VerifiedPasswordIdentity,
 )
 from app.authn.models import AuthSession, ExternalIdentity, PasswordCredential, UserInvitation
+from app.authn.config import mobile_otp_enabled
+from app.authn.otp import attempt_challenge_verification
+from app.authn.outbox import enqueue_invitation, recent_invitation_notices
+from app.authn.phones import normalize_mobile_number
 from app.authn.policy import SessionPolicy
 from app.authn.tokens import generate_token, hash_token
 from app.authz.clock import current_marks
@@ -36,6 +40,7 @@ from app.authz.models import (
     UserAccount,
 )
 from app.authz.permissions import SCHOOL_APPLICABLE, SUPER_ADMIN_ROLE_CODE
+from app.authz.service import holds_administrator_role
 from app.db.columns import UTC_NOW
 from app.db.transaction import authority_operation, service_transaction
 from app.errors import AccessDenied, ConcurrentUpdate, Conflict, InvalidInput, NotFound, ServiceError
@@ -569,7 +574,8 @@ def revoke_all_user_sessions(
 
 
 def _check_staff_invitation_recipient(
-    session: Session, organization_id: int, email: str, now: datetime, school_id: int | None,
+    session: Session, organization_id: int, account_match, invitation_match,
+    now: datetime, school_id: int | None,
 ) -> None:
     """Run under the organization lock used by issuance and acceptance."""
     existing_member = session.scalar(
@@ -578,7 +584,7 @@ def _check_staff_invitation_recipient(
         .where(
             OrganizationMembership.organization_id == organization_id,
             OrganizationMembership.membership_status != REVOKED,
-            func.lower(UserAccount.login_email) == email,
+            account_match,
         )
         .limit(1)
     )
@@ -588,7 +594,7 @@ def _check_staff_invitation_recipient(
             UserInvitation.organization_id == organization_id,
             UserInvitation.status == PENDING,
             UserInvitation.expires_at > now,
-            func.lower(UserInvitation.invited_email) == email,
+            invitation_match,
         )
         .limit(1)
     )
@@ -603,13 +609,23 @@ def _check_staff_invitation_recipient(
         raise Conflict("A pending invitation already exists for this email.")
 
 
+def invitation_contact(email: object, mobile: object) -> tuple[str | None, str | None]:
+    """``(email, None)`` or ``(None, mobile)``; exactly one must be given."""
+    if (email is None) == (mobile is None):
+        raise InvalidInput("Give either invited_email or invited_mobile.")
+    if email is not None:
+        return email_value(email).lower(), None
+    return None, normalize_mobile_number(mobile)
+
+
 @authority_operation
 @guarded("invitation.create", errors=(ServiceError,))
 def create_invitation(
     session: Session,
     context: AuthContext,
     *,
-    invited_email: str,
+    invited_email: str | None = None,
+    invited_mobile: str | None = None,
     role_id: int,
     scope_type: ScopeType,
     school_id: int | None = None,
@@ -624,7 +640,19 @@ def create_invitation(
     if (scope_type is ScopeType.SCHOOL) != (school_id is not None):
         raise InvalidInput("SCHOOL scope requires school_id; TENANT scope takes none.")
 
-    normalized_email = email_value(invited_email).lower()
+    normalized_email, normalized_mobile = invitation_contact(invited_email, invited_mobile)
+    if normalized_mobile is not None:
+        # A number proves less than an address (it can be reassigned), so it is offered
+        # only for ordinary school staff, and only where mobile codes are allowed at all.
+        if not mobile_otp_enabled():
+            raise Conflict("Mobile invitations are not available.")
+        if not ordinary_staff or scope_type is not ScopeType.SCHOOL:
+            raise Conflict("Mobile invitations are only for school staff roles.")
+        account_match = UserAccount.verified_mobile == normalized_mobile
+        invitation_match = UserInvitation.invited_mobile == normalized_mobile
+    else:
+        account_match = func.lower(UserAccount.login_email) == normalized_email
+        invitation_match = func.lower(UserInvitation.invited_email) == normalized_email
     expires_utc = instant_value(expires_at, "expires_at")
     plaintext, digest = generate_token()
 
@@ -643,7 +671,7 @@ def create_invitation(
         if session.scalar(
             select(PlatformOperator.id)
             .join(UserAccount, UserAccount.id == PlatformOperator.user_id)
-            .where(func.lower(UserAccount.login_email) == normalized_email)
+            .where(account_match)
             .limit(1)
         ):
             raise Conflict("Platform operator accounts cannot be invited to an organization.")
@@ -700,11 +728,14 @@ def create_invitation(
             raise AccessDenied("Inviter has no active membership.")
 
         if ordinary_staff:
-            _check_staff_invitation_recipient(session, context.organization_id, normalized_email, now, school_id)
+            _check_staff_invitation_recipient(
+                session, context.organization_id, account_match, invitation_match, now, school_id
+            )
 
         invitation = UserInvitation(
             organization_id=context.organization_id,
             invited_email=normalized_email,
+            invited_mobile=normalized_mobile,
             role_id=role_id,
             scope_type=scope_type.value,
             school_id=school_id,
@@ -715,6 +746,7 @@ def create_invitation(
         )
         session.add(invitation)
         session.flush()
+        enqueue_invitation(session, invitation)
         tenant_event(
             session,
             context,
@@ -732,6 +764,50 @@ def create_invitation(
             school_id=school_id,
         )
     return invitation, plaintext
+
+
+INVITATION_NOTICE_COOLDOWN = timedelta(minutes=5)
+INVITATION_NOTICE_LIMIT = 5
+
+
+@authority_operation
+@guarded("invitation.notify", errors=(ServiceError,))
+def resend_invitation_notice(
+    session: Session, context: AuthContext, *, invitation_id: int
+) -> UserInvitation:
+    """AUTH-033: announce a pending invitation again, within limits."""
+    if type(context) is not AuthContext:
+        raise AccessDenied("Only a tenant user can resend invitations.")
+    with service_transaction(session):
+        lock_organization(session, context.organization_id, exclusive=True)
+        invitation = session.scalar(
+            select(UserInvitation)
+            .where(
+                UserInvitation.organization_id == context.organization_id,
+                UserInvitation.id == invitation_id,
+            )
+            .with_for_update()
+        )
+        access = durable_access(session, context)
+        _require_invitation_authority(access, invitation.school_id if invitation else None)
+        if invitation is None:
+            raise NotFound("Invitation not found.")
+        now = _db_now(session)
+        if invitation.status != PENDING or invitation.expires_at <= now:
+            raise Conflict("Only a pending invitation can be sent again.")
+        role = session.get(Role, invitation.role_id)
+        if role.is_system_role and not holds_administrator_role(
+            session, context.organization_id, context.actor_user_id
+        ):
+            raise AccessDenied("Only a Trust Super Administrator can send this again.")
+        total, recent = recent_invitation_notices(
+            session, invitation.id, now - INVITATION_NOTICE_COOLDOWN
+        )
+        if recent or total >= INVITATION_NOTICE_LIMIT:
+            raise Conflict("This invitation was sent recently. Try again later.")
+        enqueue_invitation(session, invitation, total)
+        tenant_event(session, context, "invitation.resent", invitation)
+    return invitation
 
 
 @authority_operation
@@ -792,9 +868,44 @@ def accept_invitation(
     )
 
 
+def _consume_invitation_code(
+    session: Session,
+    *,
+    invitation_id: int,
+    accepting_user_id: int,
+    auth_session: AuthSession | None,
+    mobile_code: str | None,
+    consume: bool = True,
+) -> str | None:
+    """For a mobile invitation, the number proven now by a code sent to it, else ``None``.
+
+    Committed on its own so that a wrong code is counted even though acceptance is refused.
+    """
+    if not mobile_code or auth_session is None or not mobile_otp_enabled():
+        return None
+    with service_transaction(session):
+        number = session.scalar(
+            select(UserInvitation.invited_mobile)
+            .join(UserAccount, UserAccount.verified_mobile == UserInvitation.invited_mobile)
+            .where(UserInvitation.id == invitation_id, UserAccount.id == accepting_user_id)
+        )
+        if number is None:
+            return None
+        matched, _ = attempt_challenge_verification(
+            session, mobile_number=number, otp_code=mobile_code.strip(), purpose="INVITATION",
+            user_id=accepting_user_id, session_id=auth_session.id, consume=consume,
+        )
+    return number if matched else None
+
+
 @authority_operation
 def accept_invitation_by_id(
-    session: Session, *, invitation_id: int, accepting_user_id: int
+    session: Session,
+    *,
+    invitation_id: int,
+    accepting_user_id: int,
+    auth_session: AuthSession | None = None,
+    mobile_code: str | None = None,
 ) -> tuple[UserInvitation, OrganizationMembership, RoleAssignment]:
     """Accept an invitation addressed to the caller's own verified email.
 
@@ -803,8 +914,13 @@ def accept_invitation_by_id(
     the signed-in account. Anyone else, including an account that merely *entered* the
     address, is refused with the same uniform error as an invalid token.
     """
+    proven = _consume_invitation_code(
+        session, invitation_id=invitation_id, accepting_user_id=accepting_user_id,
+        auth_session=auth_session, mobile_code=mobile_code,
+    )
     return _accept_invitation(
-        session, UserInvitation.id == invitation_id, accepting_user_id, addressed_id=invitation_id
+        session, UserInvitation.id == invitation_id, accepting_user_id,
+        addressed_id=invitation_id, proven_mobile=proven,
     )
 
 
@@ -815,10 +931,41 @@ def list_invitations_for_user(session: Session, user_id: int) -> list[dict]:
     see that an organization invited it; nothing else about the organization is returned.
     """
     user = session.scalar(select(UserAccount).where(UserAccount.id == user_id))
-    if user is None or user.email_verified_at is None or user.login_email is None:
+    if user is None:
+        return []
+    mine = []
+    if user.email_verified_at is not None and user.login_email is not None:
+        mine.append(func.lower(UserInvitation.invited_email) == user.login_email.lower())
+    if user.verified_mobile is not None and mobile_otp_enabled():
+        mine.append(UserInvitation.invited_mobile == user.verified_mobile)
+    if not mine:
         return []
     now = _db_now(session)
-    rows = session.execute(
+    out = []
+    for invitation, organization, role in session.execute(
+        _invitations_with_context()
+        .where(or_(*mine))
+        .order_by(UserInvitation.id.desc())
+        .limit(50)
+    ).all():
+        view = _invitation_view(invitation, organization, role, now)
+        if invitation.invited_mobile is not None:
+            # Holding the number on file proves nothing today. Until a code sent to it is
+            # entered, say only that something is waiting; show nothing that names anyone.
+            if view["state"] != "AVAILABLE":
+                continue
+            view = {
+                "id": invitation.id,
+                "expires_at": invitation.expires_at,
+                "state": view["state"],
+                "requires_mobile_code": True,
+            }
+        out.append(view)
+    return out
+
+
+def _invitations_with_context():
+    return (
         select(UserInvitation, Organization, Role)
         .join(Organization, Organization.id == UserInvitation.organization_id)
         .join(
@@ -826,34 +973,66 @@ def list_invitations_for_user(session: Session, user_id: int) -> list[dict]:
             (Role.organization_id == UserInvitation.organization_id)
             & (Role.id == UserInvitation.role_id),
         )
-        .where(func.lower(UserInvitation.invited_email) == user.login_email.lower())
-        .order_by(UserInvitation.id.desc())
-        .limit(50)
-    ).all()
-    out = []
-    for invitation, organization, role in rows:
-        if invitation.status == PENDING and invitation.expires_at <= now:
-            state = "EXPIRED"
-        elif invitation.status == PENDING and organization.status != ACTIVE:
-            state = "ORGANIZATION_INACTIVE"
-        elif invitation.status == PENDING:
-            state = "AVAILABLE"
-        else:
-            state = invitation.status  # ACCEPTED or REVOKED
-        out.append(
-            {
-                "id": invitation.id,
-                "organization_id": organization.id,
-                "organization_name": organization.display_name,
-                "role_name": role.display_name,
-                "is_super_admin": role.is_system_role,
-                "scope_type": invitation.scope_type,
-                "school_id": invitation.school_id,
-                "expires_at": invitation.expires_at,
-                "state": state,
-            }
-        )
-    return out
+    )
+
+
+def _invitation_view(invitation, organization, role, now) -> dict:
+    if invitation.status == PENDING and invitation.expires_at <= now:
+        state = "EXPIRED"
+    elif invitation.status == PENDING and organization.status != ACTIVE:
+        state = "ORGANIZATION_INACTIVE"
+    elif invitation.status == PENDING:
+        state = "AVAILABLE"
+    else:
+        state = invitation.status  # ACCEPTED or REVOKED
+    return {
+        "id": invitation.id,
+        "organization_id": organization.id,
+        "organization_name": organization.display_name,
+        "role_name": role.display_name,
+        "is_super_admin": role.is_system_role,
+        "scope_type": invitation.scope_type,
+        "school_id": invitation.school_id,
+        "expires_at": invitation.expires_at,
+        "state": state,
+        "requires_mobile_code": invitation.invited_mobile is not None,
+    }
+
+
+@authority_operation
+def reveal_mobile_invitation(
+    session: Session,
+    *,
+    invitation_id: int,
+    accepting_user_id: int,
+    auth_session: AuthSession,
+    mobile_code: str,
+) -> dict:
+    """What a mobile invitation is for, once a fresh code proves the invited number.
+
+    The code is not used up: accepting still needs it, in the same session.
+    """
+    proven = _consume_invitation_code(
+        session, invitation_id=invitation_id, accepting_user_id=accepting_user_id,
+        auth_session=auth_session, mobile_code=mobile_code, consume=False,
+    )
+    view = None
+    if proven is not None:
+        with service_transaction(session):
+            now = _db_now(session)
+            row = session.execute(
+                _invitations_with_context().where(
+                    UserInvitation.id == invitation_id,
+                    UserInvitation.invited_mobile == proven,
+                    UserInvitation.status == PENDING,
+                    UserInvitation.expires_at > now,
+                )
+            ).one_or_none()
+            if row is not None:
+                view = _invitation_view(*row, now)
+    if view is None:
+        raise AccessDenied("Invitation is invalid or unavailable.")
+    return view
 
 
 def _require_invitation_authority(access: Access, school_id: int | None) -> None:
@@ -915,27 +1094,35 @@ def _revalidate_invitation_issuer(session: Session, invitation: UserInvitation, 
 
 
 def _accept_invitation(
-    session: Session, selector, accepting_user_id: int, *, addressed_id: int | None = None
+    session: Session, selector, accepting_user_id: int, *, addressed_id: int | None = None,
+    proven_mobile: str | None = None,
 ) -> tuple[UserInvitation, OrganizationMembership, RoleAssignment]:
     with service_transaction(session):
         if addressed_id is not None:
             # Before locking anything, so another person's invitation id reveals nothing.
             owner = session.scalar(select(UserAccount).where(UserAccount.id == accepting_user_id))
             addressed = session.scalar(
-                select(func.lower(UserInvitation.invited_email)).where(
-                    UserInvitation.id == addressed_id
-                )
+                select(UserInvitation).where(UserInvitation.id == addressed_id)
             )
-            if (
-                owner is None
-                or owner.email_verified_at is None
-                or owner.login_email is None
-                or addressed != owner.login_email.lower()
-            ):
+            if addressed is None or owner is None:
+                mine = False
+            elif addressed.invited_mobile is not None:
+                mine = proven_mobile == addressed.invited_mobile == owner.verified_mobile
+            else:
+                mine = (
+                    owner.email_verified_at is not None
+                    and owner.login_email is not None
+                    and addressed.invited_email.lower() == owner.login_email.lower()
+                )
+            if not mine:
                 raise AccessDenied("Invitation is invalid or unavailable.")
-        org_id = session.scalar(select(UserInvitation.organization_id).where(selector))
-        if org_id is None:
+        found = session.execute(
+            select(UserInvitation.organization_id, UserInvitation.invited_mobile).where(selector)
+        ).one_or_none()
+        # A token alone says nothing about a mobile invitation, not even the Trust's state.
+        if found is None or (found[1] is not None and found[1] != proven_mobile):
             raise AccessDenied("Invitation is invalid or unavailable.")
+        org_id = found[0]
 
         org = lock_organization(session, org_id, exclusive=True)
         if org is None or org.status != ACTIVE:
@@ -948,10 +1135,15 @@ def _accept_invitation(
             raise AccessDenied("Invitation is invalid or unavailable.")
 
         user = _require_eligible_user(session, accepting_user_id)
-        if user.email_verified_at is None or user.login_email is None:
-            raise AccessDenied("A verified email address is required to accept an invitation.")
-        if user.login_email.lower() != invitation.invited_email.lower():
-            raise AccessDenied("Invitation is invalid or unavailable.")
+        if invitation.invited_mobile is not None:
+            # A token alone never accepts a mobile invitation: the number must be proven now.
+            if proven_mobile != invitation.invited_mobile or user.verified_mobile != proven_mobile:
+                raise AccessDenied("Invitation is invalid or unavailable.")
+        else:
+            if user.email_verified_at is None or user.login_email is None:
+                raise AccessDenied("A verified email address is required to accept an invitation.")
+            if user.login_email.lower() != invitation.invited_email.lower():
+                raise AccessDenied("Invitation is invalid or unavailable.")
         if _is_platform_operator(session, accepting_user_id):
             raise AccessDenied("Platform operator accounts cannot join tenant organizations.")
 

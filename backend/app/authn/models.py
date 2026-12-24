@@ -133,12 +133,15 @@ class UserInvitation(Tracked, Base):
             name="inviter",
         ),
         Index("ix_user_invitation_org_status", "organization_id", "status"),
+        CheckConstraint("(invited_email IS NULL) <> (invited_mobile IS NULL)", name="one_contact"),
         Index("ix_user_invitation_email", "organization_id", "invited_email"),
         TABLE_OPTIONS,
     )
 
     organization_id: Mapped[int] = mapped_column(ID, ForeignKey("organization.id"))
-    invited_email: Mapped[str] = mapped_column(String(254))
+    # Exactly one of the two: who the invitation is for.
+    invited_email: Mapped[str | None] = mapped_column(String(254))
+    invited_mobile: Mapped[str | None] = mapped_column(String(20))
     role_id: Mapped[int] = mapped_column(ID)
     scope_type: Mapped[str] = mapped_column(STATUS)
     school_id: Mapped[int | None] = mapped_column(ID)
@@ -224,7 +227,8 @@ class MobileOtpChallenge(Tracked, Base):
             name="status",
         ),
         CheckConstraint(
-            "purpose IN ('REGISTRATION', 'LOGIN', 'REAUTH', 'PASSWORD_CHANGE')", name="purpose"
+            "purpose IN ('REGISTRATION', 'LOGIN', 'REAUTH', 'PASSWORD_CHANGE', 'INVITATION')",
+            name="purpose"
         ),
         CheckConstraint("(status = 'CONSUMED') = (consumed_at IS NOT NULL)", name="consumed"),
         CheckConstraint("expires_at > created_at", name="period"),
@@ -234,7 +238,8 @@ class MobileOtpChallenge(Tracked, Base):
             "(purpose = 'REGISTRATION' AND registration_intent_id IS NOT NULL AND user_id IS NULL"
             " AND session_id IS NULL)"
             " OR (purpose = 'LOGIN' AND registration_intent_id IS NULL AND session_id IS NULL)"
-            " OR (purpose IN ('REAUTH', 'PASSWORD_CHANGE') AND registration_intent_id IS NULL"
+            " OR (purpose IN ('REAUTH', 'PASSWORD_CHANGE', 'INVITATION')"
+            " AND registration_intent_id IS NULL"
             " AND user_id IS NOT NULL AND session_id IS NOT NULL)",
             name="purpose_binding",
         ),
@@ -375,6 +380,7 @@ class PasswordRecoveryToken(Tracked, Base):
         CheckConstraint("channel IN ('EMAIL', 'SMS')", name="channel"),
         CheckConstraint("(status = 'CONSUMED') = (consumed_at IS NOT NULL)", name="consumed"),
         CheckConstraint("expires_at > created_at", name="period"),
+        CheckConstraint("method IN ('LINK', 'CODE')", name="method"),
         Index("ix_password_recovery_user_status", "user_id", "status"),
         Index("ix_password_recovery_expires", "expires_at"),
         TABLE_OPTIONS,
@@ -387,6 +393,13 @@ class PasswordRecoveryToken(Tracked, Base):
     expires_at: Mapped[datetime] = mapped_column(INSTANT)
     cooldown_until: Mapped[datetime] = mapped_column(INSTANT)
     consumed_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    # AUTH-034: a CODE recovery becomes a short-lived reset token once its code is proved.
+    method: Mapped[str] = mapped_column(STATUS, default="LINK", server_default="LINK")
+    otp_salt: Mapped[str | None] = mapped_column(String(64))
+    otp_hmac: Mapped[bytes | None] = mapped_column(TOKEN_HASH)
+    attempts_used: Mapped[int] = mapped_column(
+        INTEGER(unsigned=True), default=0, server_default="0"
+    )
 
 
 class ContactLinkChallenge(Tracked, Base):
@@ -419,3 +432,106 @@ class ContactLinkChallenge(Tracked, Base):
     max_attempts: Mapped[int] = mapped_column(INTEGER(unsigned=True), default=5)
     expires_at: Mapped[datetime] = mapped_column(INSTANT)
     consumed_at: Mapped[datetime | None] = mapped_column(INSTANT)
+
+
+class TransactionalOutbox(Tracked, Base):
+    """AUTH-032: a durable message that carries no code, link or password."""
+
+    __tablename__ = "transactional_outbox"
+    __table_args__ = (
+        UniqueConstraint("dedupe_key", name="uq_transactional_outbox_dedupe_key"),
+        CheckConstraint("kind IN ('SECURITY_NOTICE', 'INVITATION', 'ALERT')", name="kind"),
+        CheckConstraint("channel IN ('EMAIL', 'SMS')", name="channel"),
+        CheckConstraint(
+            "status IN ('PENDING', 'SENDING', 'SENT', 'FAILED', 'EXPIRED')", name="status"
+        ),
+        Index("ix_transactional_outbox_due", "status", "next_attempt_at"),
+        TABLE_OPTIONS,
+    )
+
+    kind: Mapped[str] = mapped_column(STATUS)
+    channel: Mapped[str] = mapped_column(STATUS)
+    event: Mapped[str] = mapped_column(String(60))
+    destination: Mapped[str] = mapped_column(String(254))
+    user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    status: Mapped[str] = mapped_column(STATUS, default="PENDING")
+    attempts: Mapped[int] = mapped_column(INTEGER(unsigned=True), default=0)
+    next_attempt_at: Mapped[datetime] = mapped_column(INSTANT)
+    expires_at: Mapped[datetime] = mapped_column(INSTANT)
+    last_outcome: Mapped[str | None] = mapped_column(String(40))
+    dedupe_key: Mapped[str | None] = mapped_column(String(120))
+
+
+class AccountActivation(Tracked, Base):
+    """AUTH-033: proof of control of an invited address, before an account exists."""
+
+    __tablename__ = "account_activation"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_account_activation_token_hash"),
+        CheckConstraint(
+            "status IN ('PENDING', 'CONSUMED', 'EXPIRED', 'SUPERSEDED', 'LOCKED')", name="status"
+        ),
+        CheckConstraint(
+            "(invitation_id IS NULL) <> (operator_invitation_id IS NULL)", name="one_invitation"
+        ),
+        CheckConstraint("(status = 'CONSUMED') = (consumed_at IS NOT NULL)", name="consumed"),
+        CheckConstraint("(email IS NULL) <> (mobile IS NULL)", name="one_contact"),
+        Index("ix_account_activation_email", "email", "status"),
+        Index("ix_account_activation_mobile", "mobile", "status"),
+        TABLE_OPTIONS,
+    )
+
+    invitation_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_invitation.id"))
+    operator_invitation_id: Mapped[int | None] = mapped_column(
+        ID, ForeignKey("platform_operator_invitation.id")
+    )
+    email: Mapped[str | None] = mapped_column(String(254))
+    mobile: Mapped[str | None] = mapped_column(String(20))
+    token_hash: Mapped[bytes] = mapped_column(TOKEN_HASH)
+    otp_salt: Mapped[str] = mapped_column(String(64))
+    otp_hmac: Mapped[bytes] = mapped_column(TOKEN_HASH)
+    status: Mapped[str] = mapped_column(STATUS, default="PENDING")
+    attempts_used: Mapped[int] = mapped_column(INTEGER(unsigned=True), default=0)
+    code_expires_at: Mapped[datetime] = mapped_column(INSTANT)
+    expires_at: Mapped[datetime] = mapped_column(INSTANT)
+    cooldown_until: Mapped[datetime] = mapped_column(INSTANT)
+    consumed_at: Mapped[datetime | None] = mapped_column(INSTANT)
+
+
+class AccountRecoveryCase(Tracked, Base):
+    """AUTH-034: two-person recovery of an account that has no verified contact."""
+
+    __tablename__ = "account_recovery_case"
+    __table_args__ = (
+        UniqueConstraint("case_number", name="uq_account_recovery_case_case_number"),
+        CheckConstraint(
+            "status IN ('REQUESTED', 'VERIFIED', 'APPROVED', 'COMPLETED', 'CANCELLED')",
+            name="status",
+        ),
+        CheckConstraint(
+            "approved_by_user_id IS NULL OR (initiated_by_user_id IS NOT NULL"
+            " AND approved_by_user_id <> initiated_by_user_id AND approved_by_user_id <> user_id)",
+            name="separation",
+        ),
+        CheckConstraint(
+            "initiated_by_user_id IS NULL OR initiated_by_user_id <> user_id", name="not_self"
+        ),
+        CheckConstraint(
+            "status NOT IN ('APPROVED', 'COMPLETED') OR approved_at IS NOT NULL", name="approved"
+        ),
+        Index("ix_account_recovery_case_user", "user_id", "status"),
+        TABLE_OPTIONS,
+    )
+
+    case_number: Mapped[str] = mapped_column(String(12))
+    user_id: Mapped[int] = mapped_column(ID, ForeignKey("user_account.id"))
+    organization_id: Mapped[int | None] = mapped_column(ID, ForeignKey("organization.id"))
+    secret_hash: Mapped[bytes] = mapped_column(TOKEN_HASH)
+    status: Mapped[str] = mapped_column(STATUS, default="REQUESTED")
+    expires_at: Mapped[datetime] = mapped_column(INSTANT)
+    initiated_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    identity_method: Mapped[str | None] = mapped_column(STATUS)
+    evidence_reference: Mapped[str | None] = mapped_column(String(80))
+    approved_by_user_id: Mapped[int | None] = mapped_column(ID, ForeignKey("user_account.id"))
+    approved_at: Mapped[datetime | None] = mapped_column(INSTANT)
+    completed_at: Mapped[datetime | None] = mapped_column(INSTANT)

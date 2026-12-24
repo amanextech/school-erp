@@ -108,7 +108,11 @@ $authorityWrites = [ordered]@{
     mobile_otp_challenge        = '*', 'status, attempts_used, consumed_at, mobile_number, updated_at, row_version'
     email_registration_intent   = '*', 'status, completed_at, completed_user_id, otp_challenge_id, first_name, last_name, email, legal_acceptance_json, updated_at, row_version'
     email_otp_challenge         = '*', 'status, attempts_used, consumed_at, email, updated_at, row_version'
-    password_recovery_token     = '*', 'status, consumed_at, updated_at, row_version'
+    password_recovery_token     = '*', 'status, consumed_at, token_hash, expires_at, attempts_used, updated_at, row_version'
+    # AUTH-032 to AUTH-034. No DELETE anywhere.
+    transactional_outbox        = '*', 'status, destination, attempts, next_attempt_at, last_outcome, updated_at, row_version'
+    account_activation          = '*', 'status, attempts_used, consumed_at, updated_at, row_version'
+    account_recovery_case       = '*', 'status, organization_id, expires_at, initiated_by_user_id, identity_method, evidence_reference, approved_by_user_id, approved_at, completed_at, updated_at, row_version'
     contact_link_challenge      = '*', 'status, attempts_used, consumed_at, updated_at, row_version'
     # PRIVACY-LEGAL-001-BE. Published text is never updatable: corrections are new versions.
     legal_document_version      = '*', 'status, effective_from, supersedes_version_id, published_at, published_by_user_id, updated_at, row_version'

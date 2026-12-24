@@ -44,6 +44,9 @@ from app.audit.denials import record_auth_security_event
 from app.audit.models import DENIED, SUCCESS
 from app.audit.repository import MAINTENANCE_ACTION
 from app.authn.models import (
+    AccountActivation,
+    AccountRecoveryCase,
+    TransactionalOutbox,
     ContactLinkChallenge,
     EmailOtpChallenge,
     EmailRegistrationIntent,
@@ -63,6 +66,7 @@ _TARGETS: tuple[tuple[type, str], ...] = (
     (PasswordRecoveryToken, "PENDING"),
     (MobileRegistrationIntent, "PENDING_OTP"),
     (EmailRegistrationIntent, "PENDING_OTP"),
+    (AccountActivation, "PENDING"),
 )
 MAX_BATCH = 5000
 logger = logging.getLogger("school_erp.maintenance")
@@ -186,6 +190,32 @@ def _remove_abandoned_registration_details(
     return removed
 
 
+def _tidy_cases_and_messages(session: Session, *, days: int) -> dict[str, int]:
+    """Cancel lapsed recovery cases; drop the address from long-finished messages."""
+    with service_transaction(session):
+        now = session.scalar(select(UTC_NOW))
+        cancelled = session.execute(
+            update(AccountRecoveryCase)
+            .where(
+                AccountRecoveryCase.status.in_(("REQUESTED", "VERIFIED", "APPROVED")),
+                AccountRecoveryCase.expires_at <= now,
+            )
+            .values(status="CANCELLED", row_version=AccountRecoveryCase.row_version + 1)
+            .execution_options(synchronize_session=False)
+        ).rowcount
+        cleared = session.execute(
+            update(TransactionalOutbox)
+            .where(
+                TransactionalOutbox.status.in_(("SENT", "FAILED", "EXPIRED")),
+                TransactionalOutbox.updated_at <= now - timedelta(days=days),
+                TransactionalOutbox.destination != _REMOVED,
+            )
+            .values(destination=_REMOVED, row_version=TransactionalOutbox.row_version + 1)
+            .execution_options(synchronize_session=False)
+        ).rowcount
+    return {"account_recovery_case": int(cancelled or 0), "outbox_addresses_removed": int(cleared or 0)}
+
+
 @authority_operation
 def run_maintenance(session: Session, *, batch_size: int = 500) -> dict[str, int]:
     """One recorded maintenance run: expiry, then approved removal of abandoned details."""
@@ -194,6 +224,7 @@ def run_maintenance(session: Session, *, batch_size: int = 500) -> dict[str, int
         counts["registration_details_removed"] = _remove_abandoned_registration_details(
             session, days=pii_retention_days(), batch_size=batch_size
         )
+        counts.update(_tidy_cases_and_messages(session, days=pii_retention_days()))
     except Exception as error:
         record_auth_security_event(
             session,
@@ -234,9 +265,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--batch-size", type=int, default=500)
     args = parser.parse_args(argv)
     from app.db.session import get_authority_session_factory
+    from app.authn.config import load_rate_limiter_backend_from_env
+    from app.authn.email_graph import GraphEmailDeliveryAdapter, load_graph_config
+    from app.authn.outbox import drain
+    from app.authn.outbox_worker import enqueue_security_alerts
 
     with get_authority_session_factory()() as session:
         counts = run_maintenance(session, batch_size=args.batch_size)
+        config = load_graph_config()
+        if config is not None:
+            enqueue_security_alerts(session)
+            # The same shared limits as the application; strict environments require them.
+            adapter = GraphEmailDeliveryAdapter(config, limiter=load_rate_limiter_backend_from_env())
+            counts.update(drain(session, email_adapter=adapter, sms_adapter=None))
     for table, count in counts.items():
         print(f"{table}: {count} processed")
     return 0

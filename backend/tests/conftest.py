@@ -244,6 +244,10 @@ ORGANIZATION_TABLES = (
     "email_otp_challenge",
     "auth_session",
     "external_identity",
+    # 0053: before the invitations, organizations and accounts they reference.
+    "account_activation",
+    "account_recovery_case",
+    "transactional_outbox",
     "user_invitation",
     "notification_obligation",
     "recovery_case",

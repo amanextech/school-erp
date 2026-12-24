@@ -65,6 +65,7 @@ CATALOGUE: dict[str, tuple[str, bool]] = {
     "membership.invite_school": ("Invite staff into an assigned school", True),
     "membership.remove_school": ("Remove staff assignments from an assigned school", True),
     "membership.manage": ("Add, suspend and remove members", True),
+    "account_recovery.manage": ("Verify and approve assisted account recovery", True),
     "role.view": ("View roles and who holds them", True),
     "role.manage": ("Define roles and their permissions", True),
     "role.assign": ("Give and withdraw roles, within one's own permissions", True),
@@ -186,7 +187,7 @@ SENSITIVE_DATA_PERMISSIONS = frozenset(
 )
 
 # Exercised only from a person's own roles or overrides, so delegating them is refused.
-INDEPENDENT_ONLY_PERMISSIONS = frozenset({"teaching_assignment.manage"})
+INDEPENDENT_ONLY_PERMISSIONS = frozenset({"teaching_assignment.manage", "account_recovery.manage"})
 
 
 def describe_permission(code: str, governed_by_rule: frozenset[str] = frozenset()) -> dict:

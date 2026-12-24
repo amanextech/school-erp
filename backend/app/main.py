@@ -21,9 +21,12 @@ from app.audit.denials import LIMITER as SUPPRESSED_EVENTS
 from app.audit.denials import record_auth_security_event
 from app.audit.models import DENIED
 from app.authn import maintenance as auth_maintenance
+from app.authn import outbox_worker
+from app.authn.config import mobile_otp_enabled
 from app.db.session import get_authority_session, get_authority_session_factory
 from app.api.auth import auth_router, configure_auth_rate_limiters, invitations_router
 from app.api import legal as legal_api
+from app.api.account_access import router as account_access_router
 from app.api import platform as platform_api
 from app.api.academics import router as academics_router
 from app.api.academic_planning import router as academic_planning_router
@@ -67,6 +70,7 @@ from app.authn.config import (
     validate_production_security_config,
 )
 from app.authn.delivery_capture import build_capture_adapters_from_env
+from app.authn.email_graph import GraphEmailDeliveryAdapter, load_graph_config
 from app.authn.otp import EmailDeliveryError, OtpCooldownError, SmsDeliveryError
 from app.authn.proxy import TrustedProxyConfig
 from app.authn.turnstile import TurnstileConfig, Transport, configure_turnstile
@@ -217,11 +221,22 @@ def create_app(
             if interval
             else None
         )
+        def adapters():
+            sms = getattr(_app.state, "sms_delivery_adapter", None) if mobile_otp_enabled() else None
+            return getattr(_app.state, "email_delivery_adapter", None), sms
+
+        # Retries and alerts need a worker wherever mail is live or maintenance is scheduled.
+        worker = (
+            outbox_worker.start_worker(get_authority_session_factory(), adapters)
+            if interval or getattr(_app.state, "live_email", False)
+            else None
+        )
         try:
             yield
         finally:
-            if stop is not None:
-                stop.set()
+            for event in (stop, worker):
+                if event is not None:
+                    event.set()
             clock.stop()
             await run_in_threadpool(SUPPRESSED_EVENTS.flush, SUPPRESSED_EVENTS.max_pending)
 
@@ -254,6 +269,14 @@ def create_app(
     # PRIVACY-LEGAL-001-BE: production refuses to start with legal acceptance optional.
     legal_activation.validate_configuration()
     capture = build_capture_adapters_from_env()
+    graph_mail = load_graph_config()
+    if graph_mail is not None:
+        if capture is not None:
+            raise SecurityConfigurationError("Capture delivery and live email are both selected.")
+        app.state.email_delivery_adapter = GraphEmailDeliveryAdapter(
+            graph_mail, limiter=effective_backend
+        )
+        app.state.live_email = True
     if capture is not None:
         # Development/test only (refused elsewhere at startup); nothing is sent externally.
         email_capture, sms_capture, outbox = capture
@@ -381,13 +404,14 @@ def create_app(
 
     def _record_rate_limited(request: Request) -> None:
         """AUTH-028: refused bursts on authentication routes leave a security event."""
-        # Path parameters are put back as names: bounded action codes, no identifiers.
-        path = request.url.path
-        for name, value in request.path_params.items():
-            path = path.replace(f"/{value}", f"/{{{name}}}")
-        path = path.removeprefix("/api/v1/")
-        if not path.startswith(("auth/", "invitations/")):
+        # The route's own template names the event: bounded action codes, no identifiers.
+        requested = request.url.path.removeprefix("/api/v1/")
+        if not requested.startswith(("auth/", "invitations/")):
             return
+        template = getattr(request.scope.get("route"), "path", "")
+        path = template.removeprefix("/api/v1").removeprefix("/")
+        if not path.startswith(("auth/", "invitations/")):
+            path = f"{requested.split('/', 1)[0]}/unmatched"
         provider = app.dependency_overrides.get(get_authority_session, get_authority_session)
         try:
             generator = provider()
@@ -461,6 +485,7 @@ def create_app(
 
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(invitations_router, prefix="/api/v1")
+    app.include_router(account_access_router, prefix="/api/v1")
     app.include_router(organizations_router, prefix="/api/v1")
     app.include_router(rbac_overrides_router, prefix="/api/v1")
     app.include_router(rbac_delegations_router, prefix="/api/v1")

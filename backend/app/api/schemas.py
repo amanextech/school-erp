@@ -335,7 +335,8 @@ class SuperAdminInvitationOut(BaseModel):
 
     id: int
     organization_id: int
-    invited_email: str
+    invited_email: str | None = None
+    invited_mobile: str | None = None
     role_id: int
     scope_type: str
     status: str
@@ -382,7 +383,9 @@ class MemberListOut(BaseModel):
 class MemberInviteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    invited_email: str
+    # Exactly one. A mobile number is accepted only for a school staff role.
+    invited_email: str | None = None
+    invited_mobile: str | None = Field(default=None, max_length=20)
     role_id: int = Field(ge=1)
     scope_type: Literal["TENANT", "SCHOOL"] = "TENANT"
     school_id: int | None = None
@@ -704,17 +707,22 @@ class InvitationCheckOut(BaseModel):
 
 
 class MyInvitationOut(BaseModel):
-    """An invitation addressed to the caller's verified email."""
+    """An invitation addressed to the caller's verified email, or to their mobile number.
+
+    A mobile invitation carries only id, expiry and state until a fresh code is given.
+    """
 
     id: int
-    organization_id: int
-    organization_name: str
-    role_name: str
-    is_super_admin: bool
-    scope_type: str
+    organization_id: int | None = None
+    organization_name: str | None = None
+    role_name: str | None = None
+    is_super_admin: bool = False
+    scope_type: str | None = None
     school_id: int | None = None
     expires_at: datetime
     state: str  # AVAILABLE | EXPIRED | REVOKED | ACCEPTED | ORGANIZATION_INACTIVE
+    # A mobile invitation is accepted with a code sent to the number.
+    requires_mobile_code: bool = False
 
 
 class MyInvitationListOut(BaseModel):
@@ -931,6 +939,8 @@ class PasswordForgotIn(BaseModel):
     identifier: str = Field(min_length=1, max_length=254)
     # Which verified contact should receive the recovery message; default is email first.
     channel: Literal["EMAIL", "SMS"] | None = None
+    # CODE sends a one-time code to verify at /auth/password/recovery/verify.
+    method: Literal["LINK", "CODE"] = "LINK"
 
 
 class PasswordForgotOut(BaseModel):
@@ -1058,6 +1068,12 @@ class ContactLinkOtpOut(BaseModel):
 
 
 class ContactStatusOut(BaseModel):
+    reauthentication_methods: list[Literal["PASSWORD", "EMAIL_OTP", "SMS_OTP"]] = Field(
+        default_factory=list
+    )
+    password_change_methods: list[Literal["CURRENT_PASSWORD", "EMAIL_OTP"]] = Field(
+        default_factory=list
+    )
     has_password: bool = False
     has_verified_email: bool
     masked_email: str | None = None
@@ -1200,3 +1216,116 @@ class ApprovalRequestListOut(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class RecoveryCodeVerifyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    identifier: str = Field(min_length=1, max_length=254)
+    otp_code: str = Field(min_length=6, max_length=6)
+
+
+class RecoveryCodeVerifyOut(BaseModel):
+    reset_token: str
+    expires_in_seconds: int
+
+
+class ActivationStartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Exactly one: the invited address or the invited number.
+    email: str | None = Field(default=None, min_length=3, max_length=254)
+    mobile_number: str | None = Field(default=None, min_length=8, max_length=20)
+
+
+class ActivationStatusOut(BaseModel):
+    status: str
+    message: str
+
+
+class ActivationCompleteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str | None = Field(default=None, min_length=16, max_length=200)
+    email: str | None = Field(default=None, min_length=3, max_length=254)
+    mobile_number: str | None = Field(default=None, min_length=8, max_length=20)
+    otp_code: str | None = Field(default=None, min_length=6, max_length=6)
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=128)
+    password_confirmation: str = Field(min_length=1, max_length=128)
+    legal_acceptances: list[LegalAcceptanceIn] | None = Field(default=None, max_length=10)
+
+
+class InvitationAcceptMineIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mobile_code: str | None = Field(default=None, min_length=6, max_length=6)
+
+
+class AssistedRecoveryRequestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    identifier: str = Field(min_length=1, max_length=254)
+
+
+class AssistedRecoveryRequestOut(BaseModel):
+    case_number: str
+    device_secret: str
+    expires_at: datetime
+
+
+class AssistedRecoveryApproveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The member whose identity was checked; it must be the holder of the case's account.
+    membership_id: int = Field(ge=1)
+
+
+class AssistedRecoveryVerifyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    membership_id: int = Field(ge=1)
+
+    identity_method: Literal["IN_PERSON_PHOTO_ID", "EMPLOYMENT_RECORD"]
+    evidence_reference: str = Field(
+        min_length=3, max_length=80, pattern=r"^[A-Za-z0-9][A-Za-z0-9/_-]*$"
+    )
+
+
+class AssistedRecoveryCaseOut(BaseModel):
+    case_number: str
+    status: str
+    expires_at: datetime
+
+
+class AssistedRecoveryCaseViewOut(BaseModel):
+    """The minimum an authority needs to check a person against an account."""
+
+    case_number: str
+    status: str
+    expires_at: datetime
+    organization_id: int
+    organization_name: str | None = None
+    membership_id: int
+    first_name: str | None = None
+    last_name: str | None = None
+    school_ids: list[int]
+    platform_approval_required: bool
+    identity_method: str | None = None
+    evidence_reference: str | None = None
+
+
+class AssistedRecoveryCaseListOut(BaseModel):
+    items: list[AssistedRecoveryCaseViewOut]
+
+
+class AssistedRecoveryCompleteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Required only when the account has no username and no verified mobile number.
+    username: str | None = Field(default=None, min_length=3, max_length=32)
+    case_number: str = Field(min_length=8, max_length=12)
+    device_secret: str = Field(min_length=16, max_length=200)
+    new_password: str = Field(min_length=1, max_length=128)
+    new_password_confirmation: str = Field(min_length=1, max_length=128)

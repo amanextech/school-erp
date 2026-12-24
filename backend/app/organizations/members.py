@@ -6,6 +6,8 @@ and existing authz/authn transaction and auditing foundations.
 
 from __future__ import annotations
 
+from app.authn.service import resend_invitation_notice
+
 from datetime import datetime
 from typing import Any
 
@@ -223,7 +225,8 @@ def invite_member_for_user(
     *,
     actor_user_id: int,
     organization_id: int,
-    invited_email: str,
+    invited_email: str | None = None,
+    invited_mobile: str | None = None,
     role_id: int,
     scope_type: ScopeType,
     school_id: int | None,
@@ -231,7 +234,9 @@ def invite_member_for_user(
     correlation_id: str | None = None,
 ) -> tuple[UserInvitation, str]:
     """Invite a Trust staff member with an explicit non-Super-Admin role."""
-    normalized_email = email_value(invited_email).lower()
+    normalized_email, normalized_mobile = authn_service.invitation_contact(
+        invited_email, invited_mobile
+    )
     instant_value(expires_at, "expires_at")
     ctx = _require_tenant_user(
         session,
@@ -288,6 +293,7 @@ def invite_member_for_user(
         session,
         ctx,
         invited_email=normalized_email,
+        invited_mobile=normalized_mobile,
         role_id=role_id,
         scope_type=scope_type,
         school_id=school_id,
@@ -323,6 +329,25 @@ def remove_school_staff_for_user(
 
 
 @authority_operation
+def resend_member_invitation_for_user(
+    session: Session,
+    *,
+    actor_user_id: int,
+    organization_id: int,
+    invitation_id: int,
+    correlation_id: str | None = None,
+) -> UserInvitation:
+    """AUTH-033: announce a pending invitation again, under the issuer's authority rules."""
+    ctx = _require_tenant_user(
+        session,
+        actor_user_id,
+        organization_id,
+        action_code="member.invitation.notify",
+        correlation_id=correlation_id,
+    )
+    return resend_invitation_notice(session, ctx, invitation_id=invitation_id)
+
+
 def revoke_member_invitation_for_user(
     session: Session,
     *,

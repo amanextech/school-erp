@@ -30,10 +30,10 @@ A mobile code proves possession of a number, not continuity of ownership. No rea
 
 - SMS codes and SMS recovery are off in `production` and `staging` (`mobile_otp_enabled`, not configurable).
 - For an account with a verified email or a password: an SMS sign-in is not fresh verification, and SMS cannot reauthenticate or change the password (`403 STRONGER_PROOF_REQUIRED`).
-- Recovery goes to a verified email whenever one exists, even if SMS was asked for.
+- Recovery uses the channel asked for or nothing; SMS password recovery is not sent to any account, because number continuity cannot be shown.
 - A number is never transferred or merged; removed numbers stop working.
 
-**Before SMS may be enabled for existing accounts** (`AUTH-033`, `AUTH-034`, `AUTH-036`): a rule for SMS sign-in to accounts that have only a number, or also a password (today it is possession alone); an assisted recovery route for accounts whose only contact is a number; a provider with, or an accepted substitute for, reassignment signals; independent acceptance.
+**Before SMS may be enabled for existing accounts** (`AUTH-033`, `AUTH-034`, `AUTH-036`): a rule for SMS sign-in to accounts that have only a number, or also a password (today it is possession alone); independent acceptance of assisted recovery for accounts whose only contact is a number; a provider with, or an accepted substitute for, reassignment signals; independent acceptance.
 
 ## Contact conflicts
 
@@ -72,6 +72,11 @@ Linking a contact sends a code whether or not another account holds it. `409` wi
 | `POST /auth/register/email/verify` | PUBLIC | PRE_AUTH | NONE | email_otp_verify | EmailRegisterVerifyIn | ACCOUNT_CREATION |
 | `POST /auth/password/forgot` | PUBLIC | PRE_AUTH | PASSWORD_RECOVERY | password_forgot | PasswordForgotIn | RECOVERY |
 | `POST /auth/password/reset` | PUBLIC | PRE_AUTH | NONE | password_reset | PasswordResetIn | RECOVERY |
+| `POST /auth/activation/start` | PUBLIC | PRE_AUTH | REGISTER | password_forgot | ActivationStartIn | CODE_DELIVERY |
+| `POST /auth/activation/complete` | PUBLIC | PRE_AUTH | NONE | password_reset | ActivationCompleteIn | ACCOUNT_CREATION |
+| `POST /auth/password/recovery/verify` | PUBLIC | PRE_AUTH | NONE | password_reset | RecoveryCodeVerifyIn | RECOVERY |
+| `POST /auth/recovery/assisted/request` | PUBLIC | PRE_AUTH | PASSWORD_RECOVERY | password_forgot | AssistedRecoveryRequestIn | RECOVERY |
+| `POST /auth/recovery/assisted/complete` | PUBLIC | PRE_AUTH | NONE | password_reset | AssistedRecoveryCompleteIn | RECOVERY |
 | `GET /auth/session` | SESSION | NONE | NONE | - | - | NONE |
 | `GET /auth/csrf` | SESSION | NONE | NONE | - | - | NONE |
 | `GET /auth/me` | SESSION | NONE | NONE | - | - | NONE |
@@ -94,5 +99,6 @@ Linking a contact sends a code whether or not another account holds it. `409` wi
 | `PATCH /auth/me/profile` | SESSION | SESSION | NONE | - | ProfileNameIn | NONE |
 | `POST /invitations/check` | PUBLIC | SESSION_IF_COOKIE | NONE | invitation_check | InvitationTokenIn | NONE |
 | `GET /invitations/mine` | SESSION | NONE | NONE | - | - | NONE |
+| `POST /invitations/{invitation_id}/mobile-code` | SESSION | SESSION | NONE | contact_link | InvitationAcceptMineIn | MEMBERSHIP |
 | `POST /invitations/{invitation_id}/accept` | SESSION | SESSION | NONE | - | - | MEMBERSHIP |
 | `POST /invitations/accept` | SESSION | SESSION | NONE | - | InvitationTokenIn | MEMBERSHIP |

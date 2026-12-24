@@ -24,7 +24,7 @@ OTP_RESEND_COOLDOWN = timedelta(seconds=60)
 OTP_MAX_ATTEMPTS = 5
 
 # A code is good only for the purpose it was issued for (the purpose is part of its HMAC).
-SESSION_BOUND_PURPOSES = frozenset({"REAUTH", "PASSWORD_CHANGE"})
+SESSION_BOUND_PURPOSES = frozenset({"REAUTH", "PASSWORD_CHANGE", "INVITATION"})
 CHALLENGE_PURPOSES = frozenset({"REGISTRATION", "LOGIN"}) | SESSION_BOUND_PURPOSES
 
 
@@ -377,8 +377,12 @@ def attempt_challenge_verification(
     registration_intent_id: int | None = None,
     user_id: int | None = None,
     session_id: int | None = None,
+    consume: bool = True,
 ) -> tuple[bool, MobileOtpChallenge | None]:
     """Lock the latest PENDING challenge, verify HMAC, and either consume or increment attempts.
+
+    ``consume=False`` leaves a matching code usable once more, for a step that only shows
+    what the code is about to be spent on. Wrong codes still count against the limit.
 
     Must be called inside an active ``service_transaction(session)`` that ALWAYS commits
     so failed attempt counters and LOCKED/EXPIRED transitions are persisted.
@@ -428,8 +432,9 @@ def attempt_challenge_verification(
             challenge.status = "LOCKED"
         return False, challenge
 
-    challenge.status = "CONSUMED"
-    challenge.consumed_at = now
+    if consume:
+        challenge.status = "CONSUMED"
+        challenge.consumed_at = now
     return True, challenge
 
 

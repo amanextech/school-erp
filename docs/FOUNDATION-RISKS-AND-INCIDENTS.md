@@ -303,9 +303,17 @@ Observed while completing the `SCH-027` screens; decided by the Product Owner in
 - **For later consideration (found during verification, not corrected).** When `bounded-run.ps1` stops a run at its deadline, the script's own cleanup does not run and the disposable container, volume and network remain. *(Corrected 22 December 2026, `AGENT-GOVERNANCE-REMEDIATION-001`: the scripts register what they own and the runner removes it after a timeout; verified with synthetic resources only, not with a real environment script.)* Test suites outside `SCH-027` were not audited for reliance on the host clock.
 - **Limitation.** The warning shown before ending or cancelling an assignment counts records only for a caller who can read the School's academic setup; others see the same warning in general terms (RBAC backlog).
 
+### `RISK-AUTH-003` — Codes and links lost or retained by email delivery (24 December 2026, OPEN)
+
+A process stop between the response and the send loses a one-time code or link; the user requests another. Sent MIME messages stay in the sending mailbox's Sent Items with an unexpired code or link until removed. The first is accepted (`AUTH-BATCH-003-R1`). Before live email: mailbox access restriction and short retention for the second.
+
+### Unexplained test failure to investigate (24 December 2026, OPEN)
+
+`test_mobile_otp_login_session_csrf_fixation_privacy_and_isolation` failed once in an interrupted `AUTH-BATCH-003-R1` run and passed in later runs. The error was not captured. Assigned to independent assessment; not explained.
+
 ### `RISK-AUTH-001` — Reassigned or shared mobile numbers (24 December 2026, OPEN: mitigated, policy approved)
 
-SMS proves possession of a number only. Mitigation (`AUTH-BATCH-001-R1`): SMS off in `production` and `staging`; not step-up or recovery proof over a stronger credential. Still possession alone where SMS is enabled: SMS sign-in, and accounts with only a number. Outstanding under `AUTH-033`, `AUTH-034` and `AUTH-036`. **Do not enable SMS** until the restrictions in [AUTHENTICATION-API-SECURITY.md](AUTHENTICATION-API-SECURITY.md) are closed.
+SMS proves possession of a number only. Mitigation (`AUTH-BATCH-001-R1`): SMS off in `production` and `staging`; not step-up or recovery proof over a stronger credential. Still possession alone where SMS is enabled: SMS sign-in, and accounts with only a number. Outstanding under `AUTH-033`, `AUTH-034` and `AUTH-036`. `AUTH-BATCH-003`: a number alone no longer recovers an account holding a membership or platform role; SMS switched off now also refuses redemption of codes and links already issued. No reassignment signal from a provider exists yet. `AUTH-BATCH-003-R1`: no SMS password recovery is sent to any account; SMS sign-in and mobile-only accounts still rest on possession. **Do not enable SMS** until the restrictions in [AUTHENTICATION-API-SECURITY.md](AUTHENTICATION-API-SECURITY.md) are closed.
 
 ### `RISK-AUTH-002` — No recovery for an account without a verified contact (24 December 2026, OPEN)
 

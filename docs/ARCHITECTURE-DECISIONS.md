@@ -947,3 +947,28 @@ Always required: institutional boundaries, separation of duties, fresh reauthent
 * Emergency session revocation stays an operator-host command and is audited.
 
 Detail: [AUTHENTICATION-OPERATIONS.md](AUTHENTICATION-OPERATIONS.md).
+
+## DEC-AUTH-PASS-001 — 24 December 2026 (implemented, developer-verified, not independently accepted)
+
+1. A mobile invitation discloses nothing that identifies an institution, role or school until a fresh, session-bound code proves the invited number. The check does not use the code up; accepting does.
+2. That step shares the `mobile-code` operation, so no further Frontend contract exception was needed.
+3. Platform security operators may cancel any open assisted-recovery case; cancellation is the rejection state.
+4. A protected administrator invitation may be sent again only by a Trust Super Administrator.
+
+## DEC-AUTH-BATCH-003-R1 — 24 December 2026 (`AUTH-BATCH-003-R1`; implemented, developer-verified, not independently accepted)
+
+Supersedes `DEC-AUTH-BATCH-003-PROPOSALS`, and the earlier rule that moved an SMS recovery request to email.
+
+**Approved by the Product Owner and Technical Architect**
+
+1. Assisted recovery: device-held secret; case valid at most 24 hours; password within 30 minutes of approval; two different independently authorized people; in-person identity check; attestation and a minimal reference only. Member management permissions alone do not authorize it.
+2. One-time codes and links are not stored for retry; the user requests a replacement, which ends the earlier one.
+3. Recovery uses the requested channel or none; mobile only when authorized.
+
+**Implementation choices for review**
+
+- Permission `account_recovery.manage`: system (Trust administrator) role by default, grantable to school roles, never delegated. A school holder covers only an account wholly inside their schools and not privileged.
+- "Authorized" mobile recovery requires a continuity signal. None exists, so it is withheld for every account.
+- With no channel named, recovery uses the verified email.
+- Mobile invitations are limited to school-scope staff roles.
+- Mail stays in MIME form, accepting a Sent Items copy under retention controls.

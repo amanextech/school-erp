@@ -150,6 +150,8 @@ PLATFORM_SUBJECTS = frozenset(
         "legal_document_version",
         "privacy_request",
         "organization_module_entitlement",
+        "account_activation",
+        "account_recovery_case",
     }
 )
 
@@ -161,6 +163,7 @@ REDACTED_FIELDS = frozenset(
         "address_json",
         "login_email",
         "invited_email",
+        "invited_mobile",
         "mobile_number",
         "email",
     }

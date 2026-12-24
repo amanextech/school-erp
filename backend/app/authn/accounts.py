@@ -7,6 +7,8 @@ Trust, School, Campus, Student, and Platform authorization.
 
 from __future__ import annotations
 
+import secrets
+
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -18,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.audit.denials import record_auth_security_event
 from app.audit.events import platform_event
 from app.audit.models import DENIED, SUCCESS
+from app.authn.config import mobile_otp_enabled
 from app.authn.contracts import (
     EmailDeliveryAdapter,
     SmsDeliveryAdapter,
@@ -54,6 +57,7 @@ from app.authn.models import (
     MobileRegistrationIntent,
     PasswordCredential,
     PasswordRecoveryToken,
+    UserInvitation,
 )
 from app.authn.otp import (
     OTP_MAX_ATTEMPTS,
@@ -844,7 +848,7 @@ def issue_mobile_registration_otp(
     *,
     intent_token: str,
     sms_adapter: SmsDeliveryAdapter,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], PendingOtpDelivery | None]:
     """Issue or resend a registration OTP for a valid pending ``MobileRegistrationIntent``."""
     if not isinstance(sms_adapter, SmsDeliveryAdapter):
         raise SmsDeliveryError("SMS delivery provider is not configured.")
@@ -871,7 +875,7 @@ def issue_mobile_registration_otp(
                 "masked_mobile": None,
                 "expires_at": now + OTP_TTL,
                 "resend_available_at": now + OTP_RESEND_COOLDOWN,
-            }
+            }, None
         if intent.status != "PENDING_OTP" or intent.expires_at <= now:
             raise AccessDenied(
                 "Registration intent is invalid or expired.",
@@ -898,50 +902,28 @@ def issue_mobile_registration_otp(
         masked_mobile = mask_mobile_number(target_mobile)
         expires_at = challenge.expires_at
         resend_available_at = challenge.resend_available_at
+        if deliverable:
+            intent.otp_challenge_id = challenge.id
 
     assert challenge_id is not None and otp_code is not None
-    delivery_err: Exception | None = None
-    try:
-        if deliverable:
-            delivery = sms_adapter.send_otp(
-                mobile_number=target_mobile,
-                otp_code=otp_code,
-                purpose="REGISTRATION",
-                expires_in_seconds=int(OTP_TTL.total_seconds()),
-            )
-            if delivery.status != "SENT":
-                delivery_err = SmsDeliveryError(
-                    "Unable to deliver verification code at this time.",
-                    reason=delivery.status,
-                )
-    except Exception as exc:
-        delivery_err = SmsDeliveryError("Unable to deliver verification code at this time.")
-
-    with service_transaction(session):
-        ch = session.get(MobileOtpChallenge, challenge_id)
-        if delivery_err is not None:
-            if ch is not None:
-                ch.status = "EXPIRED"
-        elif ch is not None and deliverable:
-            intent_row = session.get(MobileRegistrationIntent, ch.registration_intent_id)
-            if intent_row is not None:
-                intent_row.otp_challenge_id = ch.id
-            platform_event(
-                session,
-                None,
-                "mobile_otp.issued",
-                ch,
-                changes={"purpose": "REGISTRATION", "provider": sms_adapter.provider_name},
-            )
-    if delivery_err is not None:
-        raise delivery_err
+    # M-1: the provider is called after the response, so eligibility does not show in timing.
+    pending = None
+    if deliverable:
+        pending = PendingOtpDelivery(
+            channel="SMS",
+            challenge_id=challenge_id,
+            account_id=None,
+            target=target_mobile,
+            otp_code=otp_code,
+            purpose="REGISTRATION",
+        )
 
     return {
         "status": "OTP_SENT",
         "masked_mobile": masked_mobile,
         "expires_at": expires_at,
         "resend_available_at": resend_available_at,
-    }
+    }, pending
 
 
 @authority_operation
@@ -1046,7 +1028,7 @@ class PendingOtpDelivery:
 
     channel: str  # "SMS" | "EMAIL"
     challenge_id: int
-    account_id: int
+    account_id: int | None  # None while registering: there is no account yet
     target: str
     otp_code: str = field(repr=False)
     purpose: str = "LOGIN"
@@ -1217,13 +1199,15 @@ def dispatch_login_otp_delivery(
         else:
             if ch is not None and ch.status == "PENDING":
                 ch.status = "EXPIRED"
-            acc = session.get(UserAccount, pending.account_id)
-            if acc is not None:
+            subject = (
+                ch if pending.account_id is None else session.get(UserAccount, pending.account_id)
+            )
+            if subject is not None:
                 platform_event(
                     session,
                     None,
                     f"{prefix}.delivery_failed",
-                    acc,
+                    subject,
                     changes={"purpose": pending.purpose, "reason": failure_reason},
                 )
     return delivered
@@ -1399,7 +1383,7 @@ def issue_email_registration_otp(
     *,
     intent_token: str,
     email_adapter: EmailDeliveryAdapter,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], PendingOtpDelivery | None]:
     """Issue or resend a registration OTP for a valid pending ``EmailRegistrationIntent``."""
     if not isinstance(email_adapter, EmailDeliveryAdapter):
         raise EmailDeliveryError("Email delivery provider is not configured.")
@@ -1426,7 +1410,7 @@ def issue_email_registration_otp(
                 "masked_email": None,
                 "expires_at": now + OTP_TTL,
                 "resend_available_at": now + OTP_RESEND_COOLDOWN,
-            }
+            }, None
         if intent.status != "PENDING_OTP" or intent.expires_at <= now:
             raise AccessDenied(
                 "Registration intent is invalid or expired.",
@@ -1453,50 +1437,28 @@ def issue_email_registration_otp(
         masked_email = mask_email_address(target_email)
         expires_at = challenge.expires_at
         resend_available_at = challenge.resend_available_at
+        if deliverable:
+            intent.otp_challenge_id = challenge.id
 
     assert challenge_id is not None and otp_code is not None
-    delivery_err: Exception | None = None
-    try:
-        if deliverable:
-            delivery = email_adapter.send_otp(
-                email=target_email,
-                otp_code=otp_code,
-                purpose="REGISTRATION",
-                expires_in_seconds=int(OTP_TTL.total_seconds()),
-            )
-            if delivery.status != "SENT":
-                delivery_err = EmailDeliveryError(
-                    "Unable to deliver verification code at this time.",
-                    reason=delivery.status,
-                )
-    except Exception:
-        delivery_err = EmailDeliveryError("Unable to deliver verification code at this time.")
-
-    with service_transaction(session):
-        ch = session.get(EmailOtpChallenge, challenge_id)
-        if delivery_err is not None:
-            if ch is not None:
-                ch.status = "EXPIRED"
-        elif ch is not None and deliverable:
-            intent_row = session.get(EmailRegistrationIntent, ch.registration_intent_id)
-            if intent_row is not None:
-                intent_row.otp_challenge_id = ch.id
-            platform_event(
-                session,
-                None,
-                "email_otp.issued",
-                ch,
-                changes={"purpose": "REGISTRATION", "provider": email_adapter.provider_name},
-            )
-    if delivery_err is not None:
-        raise delivery_err
+    # M-1: the provider is called after the response, so eligibility does not show in timing.
+    pending = None
+    if deliverable:
+        pending = PendingOtpDelivery(
+            channel="EMAIL",
+            challenge_id=challenge_id,
+            account_id=None,
+            target=target_email,
+            otp_code=otp_code,
+            purpose="REGISTRATION",
+        )
 
     return {
         "status": "OTP_SENT",
         "masked_email": masked_email,
         "expires_at": expires_at,
         "resend_available_at": resend_available_at,
-    }
+    }, pending
 
 
 @authority_operation
@@ -1753,7 +1715,8 @@ class PendingRecoveryDelivery:
     recovery_id: int
     account_id: int
     target: str
-    reset_token: str = field(repr=False)
+    reset_token: str = field(repr=False)  # the link token, or the code for method CODE
+    method: str = "LINK"
 
 
 @authority_operation
@@ -1764,6 +1727,7 @@ def request_password_recovery(
     channel: str | None = None,
     email_adapter: EmailDeliveryAdapter | None = None,
     sms_adapter: SmsDeliveryAdapter | None = None,
+    method: str = "LINK",
 ) -> tuple[dict[str, str], PendingRecoveryDelivery | None]:
     """Prepare password recovery for an eligible account with a verified channel.
 
@@ -1874,16 +1838,14 @@ def request_password_recovery(
         if not has_password:
             return dict(_GENERIC_RECOVERY_RESPONSE), None
 
-        # AUTH-022: a verified email is independent of the number, so it is used even when
-        # SMS was asked for: a recycled number alone must not reset the password.
-        if account.email_verified_at is not None and account.verified_email is not None:
+        # AUTH-BATCH-003-R1: the channel asked for is used or nothing is; there is no silent
+        # substitution. With no choice made, a verified email is preferred.
+        has_email = account.email_verified_at is not None and account.verified_email is not None
+        has_mobile = account.mobile_verified_at is not None and account.verified_mobile is not None
+        if requested != "SMS" and has_email:
             channel = "EMAIL"
             target_destination = account.verified_email
-        elif (
-            requested != "EMAIL"
-            and account.mobile_verified_at is not None
-            and account.verified_mobile is not None
-        ):
+        elif requested != "EMAIL" and has_mobile and _mobile_continuity_proven(session, account):
             channel = "SMS"
             target_destination = account.verified_mobile
 
@@ -1918,12 +1880,27 @@ def request_password_recovery(
             existing.status = "EXPIRED" if existing.expires_at <= now else "SUPERSEDED"
 
         plaintext_token, token_digest = generate_token()
+        code_fields: dict[str, Any] = {}
+        ttl = PASSWORD_RECOVERY_TTL
+        if method == "CODE":
+            # The random token stays undisclosed until the code is proved.
+            plaintext_token, salt = generate_otp_code(), secrets.token_hex(16)
+            ttl = RECOVERY_CODE_TTL
+            code_fields = {
+                "method": "CODE",
+                "otp_salt": salt,
+                "otp_hmac": compute_channel_otp_hmac(
+                    channel=channel, purpose="PASSWORD_RESET", target=target_destination,
+                    salt=salt, otp_code=plaintext_token,
+                ),
+            }
         rec = PasswordRecoveryToken(
+            **code_fields,
             user_id=account.id,
             channel=channel,
             token_hash=token_digest,
             status="PENDING",
-            expires_at=now + PASSWORD_RECOVERY_TTL,
+            expires_at=now + ttl,
             cooldown_until=now + PASSWORD_RECOVERY_COOLDOWN,
         )
         session.add(rec)
@@ -1940,7 +1917,86 @@ def request_password_recovery(
         account_id=account_id,
         target=target_destination,
         reset_token=plaintext_token,
+        method=method,
     )
+
+
+def _mobile_continuity_proven(session: Session, account: UserAccount) -> bool:
+    """Whether the verified number still belongs to the person who owns this account.
+
+    M-3 / RISK-AUTH-001: a number can be reassigned, and receiving a message proves only
+    possession of it today. No reliable continuity signal exists, so this is always False
+    and an existing account is never recovered by its number. There is deliberately no
+    setting to change it; a real signal would be implemented here and reviewed.
+    """
+    return False
+
+
+RECOVERY_CODE_TTL = OTP_TTL * 2
+RECOVERY_CODE_ATTEMPTS = 5
+_CODE_PROVED = 99  # attempts_used once a code was accepted: it cannot be presented again
+
+
+@authority_operation
+def verify_recovery_code(session: Session, *, identifier: str, otp_code: str) -> str:
+    """AUTH-034: exchange a recovery code for a reset token. Grants no session."""
+    refused = AccessDenied("Invalid or expired verification code.", reason="INVALID_OTP")
+    raw = (identifier or "").strip()
+    column = value = None
+    for attempt, normalize in (
+        (UserAccount.verified_email, normalize_email_address) if "@" in raw
+        else (UserAccount.verified_mobile, normalize_mobile_number),
+        (UserAccount.username, normalize_username),
+    ):
+        try:
+            column, value = attempt, normalize(raw)
+            break
+        except InvalidInput:
+            continue
+    if value is None or not otp_code:
+        raise refused
+
+    token: str | None = None
+    with service_transaction(session):
+        now = session.scalar(select(UTC_NOW))
+        account = session.scalar(
+            select(UserAccount)
+            .where(column == value, UserAccount.account_status == ACTIVE,
+                   not_suspended(UserAccount.id))
+            .with_for_update()
+        )
+        rec = None if account is None else session.scalar(
+            select(PasswordRecoveryToken)
+            .where(PasswordRecoveryToken.user_id == account.id,
+                   PasswordRecoveryToken.status == "PENDING",
+                   PasswordRecoveryToken.method == "CODE")
+            .order_by(PasswordRecoveryToken.id.desc())
+            .limit(1)
+            .with_for_update()
+        )
+        if (
+            rec is not None
+            and rec.expires_at > now
+            and rec.attempts_used < RECOVERY_CODE_ATTEMPTS
+            and (rec.channel != "SMS" or mobile_otp_enabled())
+        ):
+            target = account.verified_email if rec.channel == "EMAIL" else account.verified_mobile
+            if target and verify_channel_otp_hmac(
+                channel=rec.channel, purpose="PASSWORD_RESET", target=target,
+                salt=rec.otp_salt, otp_code=otp_code.strip(), expected_hmac=rec.otp_hmac,
+            ):
+                token, rec.token_hash = generate_token()
+                rec.attempts_used = _CODE_PROVED
+                rec.expires_at = now + RECOVERY_CODE_TTL
+                platform_event(session, None, "password_recovery.code_verified", rec,
+                               changes={"user_id": account.id, "channel": rec.channel})
+            else:
+                rec.attempts_used += 1
+                if rec.attempts_used >= RECOVERY_CODE_ATTEMPTS:
+                    rec.status = "SUPERSEDED"
+    if token is None:
+        raise refused
+    return token
 
 
 @authority_operation
@@ -1960,11 +2016,23 @@ def dispatch_password_recovery_delivery(
         )
     if status != "PENDING":
         return False
-    ttl_seconds = int(PASSWORD_RECOVERY_TTL.total_seconds())
+    code = pending.method == "CODE"
+    ttl_seconds = int((RECOVERY_CODE_TTL if code else PASSWORD_RECOVERY_TTL).total_seconds())
     delivered = False
     failure_reason = "EXCEPTION"
     try:
-        if pending.channel == "EMAIL":
+        if code:
+            if pending.channel == "EMAIL":
+                res = email_adapter.send_otp(
+                    email=pending.target, otp_code=pending.reset_token,
+                    purpose="PASSWORD_RESET", expires_in_seconds=ttl_seconds,
+                )
+            else:
+                res = sms_adapter.send_otp(
+                    mobile_number=pending.target, otp_code=pending.reset_token,
+                    purpose="PASSWORD_RESET", expires_in_seconds=ttl_seconds,
+                )
+        elif pending.channel == "EMAIL":
             assert isinstance(email_adapter, EmailDeliveryAdapter)
             res = email_adapter.send_password_recovery(
                 email=pending.target,
@@ -2036,7 +2104,9 @@ def reset_password_with_token(
             .where(PasswordRecoveryToken.token_hash == token_digest)
             .with_for_update()
         )
-        if rec is None or rec.status != "PENDING":
+        if rec is None or rec.status != "PENDING" or (
+            rec.channel == "SMS" and not mobile_otp_enabled()
+        ):
             raise AccessDenied(
                 "Invalid or expired password recovery token.",
                 reason="INVALID_RECOVERY_TOKEN",
@@ -2311,6 +2381,9 @@ def verify_contact_link(
     normalized = (
         normalize_email_address(target) if channel == "EMAIL" else normalize_mobile_number(target)
     )
+    # L-2: switching SMS off also stops codes issued before the switch.
+    if channel == "SMS" and not mobile_otp_enabled():
+        raise AccessDenied("Invalid or expired verification code.", reason="INVALID_OTP")
 
     failure_reason: str | None = None
     updated_account: UserAccount | None = None
@@ -2538,7 +2611,21 @@ def get_contact_link_status(session: Session, *, auth_session: AuthSession) -> d
     has_password = session.scalar(
         select(PasswordCredential.id).where(PasswordCredential.user_id == account.id).limit(1)
     )
+    # L-1: only the methods this account can actually use, so none is offered and refused.
+    reauth = ["PASSWORD"] if has_password is not None else []
+    change = ["CURRENT_PASSWORD"] if has_password is not None else []
+    if account.email_verified_at is not None:
+        reauth.append("EMAIL_OTP")
+        change += ["EMAIL_OTP"] if has_password is not None else []
+    if (
+        account.mobile_verified_at is not None
+        and mobile_otp_enabled()
+        and not has_independent_credential(session, account)
+    ):
+        reauth.append("SMS_OTP")
     return {
+        "reauthentication_methods": reauth,
+        "password_change_methods": change,
         "has_password": has_password is not None,
         "has_verified_email": account.email_verified_at is not None,
         "masked_email": (
@@ -2671,6 +2758,45 @@ def issue_password_change_otp(
     return _issue_session_code(
         session, auth_session=auth_session, channel=channel, purpose="PASSWORD_CHANGE"
     )
+
+
+@authority_operation
+def issue_invitation_code(
+    session: Session, *, auth_session: AuthSession, invitation_id: int
+) -> tuple[dict[str, Any], PendingOtpDelivery]:
+    """A code to the number a mobile invitation names, to prove it now, for this session."""
+    refused = AccessDenied("Invitation is invalid or unavailable.", reason="INVITATION_UNAVAILABLE")
+    if not mobile_otp_enabled():
+        raise refused
+    with service_transaction(session):
+        account = _require_active_non_suspended_user(session, auth_session.user_id)
+        now = session.scalar(select(UTC_NOW))
+        live = require_live_session(session, auth_session, now=now)
+        number = session.scalar(
+            select(UserInvitation.invited_mobile).where(
+                UserInvitation.id == invitation_id,
+                UserInvitation.status == "PENDING",
+                UserInvitation.expires_at > now,
+            )
+        )
+        if number is None or number != account.verified_mobile:
+            raise refused
+        challenge, code = begin_mobile_challenge(
+            session, purpose="INVITATION", mobile_number=number, user_id=account.id,
+            session_id=live.id,
+        )
+        pending = PendingOtpDelivery(
+            channel="SMS", challenge_id=challenge.id, account_id=account.id, target=number,
+            otp_code=code, purpose="INVITATION",
+        )
+        body = {
+            "status": "OTP_REQUESTED",
+            "channel": "SMS",
+            "masked_destination": mask_mobile_number(number),
+            "expires_at": challenge.expires_at,
+            "resend_available_at": challenge.resend_available_at,
+        }
+    return body, pending
 
 
 def _consume_session_code(

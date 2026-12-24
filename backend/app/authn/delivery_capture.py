@@ -34,6 +34,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from app.authn import sms_templates
 from app.authn.config import SecurityConfigurationError
 from app.authn.contracts import EmailDeliveryResult, SecurityNoticeResult, SmsDeliveryResult
 
@@ -206,6 +207,25 @@ class CaptureEmailDeliveryAdapter:
         )
         return EmailDeliveryResult(status="SENT", provider_message_id=message_id)
 
+    def send_activation(
+        self, *, email: str, activation_token: str, otp_code: str, expires_in_seconds: int
+    ) -> EmailDeliveryResult:
+        message_id = _new_id()
+        for kind, secret in (("ACTIVATION_LINK", activation_token), ("ACTIVATION_CODE", otp_code)):
+            self._outbox.record(
+                CapturedMessage(
+                    message_id=message_id,
+                    channel="EMAIL",
+                    kind=kind,
+                    recipient=email,
+                    purpose="ACTIVATION",
+                    secret=secret,
+                    expires_in_seconds=expires_in_seconds,
+                    captured_at=_now(),
+                )
+            )
+        return EmailDeliveryResult(status="SENT", provider_message_id=message_id)
+
 
 class CaptureSmsDeliveryAdapter:
     """``SmsDeliveryAdapter`` that records instead of sending."""
@@ -220,6 +240,7 @@ class CaptureSmsDeliveryAdapter:
     def send_otp(
         self, *, mobile_number: str, otp_code: str, purpose: str, expires_in_seconds: int
     ) -> SmsDeliveryResult:
+        sms_templates.code_message(purpose, otp_code, expires_in_seconds)  # wording must exist
         message_id = _new_id()
         self._outbox.record(
             CapturedMessage(
@@ -236,6 +257,7 @@ class CaptureSmsDeliveryAdapter:
         return SmsDeliveryResult(status="SENT", provider_message_id=message_id)
 
     def send_security_notice(self, *, destination: str, notice: str) -> SecurityNoticeResult:
+        sms_templates.notice_message(notice)
         return _capture_notice(self._outbox, "SMS", destination, notice)
 
     def send_password_recovery(

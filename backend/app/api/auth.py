@@ -53,6 +53,7 @@ from app.api.schemas import (
     EmailRegisterOut,
     EmailRegisterVerifyIn,
     ErrorResponse,
+    InvitationAcceptMineIn,
     InvitationAcceptOut,
     MyInvitationListOut,
     MyInvitationOut,
@@ -1116,6 +1117,7 @@ def _require_sms_adapter(request: Request) -> SmsDeliveryAdapter:
     },
 )
 def request_mobile_registration_otp(
+    background_tasks: BackgroundTasks,
     request: Request,
     response: Response,
     payload: MobileRegisterOtpIn,
@@ -1135,7 +1137,7 @@ def request_mobile_registration_otp(
             },
         )
     try:
-        result = authn_accounts.issue_mobile_registration_otp(
+        result, pending = authn_accounts.issue_mobile_registration_otp(
             authority_session,
             intent_token=payload.intent_token,
             sms_adapter=adapter,
@@ -1159,6 +1161,8 @@ def request_mobile_registration_otp(
             detail={"code": "INVALID_REGISTRATION_INTENT", "message": str(exc)},
         ) from None
 
+    if pending is not None:
+        background_tasks.add_task(_run_login_otp_delivery, request.app, pending, adapter, None)
     response.headers["Cache-Control"] = "no-store"
     return OtpChallengeOut(**result)
 
@@ -1435,6 +1439,7 @@ def _require_email_adapter(request: Request) -> EmailDeliveryAdapter:
     },
 )
 def request_email_registration_otp(
+    background_tasks: BackgroundTasks,
     request: Request,
     response: Response,
     payload: EmailRegisterOtpIn,
@@ -1454,7 +1459,7 @@ def request_email_registration_otp(
             },
         )
     try:
-        result = authn_accounts.issue_email_registration_otp(
+        result, pending = authn_accounts.issue_email_registration_otp(
             authority_session,
             intent_token=payload.intent_token,
             email_adapter=adapter,
@@ -1478,6 +1483,8 @@ def request_email_registration_otp(
             detail={"code": "INVALID_REGISTRATION_INTENT", "message": str(exc)},
         ) from None
 
+    if pending is not None:
+        background_tasks.add_task(_run_login_otp_delivery, request.app, pending, None, adapter)
     response.headers["Cache-Control"] = "no-store"
     return EmailOtpChallengeOut(**result)
 
@@ -1715,6 +1722,7 @@ def forgot_password_endpoint(
             channel=payload.channel,
             email_adapter=email_adapter,
             sms_adapter=sms_adapter,
+            method=payload.method,
         )
     except (EmailDeliveryError, SmsDeliveryError) as exc:
         raise HTTPException(
@@ -2125,7 +2133,8 @@ def check_invitation(
         )
         .where(UserInvitation.token_hash == digest)
     ).one_or_none()
-    if row is None:
+    # A mobile invitation has no token link: it is accepted from the signed-in account.
+    if row is None or row[0].invited_email is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "NOT_FOUND", "message": "Invitation not found."},
@@ -2189,17 +2198,29 @@ def list_my_invitations(
     },
 )
 def accept_my_invitation_endpoint(
+    request: Request,
     invitation_id: int,
     response: Response,
+    payload: InvitationAcceptMineIn | None = None,
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> InvitationAcceptOut:
-    """Accept an invitation addressed to this account's own verified email."""
+    """Accept an invitation addressed to this account's own verified email or mobile number.
+
+    A mobile invitation also needs the code sent by ``.../mobile-code``.
+    """
     response.headers["Cache-Control"] = "no-store"
+    code = payload.mobile_code if payload else None
+    if code:
+        limiter = getattr(request.app.state, "contact_link_limiter", CONTACT_LINK_LIMITER)
+        if limiter.admit(_client_ip(request), f"invitation_accept:{auth_session.user_id}") is None:
+            raise _rate_limited("Too many attempts. Please try again later.", limiter.window)
     invitation, membership, assignment = authn_service.accept_invitation_by_id(
         authority_session,
         invitation_id=invitation_id,
         accepting_user_id=auth_session.user_id,
+        auth_session=auth_session,
+        mobile_code=code,
     )
     return InvitationAcceptOut(
         organization_id=invitation.organization_id,
@@ -2209,6 +2230,62 @@ def accept_my_invitation_endpoint(
         school_id=invitation.school_id,
         redirect_to=f"/trusts/{invitation.organization_id}",
     )
+
+
+@invitations_router.post(
+    "/{invitation_id}/mobile-code",
+    response_model=ReauthOtpOut | MyInvitationOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_csrf)],
+    responses={
+        200: {"model": MyInvitationOut, "description": "A code was given: the invitation"},
+        403: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def request_invitation_code_endpoint(
+    request: Request,
+    invitation_id: int,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+    payload: InvitationAcceptMineIn | None = None,
+) -> ReauthOtpOut | MyInvitationOut:
+    """Without a body, send the code that proves the invited number.
+
+    With ``mobile_code``, show what the invitation is for before it is accepted.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    if payload is not None and payload.mobile_code:
+        limiter = getattr(request.app.state, "contact_link_limiter", CONTACT_LINK_LIMITER)
+        if limiter.admit(_client_ip(request), f"invitation_reveal:{auth_session.user_id}") is None:
+            raise _rate_limited("Too many attempts. Please try again later.", limiter.window)
+        view = authn_service.reveal_mobile_invitation(
+            authority_session, invitation_id=invitation_id,
+            accepting_user_id=auth_session.user_id, auth_session=auth_session,
+            mobile_code=payload.mobile_code,
+        )
+        response.status_code = status.HTTP_200_OK
+        return MyInvitationOut(**view)
+    adapter = _require_sms_adapter(request)
+    limiter = getattr(request.app.state, "contact_link_limiter", CONTACT_LINK_LIMITER)
+    if limiter.admit(_client_ip(request), f"invitation_code:{auth_session.user_id}") is None:
+        raise _rate_limited("Too many verification requests. Please try again later.", limiter.window)
+    try:
+        body, pending = authn_accounts.issue_invitation_code(
+            authority_session, auth_session=auth_session, invitation_id=invitation_id
+        )
+    except AccessDenied as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": exc.reason, "message": str(exc)},
+        ) from None
+    background_tasks.add_task(_run_login_otp_delivery, request.app, pending, adapter, None)
+    response.headers["Cache-Control"] = "no-store"
+    return ReauthOtpOut(**body)
 
 
 @invitations_router.post(

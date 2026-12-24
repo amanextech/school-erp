@@ -110,6 +110,31 @@ Database and Backend only; no migration. Not committed; `school_erp_dev` untouch
 - **`AUTH-BATCH-002-R1` (approved decisions):** alert thresholds adopted with suppression-safe counting; global events stay platform-level; emergency revocation audited; 30-day removal of abandoned registration details on by default (four tables' columns); wider secret and database-identity reuse checks.
 - Detail, outstanding decisions and legal questions: [AUTHENTICATION-OPERATIONS.md](../AUTHENTICATION-OPERATIONS.md).
 
+## H3. `AUTH-BATCH-003` — `AUTH-032` to `AUTH-036` communication, activation and recovery (24 December 2026, developer-verified, not accepted)
+
+Database and Backend only. Candidate migration `0053`, not activated. Not committed. No real email or SMS sent; no provider configured.
+
+- **`AUTH-032`:** Microsoft Graph adapter and templates behind the existing interface; durable secret-free outbox with bounded retry; operator alert email.
+- **`AUTH-033`:** email activation by link or code; the invitee sets the password. Mobile-only onboarding is **not** built.
+- **`AUTH-034`:** recovery by code; assisted recovery, disabled pending decisions.
+- **`AUTH-035` / `AUTH-036`:** controls and qualification plan only. Live delivery and independent acceptance are **outstanding**; no SMS provider adapter exists.
+- Carried findings: `M-1`, `M-2` (notices only; codes and links not durable), `L-1`, `L-2`, `L-3` addressed; `M-3` partly (no reassignment signal).
+- Detail: [AUTHENTICATION-OPERATIONS.md](../AUTHENTICATION-OPERATIONS.md) sections 9 to 12 and `DEC-AUTH-BATCH-003-R1`.
+
+## H4. `AUTH-BATCH-003-R1` — consolidated corrections (24 December 2026, developer-verified, not accepted)
+
+- Batch 2 findings (H-1, M-1, L-1 to L-4) corrected; shared mail limits; mobile-only staff onboarding; recovery channel rule; assisted recovery permission, case views and audit.
+- Migration `0053` remains a candidate; `school_erp_dev` stays at `0051`.
+- Not live-qualified: Microsoft 365, SMS, inbox receipt. Frontend work outstanding.
+- Evidence: `D:\School-ERP\Reports\Authentication\AUTH-BATCH-003-R1-CONSOLIDATED-REPORT.md`.
+
+## H5. `AUTH-PASS-001` — consolidated Database and Backend completion (24 December 2026, developer-verified, not accepted)
+
+- All actionable Database and Backend items from Batches 1 to 3 closed: mobile invitation disclosure, platform case cancellation, administrator invitation resend authority, SMS wording.
+- No new migration; `0053` unchanged and still a candidate; `school_erp_dev` stays at `0051`.
+- Outstanding items: Frontend (Pass 2), independent assessment and hardening (Pass 3), live providers. Register in the report.
+- Evidence: `D:\School-ERP\Reports\Authentication\AUTH-PASS-001-CONSOLIDATED-REPORT.md`.
+
 ## I. Outstanding Gaps and Limitations
 - **`AUTH-BATCH-001` open items:** no recovery path for an account with no verified contact (`RISK-AUTH-002`); SMS limits to close before it is enabled (`RISK-AUTH-001`); Frontend has no replace/remove controls or reauthentication prompt on the sessions and operator pages; security notices have no live provider and no durable queue.
 - **DEFERRED — production email and SMS provider selection** (Product Owner, 10 December 2026): not selected or approved; production/staging OTP and recovery remain `503` by design until then.

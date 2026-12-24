@@ -268,7 +268,11 @@ def test_removal_needs_another_way_in_and_retires_the_contact(sessions: Sessions
     assert ("+919876500001", "MOBILE_REMOVED") in stack.sms.notices
 
 
-def test_queued_delivery_for_a_retired_contact_is_never_sent(sessions: Sessions) -> None:
+def test_queued_delivery_for_a_retired_contact_is_never_sent(
+    sessions: Sessions, monkeypatch
+) -> None:
+    # SMS recovery is withheld until number continuity can be shown; stand in for that here.
+    monkeypatch.setattr(accounts, "_mobile_continuity_proven", lambda *_: True)
     stack = Stack(sessions)
     stack.account(email=None)  # with a verified email, recovery would not use SMS
     with stack.authority() as s:
@@ -721,10 +725,9 @@ def test_possession_of_the_number_alone_cannot_take_over_an_account(sessions: Se
     proof = {"otp_channel": "SMS", "otp_code": "000000"}
     assert act(client, "/reauthenticate", proof).json()["code"] == "STRONGER_PROOF_REQUIRED"
 
-    # Recovery asked for by SMS goes to the independent verified email instead.
-    sent = len(stack.sms.recovery_sent)
+    # Recovery asked for by SMS is neither sent to the number nor redirected to email.
     pre(stack.client(), "/password/forgot", {"identifier": "9876500001", "channel": "SMS"})
-    assert len(stack.sms.recovery_sent) == sent and len(stack.email.recovery_sent) == 1
+    assert stack.sms.recovery_sent == [] and stack.email.recovery_sent == []
     # The password is independent proof and unlocks the operation.
     assert act(client, "/reauthenticate", {"password": PASSWORD}).status_code == 200
     body = {"email": "mine@synthetic.example.com", "replace": True}
@@ -817,7 +820,8 @@ def test_recovery_uses_the_chosen_verified_channel_and_stays_generic(sessions: S
     known = pre(stack.client(), "/password/forgot", {"identifier": "synthetic.user", "channel": "SMS"})
     unknown = pre(stack.client(), "/password/forgot", {"identifier": "nobody.here", "channel": "SMS"})
     assert (known.status_code, known.json()) == (unknown.status_code, unknown.json())
-    assert len(stack.sms.recovery_sent) == 1 and stack.email.recovery_sent == []
+    # The number alone proves no continuity, so nothing is sent anywhere.
+    assert stack.sms.recovery_sent == [] and stack.email.recovery_sent == []
 
 
 def test_invitation_checks_are_rate_limited(sessions: Sessions) -> None:

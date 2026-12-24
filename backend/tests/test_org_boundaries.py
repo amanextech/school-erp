@@ -124,7 +124,7 @@ def test_application_routes_and_administrative_authentication() -> None:
     from fastapi.routing import APIRoute
     from fastapi.testclient import TestClient
 
-    from app.api import academic_planning, academics, compliance, entitlements, extended_academics, facilities, foundation_ops, governance, legal, legal_entity, operations, trust_documents, trust_governance, trust_branding, trust_templates, organizations, platform, policies, rbac_delegations, rbac_overrides, student_academic_ops, student_governance, student_lifecycle, student_reporting, students, teacher_views, teaching_assignments
+    from app.api import account_access, academic_planning, academics, compliance, entitlements, extended_academics, facilities, foundation_ops, governance, legal, legal_entity, operations, trust_documents, trust_governance, trust_branding, trust_templates, organizations, platform, policies, rbac_delegations, rbac_overrides, student_academic_ops, student_governance, student_lifecycle, student_reporting, students, teacher_views, teaching_assignments
     from app.api.auth import auth_router
     from app.api.dependencies import require_authenticated_session
     from app.main import create_app
@@ -596,6 +596,21 @@ def test_application_routes_and_administrative_authentication() -> None:
         ("/api/v1/auth/register/mobile/verify", frozenset({"POST"})),
         ("/api/v1/auth/password/forgot", frozenset({"POST"})),
         ("/api/v1/auth/password/reset", frozenset({"POST"})),
+        ("/api/v1/auth/activation/start", frozenset({"POST"})),
+        ("/api/v1/auth/activation/complete", frozenset({"POST"})),
+        ("/api/v1/auth/password/recovery/verify", frozenset({"POST"})),
+        ("/api/v1/auth/recovery/assisted/request", frozenset({"POST"})),
+        ("/api/v1/auth/recovery/assisted/complete", frozenset({"POST"})),
+        ("/api/v1/organizations/{organization_id}/recovery-cases/{case_number}/verify", frozenset({"POST"})),
+        ("/api/v1/organizations/{organization_id}/recovery-cases/{case_number}/approve", frozenset({"POST"})),
+        ("/api/v1/organizations/{organization_id}/recovery-cases/{case_number}/cancel", frozenset({"POST"})),
+        ("/api/v1/platform/recovery-cases/{case_number}/approve", frozenset({"POST"})),
+        ("/api/v1/organizations/{organization_id}/recovery-cases", frozenset({"GET"})),
+        ("/api/v1/organizations/{organization_id}/recovery-cases/{case_number}", frozenset({"GET"})),
+        ("/api/v1/platform/assisted-recovery-cases", frozenset({"GET"})),
+        ("/api/v1/platform/assisted-recovery-cases/{case_number}/cancel", frozenset({"POST"})),
+        ("/api/v1/platform/assisted-recovery-cases/{case_number}", frozenset({"GET"})),
+        ("/api/v1/invitations/{invitation_id}/mobile-code", frozenset({"POST"})),
         ("/api/v1/auth/contacts", frozenset({"GET"})),
         ("/api/v1/auth/contacts/email/link", frozenset({"POST"})),
         ("/api/v1/auth/contacts/email/verify", frozenset({"POST"})),
@@ -653,6 +668,10 @@ def test_application_routes_and_administrative_authentication() -> None:
             "/api/v1/organizations/{organization_id}/members/invitations/{invitation_id}/revoke",
             frozenset({"POST"}),
         ),
+        (
+            "/api/v1/organizations/{organization_id}/members/invitations/{invitation_id}/notify",
+            frozenset({"POST"}),
+        ),
         ("/api/v1/organizations/{organization_id}/members/{membership_id}", frozenset({"GET"})),
         ("/api/v1/organizations/{organization_id}/members/{membership_id}/revoke", frozenset({"POST"})),
         ("/api/v1/organizations/{organization_id}/permissions", frozenset({"GET"})),
@@ -705,7 +724,7 @@ def test_application_routes_and_administrative_authentication() -> None:
         for method in methods
     }
     authenticated = set()
-    for router in (organizations.router, rbac_overrides.router, rbac_delegations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, legal_entity.router, trust_documents.router, trust_governance.router, trust_branding.router, trust_branding.school_router, trust_templates.router, trust_templates.school_router, operations.router, compliance.school_router, compliance.trust_router, platform.router, legal.tenant_router, legal.platform_router, entitlements.tenant_router, entitlements.platform_router, auth_router, students.router, student_academic_ops.router, student_lifecycle.router, student_governance.router, student_reporting.router, teaching_assignments.router, teacher_views.router):
+    for router in (account_access.router, organizations.router, rbac_overrides.router, rbac_delegations.router, academics.router, extended_academics.router, academic_planning.router, facilities.router, foundation_ops.router, policies.router, governance.router, legal_entity.router, trust_documents.router, trust_governance.router, trust_branding.router, trust_branding.school_router, trust_templates.router, trust_templates.school_router, operations.router, compliance.school_router, compliance.trust_router, platform.router, legal.tenant_router, legal.platform_router, entitlements.tenant_router, entitlements.platform_router, auth_router, students.router, student_academic_ops.router, student_lifecycle.router, student_governance.router, student_reporting.router, teaching_assignments.router, teacher_views.router):
         for route in router.routes:
             if not isinstance(route, APIRoute):
                 continue
