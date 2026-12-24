@@ -56,6 +56,7 @@ from app.authz.service import (
 from app.db.columns import UTC_NOW
 from app.db.transaction import authority_operation, service_transaction
 from app.errors import AccessDenied, Conflict, InvalidInput, NotFound
+from app.entitlements.catalogue import STUDENT_MANAGEMENT, module_for_permission
 from app.entitlements.service import operational_entitlement
 from app.organizations.models import (
     ACTIVE,
@@ -903,6 +904,7 @@ class _Snapshot:
     overrides: list
     delegations: list
     module_states: dict[str, str]
+    record_restricted: bool
 
 
 def _access_snapshot(
@@ -942,6 +944,33 @@ def _access_snapshot(
         overrides=overrides,
         delegations=effective_delegations(session, context.organization_id, member.user_id),
         module_states={},
+        record_restricted=_has_record_restriction(session, context.organization_id, member.id, school_id),
+    )
+
+
+def _has_record_restriction(
+    session: Session, organization_id: int, membership_id: int, school_id: int | None
+) -> bool:
+    """Whether a record DENY is in force for the member at this School, or at any School
+    when none is chosen. Read through the same rule the student guard applies."""
+    from app.teaching.models import DENY, StaffRecordAccess
+    from app.teaching.restrictions import restriction_of, school_today
+
+    R = StaffRecordAccess
+    conditions = [
+        R.organization_id == organization_id,
+        R.membership_id == membership_id,
+        R.effect == DENY,
+        R.revoked_at.is_(None),
+    ]
+    if school_id is not None:
+        conditions.append(R.school_id == school_id)
+    return any(
+        restriction_of(
+            session, organization_id, sid, membership_id,
+            school_today(session, session.get(School, sid)),
+        )
+        for sid in session.scalars(select(R.school_id).where(*conditions).distinct())
     )
 
 
@@ -1028,6 +1057,9 @@ def _explain(
         "deny_overrides": deny_ovs,
         "delegations": delegations,
         "blocked_reasons": blocked_reasons,
+        # Apart from the permission decision, like entitlement: student records only.
+        "record_restricted": snapshot.record_restricted
+        and module_for_permission(permission_code) == STUDENT_MANAGEMENT,
         "entitlement": operational_entitlement(
             session,
             snapshot.organization_id,

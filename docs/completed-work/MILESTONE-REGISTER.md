@@ -144,6 +144,7 @@ Chronological register of executed milestones, audits, migrations, and verificat
 | `RBAC-DB-CLOSURE-001` | 2026-12-23 | RBAC Database closure assessment for `RBAC-001` and `RBAC-030` | Claude Code | Read-only inspection and documentation; no tests run; independent verification pending |
 | `RBAC-014-R2-S1` | 2026-12-23 | Teaching assignment foundation: candidate `0048`, service, API, two permissions | Claude Code | Developer-verified on disposable databases; independent acceptance and activation pending; uncommitted |
 | `RBAC-014-R2-S2..S7` | 2026-12-23 | Teacher view, history, record exceptions, contact privacy, marks contract: candidate `0049`, `0050` | Claude Code | Developer-verified on disposable databases; independent acceptance and activation pending; uncommitted |
+| `RBAC-BE-CLOSURE-001` | 2026-12-23 | RBAC Backend assessment; `record_restricted` in effective access; catalogue and mapping completed; `RBAC-016` decision | Claude Code | Developer-verified on disposable databases; no migration; full Backend run and independent acceptance pending; uncommitted | [ARCHITECTURE-DECISIONS.md](../ARCHITECTURE-DECISIONS.md) |
 
 ## Detailed Milestone Entries (Recent Verified Executions)
 ### 18 December 2026 — `TRUST-FE-019` — Trust Branding & Official Institutional Identity Frontend (Claude Code)

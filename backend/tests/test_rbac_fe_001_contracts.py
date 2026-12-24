@@ -132,6 +132,7 @@ def test_override_effective_access_and_sod_models_match_serializers() -> None:
             ],
             "delegations": [],
             "blocked_reasons": ["EXPLICIT_SCHOOL_DENY"],
+            "record_restricted": False,
             "independent_allowed": False,
             "entitlement": {
                 "module_code": "STUDENT_MANAGEMENT",

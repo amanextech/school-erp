@@ -1,8 +1,8 @@
-# RBAC permission and role catalogue (generated from source, 22 December 2026)
+# RBAC permission and role catalogue (generated from source, 22 December 2026; `0048` additions 23 December 2026)
 
-Reference only. Source of truth: `backend/app/authz/permissions.py` and `templates.py`. Permission-to-API relationships: `RBAC-DB-BE-REMEDIATION-001-PERMISSION-API-MAPPING-20261222.csv` in the Reports folder.
+Reference only. Source of truth: `backend/app/authz/permissions.py` and `templates.py`. Permission-to-API relationships: `RBAC-DB-BE-REMEDIATION-001-R1-PERMISSION-API-MAPPING-20261222.csv` (609 operations) and `RBAC-014-R2-PERMISSION-API-MAPPING-20261223.csv` (the 22 added by `RBAC-014-R2`), both in the Reports folder.
 
-## 1. Permissions (127)
+## 1. Permissions (129)
 
 Scope: S = School-applicable, T = Trust only. Flags: P protected governance, A access administration, D sensitive data, G governed approval (static list; active approval rules add more at run time). Delegation: E eligible, M needs `access_admin.manage`, X prohibited. Eligibility is never a guarantee.
 
@@ -123,6 +123,8 @@ Scope: S = School-applicable, T = Trust only. Flags: P protected governance, A a
 | `student_withdrawal.manage` | STUDENT_MANAGEMENT | S | — | E | Withdraw a student from the school with a leaving date and reason |
 | `support_grant.authorize` | PLATFORM_ADMIN | T | — | E | Grant and revoke vendor support access |
 | `support_grant.view` | PLATFORM_ADMIN | T | — | E | View support access granted to the vendor |
+| `teaching_assignment.manage` | SCHOOL_FOUNDATION | S | D | X | Assign teachers to classes and subjects |
+| `teaching_assignment.view` | SCHOOL_FOUNDATION | S | — | E | View teaching assignments |
 | `trust_branding.manage` | TRUST_FOUNDATION | T | — | E | Manage, activate and retire Trust branding and upload the Trust logo |
 | `trust_branding.view` | TRUST_FOUNDATION | T | — | E | View Trust branding, official institutional identity and the Trust logo |
 | `trust_document.download` | TRUST_FOUNDATION | T | — | E | Download Trust document file content, including earlier versions |
@@ -195,6 +197,7 @@ Institutions configure their own roles; none of these is a required hierarchy. A
 | Responsibility | Implemented template to start from | Status |
 |---|---|---|
 | Trust governance and compliance | `TRUST_COMPLIANCE_GOVERNANCE` | implemented |
+| Class Teacher and Subject Teacher | none, by decision (`DEC-RBAC-014-R2`) | implemented as teaching assignments, not roles; an assignment grants no permission |
 | School leadership | `SCHOOL_PRINCIPAL` | implemented |
 | School access administration | `SCHOOL_ACCESS_ADMIN` | implemented |
 | School administration and operations | `SCHOOL_OPERATIONAL_ADMIN` | implemented |

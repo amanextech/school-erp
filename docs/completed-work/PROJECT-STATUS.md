@@ -1,5 +1,7 @@
 # VEENAKSHARA — Current Project Status
 
+> **`RBAC-BE-CLOSURE-001` (23 December 2026): the 13 Pending RBAC Backend activities assessed.** `school_erp_dev` is at `0050` (activated under `MIG-RBAC-014-R2-ACTIVATION-001`; the entries below that say `0047` are historical). Afterwards: `RBAC-016` accepted on individual-permission delegation (`DEC-RBAC-BE-CLOSURE-001`); effective-access reads report `record_restricted` (`RBAC-028`); catalogue covers all 129 permissions and the mapping all 631 operations (`RBAC-002`). Developer-verified with focused tests; uncommitted; independent acceptance pending. `RBAC-030` Backend stays Pending until a Product Owner-authorized full Backend run.
+
 > **`RBAC-014-R2` Backend and Database, stages S1 to S7 (23 December 2026): implemented as a candidate (migrations `0048`, `0049`, `0050`), developer-verified on disposable databases only; independent acceptance, frontend (S8) and persistent activation pending. `school_erp_dev` stays at `0047`: do not run this checkout against it.**
 
 > **`RBAC-DB-CLOSURE-001` (23 December 2026): RBAC Database assessment (`RBAC-001`, `RBAC-030`) recorded in [`RBAC-AUTHORIZATION-ARCHITECTURE.md`](../RBAC-AUTHORIZATION-ARCHITECTURE.md); no code, schema or data change. `RBAC-030` Database stays Pending until independent verification. Current `school_erp_dev` revision is `0047`; the table below is historical.**

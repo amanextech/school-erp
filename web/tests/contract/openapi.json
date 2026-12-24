@@ -13233,6 +13233,10 @@
       "title": "Deny Overrides",
       "type": "array"
      },
+     "record_restricted": {
+      "type": "boolean",
+      "title": "Record Restricted"
+     },
      "entitlement": {
       "$ref": "#/components/schemas/OperationalEntitlementOut"
      },
@@ -13303,6 +13307,7 @@
      "delegations",
      "blocked_reasons",
      "independent_allowed",
+     "record_restricted",
      "entitlement",
      "authority_level",
      "school_ids"
@@ -13351,6 +13356,10 @@
       },
       "title": "Deny Overrides",
       "type": "array"
+     },
+     "record_restricted": {
+      "type": "boolean",
+      "title": "Record Restricted"
      },
      "entitlement": {
       "$ref": "#/components/schemas/OperationalEntitlementOut"
@@ -13415,6 +13424,7 @@
      "delegations",
      "blocked_reasons",
      "independent_allowed",
+     "record_restricted",
      "entitlement"
     ],
     "title": "EffectiveAccessOut",

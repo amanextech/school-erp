@@ -168,6 +168,7 @@ class EffectiveAccessOut(BaseModel):
     delegations: list[EffectiveDelegationSourceOut]
     blocked_reasons: list[str]
     independent_allowed: bool
+    record_restricted: bool
     entitlement: OperationalEntitlementOut
 
 

@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from test_rbac_014_s1 import MANAGE, World
 
+from app.authz import overrides as override_service
 from app.authz import service as authz
 from app.authz.access import resolve
 from app.authz.workspaces import list_user_workspaces
@@ -533,6 +534,43 @@ def test_marks_contract(school: School):
     assert decide(w.subject_teacher, student_id=w.in_b) == "STUDENT_NOT_IN_SUBJECT"
     assert decide(w.subject_teacher, academic_year_id=w.ac.past) == "ACADEMIC_YEAR_NOT_ACTIVE"
     assert decide(w.subject_teacher, school_id=w.other_school.id) != "ALLOWED"
+
+
+def test_effective_access_reports_record_restrictions(school: School):
+    w = school
+
+    def inventory(school_id):
+        with w.sessions() as s, s.begin():
+            found = override_service.effective_access_inventory(
+                s, w.admin, membership_id=w.clerk.membership.id, school_id=school_id
+            )
+        return found["items"]
+
+    def restricted(school_id):
+        return {i["permission_code"] for i in inventory(school_id) if i["record_restricted"]}
+
+    def explain(code):
+        with w.sessions() as s, s.begin():
+            return override_service.explain_effective_access(
+                s, w.admin, membership_id=w.clerk.membership.id,
+                permission_code=code, school_id=w.school.id,
+            )
+
+    assert restricted(w.school.id) == set()
+    row = w.except_(
+        w.clerk, effect="DENY", target_kind="STUDENT", academic_year_id=None, class_id=None,
+        section_id=None, student_id=w.in_a,
+    )
+    found = restricted(w.school.id)
+    assert "student.view" in found and all(code.startswith("student") for code in found)
+    assert restricted(None) == found
+    assert restricted(w.other_school.id) == set()
+    # The permission decision is unchanged; the restriction is reported beside it.
+    one = explain("student.view")
+    assert one["allowed"] and one["record_restricted"]
+    assert not explain("school.view")["record_restricted"]
+    w.revoke(row)
+    assert restricted(w.school.id) == set() == restricted(None)
 
 
 def test_database_refuses_bad_exceptions_and_app_writes(school: School):

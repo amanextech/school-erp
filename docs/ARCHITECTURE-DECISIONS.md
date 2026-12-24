@@ -920,3 +920,6 @@ A successful role create, template copy or role copy returns the saved role to i
 
 **Stages S2 to S7 implemented as a candidate (23 December 2026).** Engineering choices made within the approved policy, for review: history needs a completed or current assignment since the start of the most recently ended academic year, so that neither a year change nor a gap between assignments cuts access; a record `DENY` refuses School-wide student operations for that person rather than partially filtering them; record exceptions use `role.manage`, the contact review uses `student_relationship.manage`, and staff work contacts use `teaching_assignment.manage`; no new permission code was added.
 
+## DEC-RBAC-BE-CLOSURE-001 — Individual-permission delegation satisfies `RBAC-016` (23 December 2026, APPROVED by the Product Owner)
+
+For `RBAC-016` ("delegate permitted additional roles or individual permissions"), delegating individual permissions is enough. Delegation of a whole role is not required and is not implemented. A time-limited role assignment remains a role assignment, not a delegation. No code, migration or permission change follows from this decision. It resolves the question left open in `RBAC-DB-CLOSURE-001` section 8.1.

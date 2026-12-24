@@ -270,6 +270,8 @@ export interface EffectiveAccess {
   }[];
   blocked_reasons: string[];
   independent_allowed: boolean;
+  /** A record restriction limits which students this person reaches with this permission. */
+  record_restricted: boolean;
   /** Institutional module entitlement, reported apart from the person's own permission. */
   entitlement: {
     module_code: string;
