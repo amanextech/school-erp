@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import csv
 import io
+import json
+import re
 
 import pytest
 from sqlalchemy import select, text
@@ -340,7 +342,17 @@ def test_government_identifiers_are_validated_masked_revealed_audited_and_correc
     # Another student cannot hold the same current value, and the refusal does not say whose it is.
     dup = w.client("gid").post(w.url(suffix=f"/students/{other}/government-identifiers"),
                                json={"type_id": type_id, "value": "123456789"})
-    assert dup.status_code == 409 and str(sid) not in dup.text and "Aarav" not in dup.text
+    assert dup.status_code == 409, dup.text
+    refusal = dup.json()
+    # The correlation ID is random hex and can hold any short number, so it is checked apart from the rest.
+    assert re.fullmatch(r"[0-9a-f]{32}", refusal.pop("correlation_id"))
+    assert refusal == {
+        "code": "ID_CONFLICT",
+        "message": "This identifier cannot be recorded. Correct the existing value, or check the value.",
+        "details": None,
+    }
+    disclosed = json.dumps(refusal)
+    assert str(sid) not in disclosed and "Aarav" not in disclosed
     # One current value per student and type.
     assert w.client("gid").post(base, json={"type_id": type_id, "value": "999999"}).status_code == 409
     # Reading: masked for view, revealed only with the reveal permission, and every reveal is audited.
