@@ -304,6 +304,8 @@ function authRoute(data, route, body, orgId) {
     case "POST /auth/logout":
       data.persona = "signed_out";
       return ok({ status: "signed_out" });
+    case "GET /auth/capabilities":
+      return ok({ email_codes: true, mobile_codes: true, sms_recovery: false, assisted_recovery: true });
     case "GET /auth/contacts":
       return signedOut ? unauthenticated() : ok(data.contacts);
     case "POST /auth/contacts/email/link":

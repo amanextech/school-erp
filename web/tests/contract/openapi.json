@@ -7209,12 +7209,6 @@
       "title": "Case Number",
       "type": "string"
      },
-     "device_secret": {
-      "maxLength": 200,
-      "minLength": 16,
-      "title": "Device Secret",
-      "type": "string"
-     },
      "new_password": {
       "maxLength": 128,
       "minLength": 1,
@@ -7243,11 +7237,40 @@
     },
     "required": [
      "case_number",
-     "device_secret",
      "new_password",
      "new_password_confirmation"
     ],
     "title": "AssistedRecoveryCompleteIn",
+    "type": "object"
+   },
+   "AssistedRecoveryCurrentOut": {
+    "description": "What this browser is holding, read from its own cookie. Says nothing about accounts.",
+    "properties": {
+     "case_number": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Case Number"
+     },
+     "expires_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expires At"
+     }
+    },
+    "title": "AssistedRecoveryCurrentOut",
     "type": "object"
    },
    "AssistedRecoveryRequestIn": {
@@ -7267,13 +7290,10 @@
     "type": "object"
    },
    "AssistedRecoveryRequestOut": {
+    "description": "The device credential is set as an HttpOnly cookie, never returned to scripts.",
     "properties": {
      "case_number": {
       "title": "Case Number",
-      "type": "string"
-     },
-     "device_secret": {
-      "title": "Device Secret",
       "type": "string"
      },
      "expires_at": {
@@ -7284,7 +7304,6 @@
     },
     "required": [
      "case_number",
-     "device_secret",
      "expires_at"
     ],
     "title": "AssistedRecoveryRequestOut",
@@ -7606,6 +7625,35 @@
      "credential"
     ],
     "title": "AuthCallbackIn",
+    "type": "object"
+   },
+   "AuthCapabilitiesOut": {
+    "description": "Which methods this deployment offers. No provider detail and nothing about accounts.",
+    "properties": {
+     "assisted_recovery": {
+      "title": "Assisted Recovery",
+      "type": "boolean"
+     },
+     "email_codes": {
+      "title": "Email Codes",
+      "type": "boolean"
+     },
+     "mobile_codes": {
+      "title": "Mobile Codes",
+      "type": "boolean"
+     },
+     "sms_recovery": {
+      "title": "Sms Recovery",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "email_codes",
+     "mobile_codes",
+     "sms_recovery",
+     "assisted_recovery"
+    ],
+    "title": "AuthCapabilitiesOut",
     "type": "object"
    },
    "AuthMeMembershipOut": {
@@ -46079,6 +46127,105 @@
     ]
    }
   },
+  "/api/v1/auth/capabilities": {
+   "get": {
+    "description": "What to offer. Advisory only: every operation still enforces its own restriction.",
+    "operationId": "auth_capabilities_endpoint_api_v1_auth_capabilities_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AuthCapabilitiesOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Auth Capabilities Endpoint"
+   }
+  },
   "/api/v1/auth/contacts": {
    "get": {
     "description": "Return masked verified email and mobile status for the current account.",
@@ -50138,6 +50285,236 @@
      }
     },
     "summary": "Complete Assisted Recovery Endpoint"
+   }
+  },
+  "/api/v1/auth/recovery/assisted/current": {
+   "get": {
+    "operationId": "current_assisted_recovery_endpoint_api_v1_auth_recovery_assisted_current_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AssistedRecoveryCurrentOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Current Assisted Recovery Endpoint"
+   }
+  },
+  "/api/v1/auth/recovery/assisted/discard": {
+   "post": {
+    "operationId": "discard_assisted_recovery_endpoint_api_v1_auth_recovery_assisted_discard_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_login_csrf",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Login Csrf"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ActivationStatusOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Discard Assisted Recovery Endpoint"
    }
   },
   "/api/v1/auth/recovery/assisted/request": {

@@ -11,6 +11,7 @@ from datetime import UTC, timedelta
 from email import message_from_bytes
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.authn import accounts, assisted_recovery, outbox, outbox_worker
@@ -168,6 +169,19 @@ def _make_due(sessions: Sessions) -> None:
 
 def _drain(stack: Stack, adapter):
     return sup.run(stack.sessions, outbox.drain, email_adapter=adapter, sms_adapter=None)
+
+
+
+def _held(response) -> dict:
+    """The answer plus what only the device's HttpOnly cookie carries."""
+    cookie = response.cookies["school_erp_recovery"]
+    return response.json() | {"cookie": cookie, "device_secret": cookie.split(".")[2]}
+
+
+def _holding(stack, case: dict):
+    client = stack.client()
+    client.cookies.set("school_erp_recovery", case["cookie"])
+    return client
 
 
 @integration
@@ -449,9 +463,18 @@ def test_assisted_recovery_needs_two_people_and_the_original_device(
     ask = {"identifier": "staff.member"}
     assert pre(stack.client(), "/recovery/assisted/request", ask).status_code == 404  # disabled
     monkeypatch.setenv(assisted_recovery.ENABLED_VAR, "true")
-    case = pre(stack.client(), "/recovery/assisted/request", ask).json()
+    asked = pre(stack.client(), "/recovery/assisted/request", ask)
     unknown = pre(stack.client(), "/recovery/assisted/request", {"identifier": "no.such.user"})
-    assert set(unknown.json()) == set(case)
+    assert set(unknown.json()) == set(asked.json()) == {"case_number", "expires_at"}
+    flags = asked.headers["set-cookie"].lower()
+    assert "httponly" in flags and "samesite=strict" in flags
+    assert "path=/api/v1/auth/recovery/assisted" in flags
+    case = _held(asked)
+    assert case["device_secret"] not in asked.text
+    # The same answer whether or not a case was stored behind the cookie.
+    for answer in (case, _held(unknown)):
+        seen = _holding(stack, answer).get("/api/v1/auth/recovery/assisted/current")
+        assert seen.json()["case_number"] == answer["case_number"]
 
     def staff(client, action, body=None, organization=org, number=None):
         token = client.get("/api/v1/auth/csrf").json()["csrf_token"]
@@ -466,7 +489,7 @@ def test_assisted_recovery_needs_two_people_and_the_original_device(
         "identity_method": "IN_PERSON_PHOTO_ID", "evidence_reference": "REG-2026/17", **me,
     }
     device = {
-        "case_number": case["case_number"], "device_secret": case["device_secret"],
+        "case_number": case["case_number"],
         "new_password": NEW_PASSWORD, "new_password_confirmation": NEW_PASSWORD,
     }
     assert staff(three, "verify", evidence).status_code == 403  # another school
@@ -474,15 +497,19 @@ def test_assisted_recovery_needs_two_people_and_the_original_device(
     impostor = evidence | {"membership_id": outsider.membership.id}
     assert staff(one, "verify", impostor).status_code == 403
     assert staff(one, "verify", evidence).status_code == 200
-    assert pre(stack.client(), "/recovery/assisted/complete", device).status_code == 401
+    assert pre(_holding(stack, case), "/recovery/assisted/complete", device).status_code == 401
     assert staff(one, "approve", me).status_code == 403  # separation of duties
     assert staff(two, "approve", {"membership_id": first.membership.id}).status_code == 403
     assert staff(two, "approve", me).status_code == 200
-    stolen = device | {"device_secret": "x" * 43}
-    assert pre(stack.client(), "/recovery/assisted/complete", stolen).status_code == 401
-    done = pre(stack.client(), "/recovery/assisted/complete", device)
-    assert done.status_code == 200, done.text
+    # Knowing the case number is not enough: without the cookie, or with another secret.
     assert pre(stack.client(), "/recovery/assisted/complete", device).status_code == 401
+    number, stamp, _ = case["cookie"].split(".")
+    forged = case | {"cookie": f"{number}.{stamp}.{'x' * 43}"}
+    assert pre(_holding(stack, forged), "/recovery/assisted/complete", device).status_code == 401
+    done = pre(_holding(stack, case), "/recovery/assisted/complete", device)
+    assert done.status_code == 200, done.text
+    assert 'school_erp_recovery=""' in done.headers["set-cookie"]
+    assert pre(_holding(stack, case), "/recovery/assisted/complete", device).status_code == 401
     assert login(stack.client(), "staff.member", NEW_PASSWORD).status_code == 200
     audit = sup.sql(sessions, "SELECT action_code, changes_json FROM platform_audit_event "
                               "WHERE action_code LIKE 'account_recovery.%'")
@@ -491,6 +518,12 @@ def test_assisted_recovery_needs_two_people_and_the_original_device(
         "account_recovery.approved", "account_recovery.completed",
     }
     assert case["device_secret"] not in str(audit)
+
+    again = _held(pre(stack.client(), "/recovery/assisted/request", ask))
+    assert pre(_holding(stack, again), "/recovery/assisted/discard", {}).status_code == 200
+    status = sup.sql(sessions, "SELECT status FROM account_recovery_case "
+                               f"WHERE case_number = '{again['case_number']}'")
+    assert [row[0] for row in status] == ["CANCELLED"]
 
 
 # --- Resend, alerts and wiring ------------------------------------------------------
@@ -543,3 +576,14 @@ def test_configured_live_mail_is_wired_and_never_alongside_capture(monkeypatch) 
         monkeypatch.setenv(name, value)
     app = create_app()
     assert isinstance(app.state.email_delivery_adapter, GraphEmailDeliveryAdapter)
+
+
+def test_capabilities_follow_the_delivery_adapters() -> None:
+    """AUTH-PASS-003: a channel with no sender is reported unavailable, and nothing else."""
+    app = create_app()
+    client = TestClient(app, base_url="https://testserver")
+    app.state.email_delivery_adapter = None
+    app.state.sms_delivery_adapter = None
+    body = client.get("/api/v1/auth/capabilities").json()
+    assert set(body) == {"email_codes", "mobile_codes", "sms_recovery", "assisted_recovery"}
+    assert (body["email_codes"], body["mobile_codes"], body["sms_recovery"]) == (False, False, False)

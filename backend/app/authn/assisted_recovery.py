@@ -537,6 +537,29 @@ def get_case_platform(session: Session, *, auth_session: AuthSession, case_numbe
 
 
 @authority_operation
+@authority_operation
+def discard_case(session: Session, *, case_number: str, device_secret: str) -> None:
+    """The holding device withdraws its own request. Silent when nothing matches."""
+    if not enabled():
+        return
+    with service_transaction(session):
+        now = session.scalar(select(UTC_NOW))
+        row = session.scalar(
+            select(AccountRecoveryCase)
+            .where(AccountRecoveryCase.case_number == case_number)
+            .with_for_update()
+        )
+        if (
+            row is not None
+            and row.status in _OPEN
+            and row.expires_at > now
+            and hmac.compare_digest(row.secret_hash, hash_token(device_secret))
+        ):
+            row.status = "CANCELLED"
+            platform_event(session, None, "account_recovery.cancelled", row,
+                           changes={"by": "device"})
+
+
 def complete_case(
     session: Session, *, case_number: str, device_secret: str, new_password: str,
     username: str | None = None, notices: list[SecurityNotice] | None = None,

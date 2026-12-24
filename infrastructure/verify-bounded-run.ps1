@@ -98,7 +98,10 @@ try {
         docker volume create $bystanderVolume | Out-Null
         $work = Join-Path ([System.IO.Path]::GetTempPath()) $name
         $grandchildFile = Join-Path $env:TEMP "br-grandchild-$hex.txt"
+        $custom = "school-erp-verify-custom-prefix-$hex"
         $body = @"
+Add-Content (Join-Path `$env:SCHOOL_ERP_RUN_DIR 'owned.jsonl') '{"name":"$custom"}'
+docker volume create $custom-data | Out-Null
 New-Item -ItemType Directory -Force '$work' | Out-Null
 Set-Content '$work\api.log' 'synthetic server log'
 Add-Content (Join-Path `$env:SCHOOL_ERP_RUN_DIR 'owned.jsonl') (@{ name = '$name'; work = '$work' } | ConvertTo-Json -Compress) -Encoding utf8
@@ -117,6 +120,8 @@ Start-Sleep 120
         $left = @(docker ps -a --format '{{.Names}}'; docker volume ls -q; docker network ls --format '{{.Name}}') | Where-Object { $_ -like "$name*" }
         $gone = -not (Get-Process -Id (Get-Content $grandchildFile) -ErrorAction SilentlyContinue)
         Check '12 timed-out run cleans up what it owns' ($r.State -eq 'TIMED_OUT' -and -not $left -and -not (Test-Path $work) -and $gone) "$($r.State); $(($r.Run.cleanup) -join '; ')"
+        $customLeft = [bool](docker volume ls -q --filter "name=^$custom-data$")
+        Check '12a a custom run prefix is cleaned up' (-not $customLeft) "$custom-data removed"
         Check '12b diagnostic log kept from the removed work directory' (Test-Path (Join-Path $runsRoot "$($r.Id)\$name-api.log")) 'api.log copied to the run directory'
         Check '12c non-disposable names are refused' (@($r.Run.cleanup | Where-Object { $_ -like 'refused*' }).Count -eq 2) 'sandbox-like and foreign names refused'
         $survived = [bool](docker volume ls -q --filter "name=^$bystanderVolume$")

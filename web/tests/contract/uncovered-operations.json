@@ -1,6 +1,6 @@
 {
   "_purpose": "TEMPORARY baseline of published backend operations that have no Frontend client yet (FE-PREP-001, 17 Dec 2026). Exact METHOD + path only; no wildcards. The coverage guard in api-contract.test.ts fails if an uncovered operation is missing here, and also if an entry here is covered by the client, absent from openapi.json, or duplicated. Remove an entry in the same change that implements its client call. Do not add entries to silence new backend operations without Product Owner approval.",
-  "_baselineCount": 159,
+  "_baselineCount": 144,
   "operations": [
     "GET /api/v1/organizations/{organization_id}/campus-assignments/{assignment_id}",
     "GET /api/v1/organizations/{organization_id}/campuses/{campus_id}/administrators",
@@ -145,22 +145,7 @@
     "GET /api/v1/organizations/{organization_id}/schools/{school_id}/teacher-access-setting",
     "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/teacher-access-setting",
     "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-staff/{membership_id}/work-contact",
-    "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/guardians/{relationship_id}/contact-restriction",
-    "POST /api/v1/auth/contacts/email/remove",
-    "POST /api/v1/auth/contacts/mobile/remove",
-    "POST /api/v1/auth/password/change/otp",
-    "POST /api/v1/auth/activation/start",
-    "POST /api/v1/auth/activation/complete",
-    "POST /api/v1/auth/password/recovery/verify",
-    "POST /api/v1/auth/recovery/assisted/request",
-    "POST /api/v1/auth/recovery/assisted/complete",
-    "POST /api/v1/organizations/{organization_id}/members/invitations/{invitation_id}/notify",
-    "POST /api/v1/organizations/{organization_id}/recovery-cases/{case_number}/verify",
-    "POST /api/v1/organizations/{organization_id}/recovery-cases/{case_number}/approve",
-    "POST /api/v1/organizations/{organization_id}/recovery-cases/{case_number}/cancel",
-    "POST /api/v1/invitations/{invitation_id}/mobile-code",
-    "GET /api/v1/organizations/{organization_id}/recovery-cases",
-    "GET /api/v1/organizations/{organization_id}/recovery-cases/{case_number}"
+    "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/guardians/{relationship_id}/contact-restriction"
   ],
   "_history": [
     {

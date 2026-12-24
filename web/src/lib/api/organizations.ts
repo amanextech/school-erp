@@ -58,7 +58,9 @@ export type ScopeType = "TENANT" | "SCHOOL";
 export interface Invitation {
   id: number;
   organization_id: number;
-  invited_email: string;
+  /** Null for a mobile invitation (school staff only). */
+  invited_email: string | null;
+  invited_mobile?: string | null;
   role_id: number;
   scope_type: ScopeType;
   status: "PENDING" | "ACCEPTED" | "REVOKED";
@@ -217,13 +219,19 @@ export const listMemberInvitations = (id: number, schoolId?: number) =>
 export const inviteMember = (
   id: number,
   body: {
-    invited_email: string;
+    invited_email?: string;
+    /** School staff only: the server refuses a number for any other role. */
+    invited_mobile?: string;
     role_id: number;
     scope_type: ScopeType;
     school_id: number | null;
     expires_at: string;
   },
 ) => request<Invitation>("POST", `${org(id)}/members/invitations`, { body });
+
+/** Sends the notice for a pending invitation again; the server limits how often. */
+export const resendInvitationNotice = (id: number, invitationId: number) =>
+  request<Invitation>("POST", `${org(id)}/members/invitations/${invitationId}/notify`);
 
 export const revokeMemberInvitation = (id: number, invitationId: number) =>
   request<Invitation>("POST", `${org(id)}/members/invitations/${invitationId}/revoke`);

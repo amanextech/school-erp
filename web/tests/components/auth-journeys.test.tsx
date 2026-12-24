@@ -6,6 +6,7 @@ import { Contacts } from "@/components/account/contacts";
 import { PasswordChange } from "@/components/account/password-change";
 import { Sessions } from "@/components/account/sessions";
 import { Login } from "@/components/auth/login";
+import { ReauthPrompt } from "@/components/auth/reauth-prompt";
 import { ForgotPassword, ResetPassword } from "@/components/auth/recovery";
 import { Register } from "@/components/auth/register";
 import { forgetLoginCsrf } from "@/lib/api/client";
@@ -508,7 +509,13 @@ describe("Account: contacts, sessions and password", () => {
   });
 
   it("asks to confirm identity, then repeats the password change", async () => {
-    const api = show(<PasswordChange />, (a) => (a.data.fresh = false));
+    const api = show(
+      <>
+        <ReauthPrompt />
+        <PasswordChange />
+      </>,
+      (a) => (a.data.fresh = false),
+    );
     await userEvent.type(await screen.findByLabelText("Current password"), PASSWORD);
     await userEvent.type(screen.getByLabelText("New password"), "another long synthetic one");
     await userEvent.type(screen.getByLabelText("Confirm new password"), "another long synthetic one");

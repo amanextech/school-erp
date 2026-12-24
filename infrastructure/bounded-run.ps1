@@ -120,7 +120,8 @@ function Remove-OwnedResources([string]$dir) {
     foreach ($line in @(Get-Content $manifest -Encoding UTF8 | Where-Object { $_.Trim() })) {
         $owned = $null; try { $owned = $line | ConvertFrom-Json } catch { }
         $name = [string]$owned.name
-        if ($name -cnotmatch '^school-erp-verify-(?!sandbox)(e2e-|synthetic-)?[0-9a-f]{8}$') {
+        # Any lower-case prefix, then the eight-digit run id; a developer sandbox is never removable here.
+        if ($name -cnotmatch '^school-erp-verify-(?!.*sandbox)([a-z0-9]{1,20}-){0,4}[0-9a-f]{8}$') {
             $report += "refused (not a disposable run name): $line"; continue
         }
         if (Get-Command docker -ErrorAction SilentlyContinue) {

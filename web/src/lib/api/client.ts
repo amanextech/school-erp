@@ -48,6 +48,34 @@ type Method = "GET" | "POST" | "PUT" | "PATCH";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
+// --- Recent identity confirmation -------------------------------------------
+// The server refuses a sensitive operation before doing anything when the person has
+// not confirmed it is them recently. One prompt (components/auth/reauth-prompt.tsx)
+// asks, and the refused request is then sent again, once. Concurrent refusals share
+// the same prompt.
+
+const PROOF_CODES = new Set(["REAUTHENTICATION_REQUIRED", "STRONGER_PROOF_REQUIRED"]);
+
+type ProofPrompt = (code: string) => Promise<boolean>;
+
+let proofPrompt: ProofPrompt | null = null;
+let proofPending: Promise<boolean> | null = null;
+
+export function setProofPrompt(prompt: ProofPrompt) {
+  proofPrompt = prompt;
+  return () => {
+    if (proofPrompt === prompt) proofPrompt = null;
+  };
+}
+
+function confirmIdentity(code: string): Promise<boolean> {
+  if (!proofPrompt) return Promise.resolve(false);
+  proofPending ??= proofPrompt(code).finally(() => {
+    proofPending = null;
+  });
+  return proofPending;
+}
+
 // --- Session expiry -------------------------------------------------------
 // Any 401 puts the whole Trust area into "sign in required", so records loaded
 // under the old session are removed from the screen.
@@ -466,6 +494,19 @@ export async function request<T>(
   if (!result.ok && result.code === "CSRF_INVALID") {
     forgetCsrfToken();
     if (drawnFor !== null && drawnFor === sessionId) result = await attempt();
+  }
+
+  // A refusal for want of recent confirmation changed nothing, so it is safe to send
+  // again once the person has confirmed. Never for the confirmation calls themselves.
+  if (
+    !result.ok &&
+    result.code &&
+    PROOF_CODES.has(result.code) &&
+    !path.startsWith("/auth/reauthenticate") &&
+    (await confirmIdentity(result.code)) &&
+    drawnFor === sessionId
+  ) {
+    result = await attempt();
   }
 
   // The workspace changed while this was on its way: its answer belongs to the old one.

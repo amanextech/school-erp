@@ -107,7 +107,14 @@ export interface RegistrationIntent {
   intent_token: string;
 }
 
+export type ReauthMethod = "PASSWORD" | "EMAIL_OTP" | "SMS_OTP";
+export type PasswordChangeMethod = "CURRENT_PASSWORD" | "EMAIL_OTP";
+
 export interface ContactStatus {
+  has_password?: boolean;
+  /** What the server will accept from this session; screens offer nothing else. */
+  reauthentication_methods?: ReauthMethod[];
+  password_change_methods?: PasswordChangeMethod[];
   has_verified_email: boolean;
   masked_email: string | null;
   has_verified_mobile: boolean;
@@ -232,12 +239,26 @@ export const completeRegistration = (
   );
 
 // --- Password recovery and change -----------------------------------------------
-export const forgotPassword = (identifier: string, botToken?: string | null) =>
+/**
+ * Recovery goes by email only. Text-message recovery is prohibited, so no screen asks for
+ * it; CODE sends a one-time code instead of a link.
+ */
+export const forgotPassword = (
+  identifier: string,
+  botToken?: string | null,
+  method: "LINK" | "CODE" = "LINK",
+) =>
   publicPost<{ status: string; message: string }>(
     "/auth/password/forgot",
-    { identifier },
+    method === "CODE" ? { identifier, channel: "EMAIL", method } : { identifier },
     { headers: botCheckHeaders(botToken) },
   );
+
+export const verifyRecoveryCode = (identifier: string, otp_code: string) =>
+  publicPost<{ reset_token: string; expires_in_seconds: number }>("/auth/password/recovery/verify", {
+    identifier,
+    otp_code,
+  });
 
 export const resetPassword = (body: {
   token: string;
@@ -245,11 +266,75 @@ export const resetPassword = (body: {
   new_password_confirmation: string;
 }) => publicPost<{ status: string; message: string }>("/auth/password/reset", body);
 
-export const changePassword = (body: {
-  current_password: string;
+export const changePassword = (
+  body: { new_password: string; new_password_confirmation: string } & (
+    | { current_password: string }
+    | { otp_channel: "EMAIL"; otp_code: string }
+  ),
+) => request<{ status: string }>("POST", "/auth/password/change", { body });
+
+export const requestPasswordChangeOtp = (channel: "EMAIL") =>
+  request<OtpRequested>("POST", "/auth/password/change/otp", { body: { channel } });
+
+// --- Account activation (public) ----------------------------------------------
+export type ActivationContact = { email: string } | { mobile_number: string };
+
+/** The answer is the same whether or not an invitation exists. */
+export const startActivation = (contact: ActivationContact, botToken?: string | null) =>
+  publicPost<{ status: string; message: string }>("/auth/activation/start", contact, {
+    headers: botCheckHeaders(botToken),
+  });
+
+export const completeActivation = (
+  body: Names & {
+    password: string;
+    password_confirmation: string;
+    legal_acceptances?: LegalAcceptanceIn[];
+  } & ({ token: string } | (ActivationContact & { otp_code: string })),
+) => publicPost<{ status: string; message: string }>("/auth/activation/complete", body);
+
+// --- Assisted recovery: the person's own device --------------------------------
+/**
+ * The device's credential is an HttpOnly cookie the server sets and reads; this application
+ * never sees it. Only the case number and expiry come back.
+ */
+export interface AssistedRecoveryRequest {
+  case_number: string;
+  expires_at: string;
+}
+
+/** What this browser is holding, or nulls. */
+export const currentAssistedRecovery = () =>
+  request<{ case_number: string | null; expires_at: string | null }>(
+    "GET",
+    "/auth/recovery/assisted/current",
+  );
+
+export const discardAssistedRecovery = () =>
+  publicPost<{ status: string; message: string }>("/auth/recovery/assisted/discard", undefined);
+
+export const requestAssistedRecovery = (identifier: string, botToken?: string | null) =>
+  publicPost<AssistedRecoveryRequest>(
+    "/auth/recovery/assisted/request",
+    { identifier },
+    { headers: botCheckHeaders(botToken) },
+  );
+
+export const completeAssistedRecovery = (body: {
+  case_number: string;
   new_password: string;
   new_password_confirmation: string;
-}) => request<{ status: string }>("POST", "/auth/password/change", { body });
+  username?: string;
+}) => publicPost<{ status: string; message: string }>("/auth/recovery/assisted/complete", body);
+
+// --- What this deployment offers ----------------------------------------------
+export const getCapabilities = () =>
+  request<{
+    email_codes: boolean;
+    mobile_codes: boolean;
+    sms_recovery: boolean;
+    assisted_recovery: boolean;
+  }>("GET", "/auth/capabilities");
 
 // --- Reauthentication --------------------------------------------------------
 export const requestReauthOtp = (channel: "EMAIL" | "SMS") =>
@@ -262,18 +347,35 @@ export const reauthenticate = (
 // --- Verified contacts ---------------------------------------------------------
 export const getContacts = () => request<ContactStatus>("GET", "/auth/contacts");
 
-export const linkContact = (channel: "EMAIL" | "SMS", target: string) =>
+const contactBody = (channel: "EMAIL" | "SMS", target: string, replace: boolean) => ({
+  ...(channel === "EMAIL" ? { email: target } : { mobile_number: target }),
+  // Replacing an already verified contact is stated, never assumed.
+  ...(replace ? { replace: true } : {}),
+});
+
+export const linkContact = (channel: "EMAIL" | "SMS", target: string, replace = false) =>
   request<OtpRequested>(
     "POST",
     channel === "EMAIL" ? "/auth/contacts/email/link" : "/auth/contacts/mobile/link",
-    { body: channel === "EMAIL" ? { email: target } : { mobile_number: target } },
+    { body: contactBody(channel, target, replace) },
   );
 
-export const verifyContact = (channel: "EMAIL" | "SMS", target: string, otp_code: string) =>
+export const verifyContact = (
+  channel: "EMAIL" | "SMS",
+  target: string,
+  otp_code: string,
+  replace = false,
+) =>
   request<ContactStatus>(
     "POST",
     channel === "EMAIL" ? "/auth/contacts/email/verify" : "/auth/contacts/mobile/verify",
-    { body: channel === "EMAIL" ? { email: target, otp_code } : { mobile_number: target, otp_code } },
+    { body: { ...contactBody(channel, target, replace), otp_code } },
+  );
+
+export const removeContact = (channel: "EMAIL" | "SMS") =>
+  request<ContactStatus>(
+    "POST",
+    channel === "EMAIL" ? "/auth/contacts/email/remove" : "/auth/contacts/mobile/remove",
   );
 
 // --- Sessions ------------------------------------------------------------------
@@ -293,14 +395,18 @@ export const checkInvitation = (token: string) =>
     anonymousAllowed: true,
   });
 
-/** An invitation addressed to the signed-in account's own verified email. */
+/**
+ * An invitation addressed to the signed-in account's verified email or mobile number. A
+ * mobile invitation names no institution or role until a fresh code proves the number.
+ */
 export interface MyInvitation {
   id: number;
-  organization_id: number;
-  organization_name: string;
-  role_name: string;
+  requires_mobile_code?: boolean;
+  organization_id: number | null;
+  organization_name: string | null;
+  role_name: string | null;
   is_super_admin: boolean;
-  scope_type: "TENANT" | "SCHOOL";
+  scope_type: "TENANT" | "SCHOOL" | null;
   school_id: number | null;
   expires_at: string;
   state: "AVAILABLE" | "EXPIRED" | "REVOKED" | "ACCEPTED" | "ORGANIZATION_INACTIVE";
@@ -309,8 +415,26 @@ export interface MyInvitation {
 export const listMyInvitations = () =>
   request<{ items: MyInvitation[]; total: number }>("GET", "/invitations/mine");
 
-export const acceptMyInvitation = (id: number): Promise<ApiResult<AcceptedInvitation>> =>
-  request<AcceptedInvitation>("POST", `/invitations/${id}/accept`);
+export const acceptMyInvitation = (
+  id: number,
+  mobile_code?: string,
+): Promise<ApiResult<AcceptedInvitation>> =>
+  request<AcceptedInvitation>(
+    "POST",
+    `/invitations/${id}/accept`,
+    mobile_code ? { body: { mobile_code } } : {},
+  );
+
+/** Sends a code to the invited number. */
+export const requestInvitationCode = (id: number) =>
+  request<OtpRequested>("POST", `/invitations/${id}/mobile-code`);
+
+/** Shows the invitation to the holder of the number; the code is still needed to accept. */
+export const revealInvitation = (id: number, mobile_code: string) =>
+  request<MyInvitation>("POST", `/invitations/${id}/mobile-code`, {
+    body: { mobile_code },
+    readOnly: true,
+  });
 
 export const acceptInvitation = (token: string): Promise<ApiResult<AcceptedInvitation>> =>
   request<AcceptedInvitation>("POST", "/invitations/accept", { body: { token } });

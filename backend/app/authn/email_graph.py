@@ -283,11 +283,11 @@ class GraphEmailDeliveryAdapter:
         return self._send(email, templates.code_message(purpose, otp_code, expires_in_seconds))
 
     def send_password_recovery(self, *, email, reset_token, expires_in_seconds):
-        link = self._link(f"/reset-password?token={urllib.parse.quote(reset_token)}")
+        link = self._link(f"/reset-password#token={urllib.parse.quote(reset_token)}")
         return self._send(email, templates.reset_link_message(link, expires_in_seconds))
 
     def send_operator_invitation(self, *, email, invitation_token, expires_in_seconds):
-        link = self._link(f"/invitations/accept?token={urllib.parse.quote(invitation_token)}")
+        link = self._link(f"/platform/invitations/accept#token={urllib.parse.quote(invitation_token)}")
         return self._send(email, templates.operator_invitation_message(link, expires_in_seconds))
 
     def send_activation(self, *, email, activation_token, otp_code, expires_in_seconds):

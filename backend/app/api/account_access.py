@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api import auth as authn_api
+from app.api.dependencies import cookie_secure_enabled
 from app.api.schemas import (
     ActivationCompleteIn,
     ActivationStartIn,
@@ -17,14 +19,17 @@ from app.api.schemas import (
     AssistedRecoveryCaseOut,
     AssistedRecoveryCaseViewOut,
     AssistedRecoveryCompleteIn,
+    AssistedRecoveryCurrentOut,
     AssistedRecoveryRequestIn,
     AssistedRecoveryRequestOut,
     AssistedRecoveryVerifyIn,
+    AuthCapabilitiesOut,
     RecoveryCodeVerifyIn,
     RecoveryCodeVerifyOut,
 )
 from app.authn import accounts, activation, assisted_recovery
 from app.authn.account_security import SecurityNotice
+from app.authn.contracts import EmailDeliveryAdapter, SmsDeliveryAdapter
 from app.authn.models import AuthSession
 from app.authn.turnstile import TurnstileAction
 from app.errors import AccessDenied
@@ -46,6 +51,46 @@ def _limit(request: Request, name: str, default, key: str) -> None:
 
 def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
+
+
+# AUTH-034: the device's proof of possession. Scripts cannot read it, it is sent only to the
+# assisted-recovery operations, and never on a cross-site request.
+RECOVERY_COOKIE_NAME = "school_erp_recovery"
+RECOVERY_COOKIE_PATH = "/api/v1/auth/recovery/assisted"
+
+
+def _hold_recovery(response: Response, case_number: str, expires_at: datetime, secret: str) -> None:
+    stamp = int(expires_at.replace(tzinfo=UTC).timestamp())
+    response.set_cookie(
+        key=RECOVERY_COOKIE_NAME,
+        value=f"{case_number}.{stamp}.{secret}",
+        max_age=int(assisted_recovery.REQUEST_TTL.total_seconds()),
+        path=RECOVERY_COOKIE_PATH,
+        secure=cookie_secure_enabled(),
+        httponly=True,
+        samesite="strict",
+    )
+
+
+def _forget_recovery(response: Response) -> None:
+    response.delete_cookie(
+        key=RECOVERY_COOKIE_NAME,
+        path=RECOVERY_COOKIE_PATH,
+        secure=cookie_secure_enabled(),
+        httponly=True,
+        samesite="strict",
+    )
+
+
+def _held_recovery(request: Request) -> tuple[str, datetime, str] | None:
+    """(case number, expiry, secret) from this browser's cookie, if present and unexpired."""
+    parts = request.cookies.get(RECOVERY_COOKIE_NAME, "").split(".")
+    if len(parts) != 3 or not parts[1].isdigit() or len(parts[1]) > 11 or not parts[2]:
+        return None
+    expires_at = datetime.fromtimestamp(int(parts[1]), UTC)
+    if expires_at <= datetime.now(UTC):
+        return None
+    return parts[0], expires_at.replace(tzinfo=None), parts[2]
 
 
 def _refused(exc: AccessDenied, code: int = status.HTTP_401_UNAUTHORIZED) -> HTTPException:
@@ -189,7 +234,56 @@ def request_assisted_recovery_endpoint(
            "assisted:" + payload.identifier.strip().lower())
     result = assisted_recovery.request_case(session, identifier=payload.identifier)
     _no_store(response)
-    return AssistedRecoveryRequestOut(**result)
+    _hold_recovery(response, result["case_number"], result["expires_at"], result["device_secret"])
+    return AssistedRecoveryRequestOut(
+        case_number=result["case_number"], expires_at=result["expires_at"]
+    )
+
+
+@router.get("/auth/recovery/assisted/current", response_model=AssistedRecoveryCurrentOut)
+def current_assisted_recovery_endpoint(
+    request: Request, response: Response
+) -> AssistedRecoveryCurrentOut:
+    # Read from the cookie alone: a database lookup would reveal whether a case was stored,
+    # and so whether the identifier that started it belongs to an eligible account.
+    _no_store(response)
+    held = _held_recovery(request) if assisted_recovery.enabled() else None
+    if held is None:
+        return AssistedRecoveryCurrentOut()
+    return AssistedRecoveryCurrentOut(case_number=held[0], expires_at=held[1])
+
+
+@router.post(
+    "/auth/recovery/assisted/discard",
+    response_model=ActivationStatusOut,
+    dependencies=[Depends(authn_api._require_pre_auth_csrf)],
+)
+def discard_assisted_recovery_endpoint(
+    request: Request,
+    response: Response,
+    session: Session = Depends(authn_api.get_authority_session),
+) -> ActivationStatusOut:
+    _limit(request, "password_reset_limiter", authn_api.PASSWORD_RESET_LIMITER, "assisted_discard")
+    held = _held_recovery(request)
+    if held is not None:
+        assisted_recovery.discard_case(session, case_number=held[0], device_secret=held[2])
+    _forget_recovery(response)
+    _no_store(response)
+    return ActivationStatusOut(status="DISCARDED", message="The request was discarded.")
+
+
+@router.get("/auth/capabilities", response_model=AuthCapabilitiesOut)
+def auth_capabilities_endpoint(request: Request, response: Response) -> AuthCapabilitiesOut:
+    """What to offer. Advisory only: every operation still enforces its own restriction."""
+    _no_store(response)
+    return AuthCapabilitiesOut(
+        email_codes=isinstance(
+            getattr(request.app.state, "email_delivery_adapter", None), EmailDeliveryAdapter
+        ),
+        mobile_codes=isinstance(authn_api._sms_adapter(request), SmsDeliveryAdapter),
+        sms_recovery=False,  # AUTH-022 policy: never offered
+        assisted_recovery=assisted_recovery.enabled(),
+    )
 
 
 @router.post(
@@ -211,12 +305,15 @@ def complete_assisted_recovery_endpoint(
             headers={"Cache-Control": "no-store"},
             detail={"code": "PASSWORD_MISMATCH", "message": "Passwords do not match."},
         )
+    held = _held_recovery(request)
+    # A missing or different case is refused by the service, exactly like a wrong secret.
+    matches = held is not None and held[0] == payload.case_number.strip().upper()
     notices: list[SecurityNotice] = []
     try:
         assisted_recovery.complete_case(
             session,
             case_number=payload.case_number,
-            device_secret=payload.device_secret,
+            device_secret=held[2] if matches else "none-held",
             new_password=payload.new_password,
             username=payload.username,
             notices=notices,
@@ -225,6 +322,7 @@ def complete_assisted_recovery_endpoint(
         raise _refused(exc) from None
     authn_api._queue_security_notices(request, background_tasks, notices)
     _no_store(response)
+    _forget_recovery(response)
     return ActivationStatusOut(status="PASSWORD_SET", message="Sign in with your new password.")
 
 

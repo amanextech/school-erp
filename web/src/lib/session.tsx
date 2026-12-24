@@ -40,6 +40,16 @@ type SessionValue = {
   signOut: () => Promise<ApiResult<{ status: string }>>;
 };
 
+/** Tells the other tabs of this browser that the person signed out. Carries no data. */
+const AUTH_CHANNEL = "veenakshara-auth";
+
+function announceSignOut() {
+  if (typeof BroadcastChannel === "undefined") return;
+  const channel = new BroadcastChannel(AUTH_CHANNEL);
+  channel.postMessage("signed-out");
+  channel.close();
+}
+
 export const SessionContext = createContext<SessionValue>({
   status: { state: "loading" },
   retry: () => {},
@@ -95,6 +105,28 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [reload, tryAgain]);
 
+  // Signing out in one tab removes what the others show.
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(AUTH_CHANNEL);
+    channel.onmessage = () => {
+      last.current = null;
+      rememberSession(null);
+      sessionState.end();
+    };
+    return () => channel.close();
+  }, []);
+
+  // A page restored whole from the browser's back/forward cache would show what was on it
+  // before sign-out, so it is loaded again and the server asked who is signed in.
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
+
   const status = useMemo<SessionStatus>(() => {
     if (ended) return { state: "signed_out", byUser: signedOutByUser };
     if (resource.state === "ready") return { state: "ready", me: resource.data };
@@ -111,6 +143,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       rememberSession(null);
       setSignedOutByUser(true);
       sessionState.end();
+      announceSignOut();
     }
     return result;
   }, []);

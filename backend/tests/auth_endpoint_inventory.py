@@ -96,6 +96,11 @@ ENDPOINTS: dict[str, Endpoint] = {
     "POST /api/v1/auth/recovery/assisted/complete": _public(
         rate="password_reset", body="AssistedRecoveryCompleteIn", sensitive="RECOVERY"
     ),
+    "POST /api/v1/auth/recovery/assisted/discard": _public(
+        rate="password_reset", sensitive="RECOVERY"
+    ),
+    "GET /api/v1/auth/recovery/assisted/current": _public(csrf="NONE"),
+    "GET /api/v1/auth/capabilities": _public(csrf="NONE"),
     "GET /api/v1/auth/session": _read(),
     "GET /api/v1/auth/csrf": _read(),
     "GET /api/v1/auth/me": _read(),

@@ -633,3 +633,27 @@ export const transitionPlatformPrivacyRequest = (
   request<PlatformPrivacyRequest>("POST", `/platform/privacy-requests/${requestId}/transition`, {
     body,
   });
+
+// --- AUTH-028: authentication alerts and maintenance runs -----------------------------
+
+export interface SecurityAlert {
+  alert: string;
+  count: number;
+  threshold: number;
+  window_minutes: number;
+  user_id: number | null;
+  first_at: string;
+  last_at: string;
+}
+
+export interface MaintenanceRun {
+  ran_at: string;
+  outcome: string;
+  detail: string;
+}
+
+export const listSecurityAlerts = () =>
+  request<{ items: SecurityAlert[] }>("GET", "/platform/security-alerts");
+
+export const listMaintenanceRuns = (limit = 20) =>
+  request<{ items: MaintenanceRun[] }>("GET", `/platform/authentication-maintenance?limit=${limit}`);

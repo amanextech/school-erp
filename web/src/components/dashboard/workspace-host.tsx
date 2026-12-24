@@ -15,7 +15,9 @@ import { scopeMembership, useActiveWorkspaceInfo } from "@/lib/workspace-scope";
 import { useResource } from "@/lib/use-resource";
 
 import { buildSchoolNav, resolveActiveSchoolMembership, resolveSchoolId } from "./school-nav";
-import { buildTrusteeNav, resolveActiveTrustMembership } from "./trustee-nav";
+import { useCapabilities } from "@/lib/capabilities";
+
+import { buildTrusteeNav, holdsRecovery, resolveActiveTrustMembership } from "./trustee-nav";
 
 interface WorkspaceShellContextValue {
   inside: boolean;
@@ -59,6 +61,7 @@ function useContentKey(userId: number | null, epoch: number | null): string {
  * header, identity, footer, and session never unmount or flash during navigation.
  */
 export function WorkspaceHost({ children }: { children: ReactNode }) {
+  const { assisted } = useCapabilities();
   const pathname = usePathname();
   const { status } = useSession();
   const [chosenOrgId, setSelectedOrgId] = useState<number | null>(null);
@@ -173,6 +176,7 @@ export function WorkspaceHost({ children }: { children: ReactNode }) {
       orgId: trustMembership.organization_id,
       permissions: trustMembership.tenant_permissions,
       pathname,
+      recovery: assisted && holdsRecovery(trustMembership),
     });
 
     return (
@@ -200,6 +204,7 @@ export function WorkspaceHost({ children }: { children: ReactNode }) {
       membership: schoolMembership,
       pathname,
       schoolId,
+      assisted,
     });
 
     return (

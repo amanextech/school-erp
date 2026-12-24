@@ -6,9 +6,11 @@ export interface SchoolNavInput {
   membership: Membership;
   pathname: string;
   schoolId?: number;
+  /** Whether assisted recovery is offered here (useCapabilities). */
+  assisted?: boolean;
 }
 
-export function buildSchoolNav({ orgId, membership, pathname, schoolId }: SchoolNavInput): {
+export function buildSchoolNav({ orgId, membership, pathname, schoolId, assisted }: SchoolNavInput): {
   topNav: WorkspaceTopItem[];
   sideSections: WorkspaceNavSection[];
 } {
@@ -76,6 +78,9 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId }: School
       : []),
     ...(canViewRoles
       ? [{ href: `${base}/assignments`, label: "Role Assignments", icon: "checklist" as const, tone: "indigo" as const, current: isAssignments }]
+      : []),
+    ...(assisted && hasPerm("account_recovery.manage")
+      ? [{ href: `${base}/recovery-cases`, label: "Account Recovery", icon: "support" as const, tone: "green" as const, current: pathname.startsWith(`${base}/recovery-cases`) }]
       : []),
   ];
 

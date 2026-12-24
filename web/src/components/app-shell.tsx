@@ -15,6 +15,7 @@ import {
   NavButton,
 } from "@/design-system";
 import type { Me } from "@/lib/api/auth";
+import { ReauthPrompt } from "@/components/auth/reauth-prompt";
 import { signInHref, signedOutHref } from "@/lib/entry";
 import { SessionProvider, useAccess, useSession } from "@/lib/session";
 
@@ -44,6 +45,7 @@ export function AppShellFrame({ children }: { children: ReactNode }) {
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <SessionProvider>
+      <ReauthPrompt />
       <AppShellFrame>{children}</AppShellFrame>
     </SessionProvider>
   );

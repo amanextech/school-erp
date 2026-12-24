@@ -38,6 +38,7 @@ import {
   usernameError,
   type IdentifierKind,
 } from "@/lib/identifier";
+import { useCapabilities } from "@/lib/capabilities";
 import { useResource } from "@/lib/use-resource";
 
 import { useBotCheck } from "./bot-check";
@@ -112,6 +113,7 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
   const { pending, failure, run, clear } = useAction();
   // SEC-BOT-001: account creation and every code delivery need a fresh check.
   const bot = useBotCheck("register");
+  const capabilities = useCapabilities();
   const legalReq = useResource(() => getRegistrationRequirements(), "registration-legal-req");
   const [legalChecked, setLegalChecked] = useState<Record<number, boolean>>({});
   const [staleNotice, setStaleNotice] = useState(false);
@@ -120,6 +122,9 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
   const ambiguous = "ambiguous" in detected && detected.ambiguous;
   const kind: IdentifierKind | "empty" | "unknown" =
     ambiguous && asUsername ? "username" : detected.kind;
+  // An email or mobile registration needs a code, so the channel has to be offered.
+  const unavailable =
+    (kind === "email" || kind === "mobile") && !capabilities.loading && !capabilities[kind];
   const locked = username !== null || intent !== null;
   // The username availability check sends nothing and creates nothing, so it needs no token.
   const needsBotCheck = username !== null || intent !== null || kind === "email" || kind === "mobile";
@@ -239,6 +244,7 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
       return;
     }
 
+    if (!capabilities[kind]) return;
     const channel = CHANNEL[kind];
     const legalErr = legalProblems();
     if (legalErr) {
@@ -304,6 +310,19 @@ function UnifiedRegistration({ onDone }: { onDone: () => void }) {
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
+      {unavailable && (
+        <Notice tone="warning">
+          Registration by {kind === "email" ? "email address" : "mobile number"} is not available
+          right now. Use {kind === "mobile" && capabilities.email ? "an email address or " : ""}a
+          username.
+          {capabilities.failed && (
+            <>
+              {" "}
+              <LinkButton onClick={capabilities.retry}>Check again</LinkButton>
+            </>
+          )}
+        </Notice>
+      )}
       {collectionNotice?.version && (
         <Notice tone="info">
           <p className="text-sm">

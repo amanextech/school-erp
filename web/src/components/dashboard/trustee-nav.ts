@@ -5,9 +5,16 @@ export interface TrusteeNavInput {
   orgId: number;
   permissions: readonly string[];
   pathname: string;
+  /** Offered here, and this person holds recovery authority for the Trust or a school. */
+  recovery?: boolean;
 }
 
-export function buildTrusteeNav({ orgId, permissions, pathname }: TrusteeNavInput): {
+export const holdsRecovery = (membership: Membership) =>
+  [membership.tenant_permissions, ...Object.values(membership.school_permissions)].some((codes) =>
+    codes.includes("account_recovery.manage"),
+  );
+
+export function buildTrusteeNav({ orgId, permissions, pathname, recovery }: TrusteeNavInput): {
   topNav: WorkspaceTopItem[];
   sideSections: WorkspaceNavSection[];
 } {
@@ -59,6 +66,9 @@ export function buildTrusteeNav({ orgId, permissions, pathname }: TrusteeNavInpu
       : []),
     ...(canViewRoles && canViewStaff
       ? [{ href: `${base}/administrators`, label: "Super Admins", icon: "operators" as const, tone: "teal" as const, current: isAdmins }]
+      : []),
+    ...(recovery
+      ? [{ href: `${base}/recovery-cases`, label: "Account Recovery", icon: "support" as const, tone: "green" as const, current: pathname.startsWith(`${base}/recovery-cases`) }]
       : []),
   ];
 

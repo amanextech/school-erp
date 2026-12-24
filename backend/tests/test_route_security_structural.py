@@ -48,6 +48,9 @@ PUBLIC_ROUTES = {
     "/api/v1/auth/password/recovery/verify",
     "/api/v1/auth/recovery/assisted/request",
     "/api/v1/auth/recovery/assisted/complete",
+    "/api/v1/auth/recovery/assisted/discard",
+    "/api/v1/auth/recovery/assisted/current",
+    "/api/v1/auth/capabilities",
     "/api/v1/invitations/check",
     # PRIVACY-LEGAL-001-BE: read-only, published public legal content only (never drafts
     # or internal documents), and the registration requirements needed before sign-up.
@@ -219,6 +222,7 @@ NO_BOT_CHECK = {
     "/api/v1/auth/activation/complete": "needs the link token or the code sent to the address; rate limited",
     "/api/v1/auth/password/recovery/verify": "same journey as the challenged request; attempts limited",
     "/api/v1/auth/recovery/assisted/complete": "needs the device secret and two approvals; rate limited",
+    "/api/v1/auth/recovery/assisted/discard": "needs the device cookie; rate limited",
     "/api/v1/auth/callback": "IdP flow; 503 until a provider contract exists",
     "/api/v1/auth/username-availability": "read-only lookup, rate limited; no delivery or account",
     "/api/v1/auth/login/email/verify": "same journey as the challenged code request; attempts limited",

@@ -1270,9 +1270,26 @@ class AssistedRecoveryRequestIn(BaseModel):
 
 
 class AssistedRecoveryRequestOut(BaseModel):
+    """The device credential is set as an HttpOnly cookie, never returned to scripts."""
+
     case_number: str
-    device_secret: str
     expires_at: datetime
+
+
+class AssistedRecoveryCurrentOut(BaseModel):
+    """What this browser is holding, read from its own cookie. Says nothing about accounts."""
+
+    case_number: str | None = None
+    expires_at: datetime | None = None
+
+
+class AuthCapabilitiesOut(BaseModel):
+    """Which methods this deployment offers. No provider detail and nothing about accounts."""
+
+    email_codes: bool
+    mobile_codes: bool
+    sms_recovery: bool
+    assisted_recovery: bool
 
 
 class AssistedRecoveryApproveIn(BaseModel):
@@ -1326,6 +1343,5 @@ class AssistedRecoveryCompleteIn(BaseModel):
     # Required only when the account has no username and no verified mobile number.
     username: str | None = Field(default=None, min_length=3, max_length=32)
     case_number: str = Field(min_length=8, max_length=12)
-    device_secret: str = Field(min_length=16, max_length=200)
     new_password: str = Field(min_length=1, max_length=128)
     new_password_confirmation: str = Field(min_length=1, max_length=128)

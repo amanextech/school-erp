@@ -9,6 +9,7 @@ import { useInsideWorkspaceShell } from "@/components/dashboard/workspace-host";
 import { PageHeading } from "@/components/platform/ui";
 import { BackLink, FormField, Notice, PageHeader, Select, StatusBadge, Tabs } from "@/design-system";
 import { getOrganization, getSchool, type Organization } from "@/lib/api/organizations";
+import { useCapabilities } from "@/lib/capabilities";
 import { typeLabel } from "@/lib/organization";
 import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
@@ -64,9 +65,27 @@ const TABS: [path: string, label: string, needs: string[], anySchool?: boolean][
   ["/support", "Support access", ["support_grant.view"]],
   ["/privacy-requests", "Privacy requests", ["privacy_request.view"]],
   ["/approvals", "Approvals", []],
+  ["/recovery-cases", "Account recovery", ["account_recovery.manage"], true],
 ];
 
 /** Name, status and tabs for one Trust. Nothing shows until the server allows it. */
+/** Its own component so the capability lookup only happens for a Trust that loaded. */
+function TrustTabs({ base, pathname, tabs }: { base: string; pathname: string; tabs: typeof TABS }) {
+  const { assisted } = useCapabilities();
+  return (
+    <Tabs
+      label="Trust sections"
+      items={tabs
+        .filter(([path]) => path !== "/recovery-cases" || assisted)
+        .map(([path, label]) => ({
+          href: `${base}${path}`,
+          label,
+          current: path ? pathname.startsWith(`${base}${path}`) : pathname === base,
+        }))}
+    />
+  );
+}
+
 export function TrustShell({ children }: { children: ReactNode }) {
   const { trustId } = useParams<{ trustId: string }>();
   const pathname = usePathname();
@@ -189,16 +208,11 @@ export function TrustShell({ children }: { children: ReactNode }) {
               </Notice>
             )}
             {!insideTrusteeShell && (
-              <Tabs
-                label="Trust sections"
-                items={TABS.filter(([, , needs, anySchool]) =>
+              <TrustTabs
+                base={base}
+                pathname={pathname}
+                tabs={TABS.filter(([, , needs, anySchool]) =>
                   needs.every((code) => (anySchool ? canSomewhere(code) : can(code))),
-                ).map(
-                  ([path, label]) => ({
-                    href: `${base}${path}`,
-                    label,
-                    current: path ? pathname.startsWith(`${base}${path}`) : pathname === base,
-                  }),
                 )}
               />
             )}

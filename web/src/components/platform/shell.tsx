@@ -19,6 +19,7 @@ import { useAction } from "@/components/api-states";
 import { LEGAL_OWNER_NAME, PUBLIC_LEGAL_DOCUMENTS } from "@/components/legal/legal-catalog";
 import { WorkspaceSwitcher } from "@/components/workspace/switcher";
 import type { Me } from "@/lib/api/auth";
+import { ReauthPrompt } from "@/components/auth/reauth-prompt";
 import { signedOutHref } from "@/lib/entry";
 import { SessionProvider, useSession } from "@/lib/session";
 
@@ -299,6 +300,7 @@ function WorkspaceSidebar({
 export function PlatformShell({ children }: { children: ReactNode }) {
   return (
     <SessionProvider>
+      <ReauthPrompt />
       <div className="pa-root" data-testid="platform-shell">
         <Suspense fallback={<HeaderFrame />}>
           <Header />

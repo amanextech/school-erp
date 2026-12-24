@@ -487,9 +487,21 @@ def _staff_post(client, path: str, body: dict | None = None):
     return client.post(f"/api/v1/{path}", json=body, headers={"X-CSRF-Token": token})
 
 
+def _held(response) -> dict:
+    """The answer plus what only the device's HttpOnly cookie carries."""
+    cookie = response.cookies["school_erp_recovery"]
+    return response.json() | {"cookie": cookie, "device_secret": cookie.split(".")[2]}
+
+
+def _holding(stack, case: dict):
+    client = stack.client()
+    client.cookies.set("school_erp_recovery", case["cookie"])
+    return client
+
+
 def _device(case: dict, **extra) -> dict:
     return {
-        "case_number": case["case_number"], "device_secret": case["device_secret"],
+        "case_number": case["case_number"],
         "new_password": NEW_PASSWORD, "new_password_confirmation": NEW_PASSWORD,
     } | extra
 
@@ -531,7 +543,7 @@ def test_only_the_recovery_permission_opens_cases_and_platform_covers_privileged
                       " UTC_TIMESTAMP(6), 1)", o=other.organization.id, u=subject.user_id)
     sup.sql(sessions, "UPDATE user_account SET username = 'the.subject' WHERE id = :i", i=subject.user_id)
     _no_contact(sessions, subject)
-    case = pre(stack.client(), "/recovery/assisted/request", {"identifier": "the.subject"}).json()
+    case = _held(pre(stack.client(), "/recovery/assisted/request", {"identifier": "the.subject"}))
     base = f"organizations/{org}/recovery-cases"
     one = f"{base}/{case['case_number']}"
 
@@ -560,7 +572,7 @@ def test_only_the_recovery_permission_opens_cases_and_platform_covers_privileged
     approve = f"platform/recovery-cases/{case['case_number']}/approve"
     assert _staff_post(sec, approve, {"membership_id": officer.membership.id}).status_code == 403
     assert _staff_post(sec, approve, {"membership_id": subject.membership.id}).status_code == 200
-    assert pre(stack.client(), "/recovery/assisted/complete", _device(case)).status_code == 200
+    assert pre(_holding(stack, case), "/recovery/assisted/complete", _device(case)).status_code == 200
     actions = {r[0] for r in sup.sql(sessions, "SELECT action_code FROM platform_audit_event"
                                               " WHERE action_code LIKE 'account_recovery.%'")}
     assert "account_recovery.action_refused" in actions and "account_recovery.approved" in actions
@@ -597,7 +609,7 @@ def test_recovery_without_a_username_expires_cancels_and_completes_once(
             i=subject.user_id)
 
     def request():
-        return pre(stack.client(), "/recovery/assisted/request", {"identifier": email}).json()
+        return _held(pre(stack.client(), "/recovery/assisted/request", {"identifier": email}))
 
     def path(case, action):
         return f"organizations/{org}/recovery-cases/{case['case_number']}/{action}"
@@ -608,7 +620,7 @@ def test_recovery_without_a_username_expires_cancels_and_completes_once(
                            {"membership_id": subject.membership.id}).status_code == 200
 
     def complete(case, **extra):
-        return pre(stack.client(), "/recovery/assisted/complete", _device(case, **extra))
+        return pre(_holding(stack, case), "/recovery/assisted/complete", _device(case, **extra))
 
     cancelled = request()
     assert _staff_post(first, path(cancelled, "cancel")).status_code == 200
@@ -686,7 +698,7 @@ def test_a_security_operator_can_stop_any_open_case(sessions: Sessions, monkeypa
     assert login(security, "stop.operator").status_code == 200
 
     def request():
-        return pre(stack.client(), "/recovery/assisted/request", {"identifier": "stop.subject"}).json()
+        return _held(pre(stack.client(), "/recovery/assisted/request", {"identifier": "stop.subject"}))
 
     def stop(client, case):
         return _staff_post(
@@ -706,7 +718,7 @@ def test_a_security_operator_can_stop_any_open_case(sessions: Sessions, monkeypa
     waiting = _staff_get(security, "platform/assisted-recovery-cases").json()["items"]
     assert [c["status"] for c in waiting] == ["APPROVED"]
     assert stop(security, approved).status_code == 200
-    assert pre(stack.client(), "/recovery/assisted/complete", _device(approved)).status_code == 401
+    assert pre(_holding(stack, approved), "/recovery/assisted/complete", _device(approved)).status_code == 401
     events = str(sup.sql(sessions, "SELECT action_code, changes_json FROM platform_audit_event"
                                    " WHERE action_code LIKE 'account_recovery.%'"))
     assert "platform" in events and approved["device_secret"] not in events

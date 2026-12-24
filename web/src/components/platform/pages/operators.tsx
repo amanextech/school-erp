@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { ConfirmDialog, useAction } from "@/components/api-states";
 import type { ApiResult } from "@/lib/api/client";
@@ -25,6 +25,7 @@ import {
   type OperatorInvitation,
   type PlatformOperator,
 } from "@/lib/api/platform";
+import { readLinkToken, scrubLinkToken } from "@/lib/link-token";
 import { formatDate } from "@/lib/format";
 import { PLATFORM_OWNER, useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
@@ -755,7 +756,13 @@ function RoleCatalogueTab({ held }: { held: string[] }) {
 }
 
 export function AcceptOperatorInvitation() {
-  const [token, setToken] = useState("");
+  // From the emailed link when there is one; it leaves the address bar at once.
+  const [token, setToken] = useState(() =>
+    typeof window === "undefined" ? "" : (readLinkToken() ?? ""),
+  );
+  useEffect(() => {
+    scrubLinkToken();
+  }, []);
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
   const { pending, run } = useAction();

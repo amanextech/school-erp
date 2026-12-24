@@ -312,13 +312,13 @@ describe("SCHOOL-FOUNDATION-002 Frontend", () => {
     await waitFor(() => expect((screen.getByRole("button", { name: "Invite staff member" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Invite staff member" }));
     expect(screen.queryByRole("option", { name: "Protected role" })).toBeNull();
-    fireEvent.change(screen.getByRole("textbox", { name: /email/i }), { target: { value: invitation.invited_email } });
+    fireEvent.change(screen.getByRole("textbox", { name: /email/i }), { target: { value: invitation.invited_email! } });
     fireEvent.change(screen.getByRole("combobox", { name: "Role" }), { target: { value: String(role.id) } });
     fireEvent.click(screen.getByRole("button", { name: /create invitation|send invitation|record invitation/i }));
     await waitFor(() => expect(invite).toHaveBeenCalledWith(1, expect.objectContaining({
       school_id: 1, scope_type: "SCHOOL", role_id: role.id, invited_email: invitation.invited_email,
     })));
-    expect(await screen.findByText(invitation.invited_email)).toBeTruthy();
+    expect(await screen.findByText(invitation.invited_email!)).toBeTruthy();
     expect(list).toHaveBeenCalledTimes(2);
   });
 

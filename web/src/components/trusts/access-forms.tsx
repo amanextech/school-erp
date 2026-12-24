@@ -20,6 +20,8 @@ import {
   type ScopeType,
 } from "@/lib/api/organizations";
 import { daysFromNow, emailError } from "@/lib/format";
+import { useCapabilities } from "@/lib/capabilities";
+import { mobileError } from "@/lib/identifier";
 import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 
@@ -214,6 +216,8 @@ export function InviteDialog({
   onClose: () => void;
 }) {
   const [email, setEmail] = useState("");
+  const [by, setBy] = useState<"email" | "mobile">("email");
+  const [mobile, setMobile] = useState("");
   const [days, setDays] = useState("7");
   const [roleId, setRoleId] = useState("");
   const [scope, setScope] = useState<Scope>({
@@ -224,6 +228,11 @@ export function InviteDialog({
   const { pending, failure, run } = useAction();
 
   const grantScopes = useGrantScopes(organizationId, staff?.permissions ?? [], schoolId);
+  // A mobile number is accepted only for school staff; the server also checks the role.
+  const capabilities = useCapabilities();
+  const mobileAllowed =
+    capabilities.mobile && !!staff && (schoolId !== undefined || scope.type === "SCHOOL");
+  const byMobile = by === "mobile" && mobileAllowed;
   const role = staff?.roles.find((item) => item.id === Number(roleId));
   const allowed = role ? grantScopes(role) : NOWHERE;
 
@@ -233,7 +242,7 @@ export function InviteDialog({
       allowed,
     );
     const problems = {
-      email: emailError(email),
+      email: byMobile ? mobileError(mobile) : emailError(email),
       role: staff && !role ? "Choose a role." : undefined,
       school: target ? undefined : "Choose a school.",
     };
@@ -245,7 +254,7 @@ export function InviteDialog({
     const result: ApiResult<Invitation> | null = await run(() =>
       staff
         ? inviteMember(organizationId, {
-            invited_email,
+            ...(byMobile ? { invited_mobile: mobile.trim() } : { invited_email }),
             role_id: Number(roleId),
             ...target,
             expires_at,
@@ -268,18 +277,43 @@ export function InviteDialog({
           A Super Administrator has full authority over this Trust and all its schools.
         </p>
       )}
-      <FormField label="Email" error={errors.email}>
-        {(props) => (
-          <Input
-            {...props}
-            type="email"
-            autoComplete="off"
-            maxLength={254}
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
-        )}
-      </FormField>
+      {mobileAllowed && (
+        <FormField label="Invite by" hint="A mobile number can be used for school staff only.">
+          {(props) => (
+            <Select {...props} value={by} onChange={(event) => setBy(event.target.value as "email" | "mobile")}>
+              <option value="email">Email address</option>
+              <option value="mobile">Mobile number</option>
+            </Select>
+          )}
+        </FormField>
+      )}
+      {byMobile ? (
+        <FormField label="Mobile number" error={errors.email} hint="Include the country code, for example +91.">
+          {(props) => (
+            <Input
+              {...props}
+              type="tel"
+              autoComplete="off"
+              maxLength={20}
+              value={mobile}
+              onChange={(event) => setMobile(event.target.value)}
+            />
+          )}
+        </FormField>
+      ) : (
+        <FormField label="Email" error={errors.email}>
+          {(props) => (
+            <Input
+              {...props}
+              type="email"
+              autoComplete="off"
+              maxLength={254}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          )}
+        </FormField>
+      )}
       {staff && (
         <>
           <RoleSelect roles={staff.roles} value={roleId} onChange={setRoleId} error={errors.role} />

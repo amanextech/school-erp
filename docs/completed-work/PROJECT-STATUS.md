@@ -2,6 +2,10 @@
 
 > **`SCH-014` accepted as Completed by the Product Owner (24 December 2026); `RISK-SF-010` closed.** Full CI #7 (run `51575368088`: 3,034 Backend database tests and 1,157 Frontend tests passed) and Recovery CI #3 (run `51575373296`) both succeeded on attempt 1 on commit `fb962a4`. Full CI #6 on `3221484` failed on a flaky privacy assertion that predates `SCH-014` and stays on record; `CI-REMEDIATION-001` corrected the test only. The Excel tracker is updated by the Product Owner. The two entries below describe the state before acceptance.
 
+> **`AUTH-PASS-003` (24 December 2026):** final authentication integration and hardening developer-verified, committed locally with the Frontend pass and not pushed; no activity is Completed. `AUTH-030` and `AUTH-031` are Pending ([AUTHENTICATION.md](AUTHENTICATION.md) section M). Next: independent assessment. `school_erp_dev` stays at `0051`; live email, SMS and assisted recovery stay off.
+>
+> **`AUTH-PASS-002` (24 December 2026):** authentication Frontend and API integration developer-verified, not committed; no activity is Completed. Next: independent assessment (Pass 3).
+>
 > **`AUTH-PASS-001` (24 December 2026):** authentication Database and Backend work (`AUTH-022` to `AUTH-036`) consolidated and developer-verified, committed locally and not pushed; no activity is Completed. Next: independent assessment, then the Frontend pass. `school_erp_dev` stays at `0051`.
 >
 > **`AUTH-BATCH-003-R1` (24 December 2026):** consolidated authentication corrections implemented and developer-verified; awaiting checkpoint authorization and independent assessment. `0053` is not activated; `school_erp_dev` stays at `0051`.

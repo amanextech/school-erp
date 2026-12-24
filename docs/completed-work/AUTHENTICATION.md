@@ -135,13 +135,33 @@ Database and Backend only. Candidate migration `0053`, not activated. Not commit
 - Outstanding items: Frontend (Pass 2), independent assessment and hardening (Pass 3), live providers. Register in the report.
 - Evidence: `D:\School-ERP\Reports\Authentication\AUTH-PASS-001-CONSOLIDATED-REPORT.md`.
 
+## H6. `AUTH-PASS-002` — consolidated Frontend and API integration (24 December 2026, developer-verified, not accepted)
+
+- Frontend for `AUTH-022` to `AUTH-036`: activation, code recovery, mobile invitations, contact removal, step-up prompt and retry, cross-tab sign-out, assisted recovery (off by default), security alerts and maintenance views.
+- One Backend change: the reset link now carries its token in the URL fragment.
+- Outstanding: independent assessment (Pass 3), live providers. Not committed.
+- Evidence: `D:\School-ERP\Reports\Authentication\AUTH-PASS-002-FRONTEND-REPORT.md`.
+
+## H7. `AUTH-PASS-003` — final integration and hardening (24 December 2026, developer-verified, not accepted)
+
+- Channel availability served to the screens (`GET /auth/capabilities`), failing closed.
+- Assisted-recovery device credential moved from `localStorage` to an HttpOnly cookie; discard now cancels the case on the server.
+- Operator invitation link corrected to the operator page and moved to the URL fragment.
+- School-level recovery authorities have a side-navigation entry; release confirmation states that ended sessions are not restored.
+- `bounded-run.ps1` removes owned resources with custom run prefixes.
+- Evidence: `D:\School-ERP\Reports\Authentication\AUTH-PASS-003-FINAL-DEVELOPMENT-REPORT.md`.
+
 ## I. Outstanding Gaps and Limitations
-- **`AUTH-BATCH-001` open items:** no recovery path for an account with no verified contact (`RISK-AUTH-002`); SMS limits to close before it is enabled (`RISK-AUTH-001`); Frontend has no replace/remove controls or reauthentication prompt on the sessions and operator pages; security notices have no live provider and no durable queue.
+- **`AUTH-BATCH-001` open items:** no recovery path for an account with no verified contact (`RISK-AUTH-002`); SMS limits to close before it is enabled (`RISK-AUTH-001`); security notices have no live provider and no durable queue.
 - **DEFERRED — production email and SMS provider selection** (Product Owner, 10 December 2026): not selected or approved; production/staging OTP and recovery remain `503` by design until then.
 - **External identity providers:** no provider is configured and no IdP contract for trusting a provider-asserted verified email is approved; such a claim confers nothing (platform operators must verify the email in the app).
 - **Synthetic `.test` addresses:** `email_validator` rejects the reserved `.test` TLD, so contact verification and sign-in refuse `@….test` emails (bootstrap's email check accepts them). Synthetic data uses `@synthetic.example`. A product decision is needed only if `.test` addresses must be supported.
 - **Shared-IP limits in test runs:** registration and code-issue limiters count per client IP (e.g. 5 email registrations / 10 email codes per 5 minutes). Behind the local Next.js proxy every browser request shares one IP, so repeated acceptance runs against one stack hit the limits — working as designed; each acceptance run uses a fresh stack.
 - **Delivery durability:** login-OTP and recovery messages are still sent in-process after the response (see API reference §11).
+
+- **Authentication framework, open after `AUTH-PASS-003`:** independent assessment (`AUTH-030`, `AUTH-031`); live email and SMS qualification; mobile-number reassignment (`RISK-AUTH-001`); the decision to enable assisted recovery (`RISK-AUTH-002`); legal retention duties; individual operator host accounts and cross-environment secret separation; the intermittent mobile OTP sign-in test; `RISK-002` and `RISK-002-B`.
+
+- **Found in the `AUTH-PASS-003` browser smoke, not changed:** staff with only a school-level role see "No Trusts to show" on `/trusts`, where invitations are accepted; accepting a mobile invitation leaves no confirmation on screen; a mobile-only member is listed as "Member N"; at 768px the staff table's Action column needs horizontal scrolling.
 
 ## J. Dependencies and Next Work
 - Select and approve a production email/SMS provider (separately gated); then add a provider adapter behind the same interface. No further sign-in method work is pending for the foundation.
@@ -155,3 +175,33 @@ See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md) (`AUTH-001`–`021`, `AUTH-SE
 
 ## L. Maintenance Metadata
 - **Last Updated:** 2026-12-17 | **Last Activity:** `SIGNIN-VERIFY-0041` (QA sign-in journeys on `0041`, `15/15`), reconciled by `PRE-COMMIT-DOCUMENTATION-RECONCILIATION-0041`. Previous: `PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001` (`FOUNDATION-REGRESSION-REMEDIATION-001` accepted for continued development: `DEF-P1-001`, `DEF-P1-002`, `OBS-P1-001`, `REM-NEW-001`, `FakeEmailDeliveryAdapter` protocol alignment) | **Baseline:** `397de05` + uncommitted | **Workstream:** Authentication
+
+## M. `AUTH-030` and `AUTH-031` (Pending; requirements as supplied 24 December 2026)
+
+Recorded for the assessing agent. Neither is started or accepted. The supplied tracker criteria contain a duplicated `AC-04` and no `AC-02`; the requirements are listed without numbering so that none is invented or renumbered. The Product Owner's tracker is authoritative.
+
+### `AUTH-030` — Independent authentication verification
+
+- Real-browser journeys against the real Backend: username/password registration and sign-in, mobile OTP, email OTP, recovery, contact linking, invitation acceptance, session management, logout, Trust/School switching, failed sign-in.
+- Both sign-in pages; the wrong page must sign the account out without access.
+- Negative, replay, expiry, brute-force, concurrent redemption, wrong-purpose code, cross-account, cross-channel, cross-institution and privilege-escalation verification.
+- Unauthorized requests refused without partial state change, information disclosure or an unauthorized session.
+- Results checked through browser behaviour, HTTP responses, database state and security events.
+- Each result labelled mocked, capture-only or live; mocked and capture-only never qualify a live provider.
+- Main journeys also pass at phone width.
+- Final verification against one recorded commit after prerequisite activities are accepted; later authentication changes require a rerun.
+- Performed by an agent that did not write the implementation.
+- Every failure reported with severity, including tests that pass only on retry.
+
+### `AUTH-031` — Independent security and UAT readiness
+
+- Independent review of `AUTH-001` to `AUTH-030` and `AUTH-032` to `AUTH-036` against the exact intended UAT commit and configuration.
+- Database migration integrity and approved privileges.
+- Regression results with run numbers and dates.
+- OWASP ASVS 5.0 Level 2 controls classified met, not met or not applicable, with evidence (internal checklist, not certification).
+- Dependency vulnerability scans no more than seven days old, every finding assessed.
+- UAT configuration verified: real Turnstile keys, secure cookies, Valkey rate limiting, separate secrets, approved hostnames.
+- Backup restoration and rollback rehearsal evidence.
+- Severity classification, and closure or Product Owner risk acceptance for every finding. Critical findings must be closed and cannot be accepted.
+- Open risks and non-live capabilities (email, SMS) identified with their UAT impact.
+- A dated Product Owner go/no-go before authentication UAT.

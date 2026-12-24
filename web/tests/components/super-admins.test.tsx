@@ -60,7 +60,7 @@ describe("Super Administrators", () => {
     const dialog = within(screen.getByRole("dialog", { name: "Invite a Super Administrator" }));
     await userEvent.type(dialog.getByLabelText("Email"), "third@example.test");
     await userEvent.click(dialog.getByRole("button", { name: "Create invitation" }));
-    expect(await screen.findByText(/No email is sent yet/)).toBeTruthy();
+    expect(await screen.findByText(/A notice is queued where messaging is set up/)).toBeTruthy();
     const sent = api.writes()[0].body as { invited_email: string; expires_at: string };
     expect(sent.invited_email).toBe("third@example.test");
     expect(Date.parse(sent.expires_at)).toBeGreaterThan(Date.now() + 6 * 86_400_000);

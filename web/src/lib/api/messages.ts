@@ -44,6 +44,23 @@ const MESSAGES: Record<string, string> = {
     "A newer version of a legal document was published. Please review the updated document and confirm again.",
   LEGAL_PUBLICATION_PENDING:
     "Registration is temporarily unavailable while required legal documents are pending publication.",
+  STRONGER_PROOF_REQUIRED:
+    "This needs a stronger check than a text message code. Confirm with your password or an email code.",
+  SERVICE_UNAVAILABLE: "This service is temporarily unavailable. Please try again shortly.",
+  DELIVERY_UNAVAILABLE: "Messages cannot be sent right now. Please try again shortly.",
+  CONTACT_REMOVAL_WOULD_LOCK_OUT:
+    "You cannot remove this: it would leave you with no way to sign in or recover your account. Add another first.",
+  INVALID_ACTIVATION:
+    "This activation link or code is not valid. It may have expired, been withdrawn or already been used. Ask for new instructions.",
+  INVITATION_UNAVAILABLE:
+    "This invitation cannot be opened. The code may be wrong or expired, or the invitation may have been withdrawn.",
+  PASSWORD_MISMATCH: "The two passwords do not match.",
+  INVALID_RECOVERY_CASE:
+    "This recovery request cannot be completed. It may not be approved yet, or it may have expired or been cancelled.",
+  PLATFORM_APPROVAL_REQUIRED: "This case must be approved by Platform Administration.",
+  RECOVERY_NOT_PERMITTED: "You cannot act on this recovery case.",
+  RECOVERY_SUBJECT_MISMATCH: "That person does not match this recovery case.",
+  SEPARATION_OF_DUTIES: "A different person must approve the case from the one who checked identity.",
   SELF_HANDLING: "You cannot handle your own privacy request.",
   SELF_APPROVAL_FORBIDDEN:
     "You cannot approve or reject a request that you submitted. Another authorised person must decide it.",

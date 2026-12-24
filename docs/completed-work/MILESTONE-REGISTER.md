@@ -500,9 +500,22 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 - Not live-qualified: Microsoft 365, SMS, inbox receipt. Frontend work outstanding.
 - Evidence: `D:\School-ERP\Reports\Authentication\AUTH-BATCH-003-R1-CONSOLIDATED-REPORT.md`.
 
+## `AUTH-PASS-002` — Consolidated authentication Frontend (24 December 2026)
+
+- Frontend and API integration for `AUTH-022` to `AUTH-036`; one Backend change (reset link token in the URL fragment). Developer-verified, not accepted, not committed.
+- No migration; `school_erp_dev` untouched at `0051`.
+- Evidence: `D:\School-ERP\Reports\Authentication\AUTH-PASS-002-FRONTEND-REPORT.md`.
+
 ## `AUTH-PASS-001` — Consolidated authentication Database and Backend (24 December 2026)
 
 - All actionable Database and Backend items from Batches 1 to 3 closed: mobile invitation disclosure, platform case cancellation, administrator invitation resend authority, SMS wording.
 - No new migration; `0053` unchanged and still a candidate; `school_erp_dev` stays at `0051`.
 - Outstanding items: Frontend (Pass 2), independent assessment and hardening (Pass 3), live providers. Register in the report.
 - Evidence: `D:\School-ERP\Reports\Authentication\AUTH-PASS-001-CONSOLIDATED-REPORT.md`.
+
+## `AUTH-PASS-003` — Final authentication integration and hardening (24 December 2026)
+
+- Server capability lookup, HttpOnly recovery credential, operator invitation link correction, navigation and confirmation fixes, `bounded-run.ps1` cleanup. Developer-verified, not accepted.
+- No migration; `0053` remains the single candidate head; `school_erp_dev` untouched at `0051`.
+- Local checkpoint with the `AUTH-PASS-002` Frontend; not pushed.
+- Evidence: `D:\School-ERP\Reports\Authentication\AUTH-PASS-003-FINAL-DEVELOPMENT-REPORT.md`.

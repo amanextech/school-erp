@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { ConfirmDialog } from "@/components/api-states";
+import { ActionError, ConfirmDialog, useAction } from "@/components/api-states";
 import { Button, DataTable, EmptyState, StatusBadge } from "@/design-system";
 import type { ApiResult } from "@/lib/api/client";
 import type { Invitation, Role } from "@/lib/api/organizations";
@@ -14,8 +14,13 @@ export function invitationState(invitation: Invitation) {
   return invitation.status;
 }
 
-export const INVITATION_CREATED = (email: string) =>
-  `Invitation recorded for ${email}. No email is sent yet: they will see it, and can accept it, after signing in with that verified email address.`;
+/** The address or number an invitation was made for. */
+export const invitationContact = (invitation: Invitation) =>
+  invitation.invited_email ?? invitation.invited_mobile ?? "—";
+
+// Recording an invitation queues a notice; it does not show that anything arrived.
+export const INVITATION_CREATED = (contact: string) =>
+  `Invitation recorded for ${contact}. A notice is queued where messaging is set up, which does not mean it has arrived. They can activate an account or sign in, then accept it.`;
 
 export function InvitationTable({
   label,
@@ -25,6 +30,7 @@ export function InvitationTable({
   revoke,
   forbidden,
   onChanged,
+  resend,
 }: {
   label: string;
   invitations: Invitation[];
@@ -35,19 +41,32 @@ export function InvitationTable({
   forbidden: string;
   /** Called after a change; `message` says what happened, so no earlier notice lingers. */
   onChanged: (message?: string) => void;
+  /** Sends the notice again; the server limits who may, and how often. */
+  resend?: (invitationId: number) => Promise<ApiResult<Invitation>>;
 }) {
   const [target, setTarget] = useState<Invitation | null>(null);
+  const sending = useAction();
+
+  async function sendAgain(item: Invitation) {
+    if (!resend) return;
+    const result = await sending.run(() => resend(item.id));
+    if (result?.ok) onChanged(`The notice for ${invitationContact(item)} was queued to be sent again.`);
+  }
 
   if (invitations.length === 0) return <EmptyState title="No invitations" />;
 
   return (
     <>
+      <ActionError failure={sending.failure} forbidden={forbidden} />
       <DataTable
         label={label}
         rows={invitations}
         rowKey={(invitation) => invitation.id}
         columns={[
-          { header: "Email", cell: (item) => item.invited_email },
+          {
+            header: invitations.some((item) => item.invited_mobile) ? "Email or mobile" : "Email",
+            cell: (item) => invitationContact(item),
+          },
           ...(roles
             ? [
                 {
@@ -64,13 +83,25 @@ export function InvitationTable({
             align: "right",
             cell: (item) =>
               item.status === "PENDING" && canRevoke ? (
-                <Button
-                  variant="subtle"
-                  aria-label={`Withdraw invitation for ${item.invited_email}`}
-                  onClick={() => setTarget(item)}
-                >
-                  Withdraw
-                </Button>
+                <span className="flex flex-wrap justify-end gap-2">
+                  {resend && invitationState(item) === "PENDING" && (
+                    <Button
+                      variant="subtle"
+                      disabled={sending.pending}
+                      aria-label={`Send invitation again to ${invitationContact(item)}`}
+                      onClick={() => void sendAgain(item)}
+                    >
+                      Send again
+                    </Button>
+                  )}
+                  <Button
+                    variant="subtle"
+                    aria-label={`Withdraw invitation for ${invitationContact(item)}`}
+                    onClick={() => setTarget(item)}
+                  >
+                    Withdraw
+                  </Button>
+                </span>
               ) : (
                 "—"
               ),
@@ -88,11 +119,11 @@ export function InvitationTable({
           onClose={() => setTarget(null)}
           onDone={() => {
             setTarget(null);
-            onChanged(`The invitation for ${target.invited_email} was withdrawn.`);
+            onChanged(`The invitation for ${invitationContact(target)} was withdrawn.`);
           }}
         >
           <p>
-            The invitation for <strong>{target.invited_email}</strong> will no longer be usable.
+            The invitation for <strong>{invitationContact(target)}</strong> will no longer be usable.
           </p>
         </ConfirmDialog>
       )}

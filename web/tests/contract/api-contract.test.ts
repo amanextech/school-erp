@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import * as academics from "@/lib/api/academics";
 import * as curriculum from "@/lib/api/curriculum";
 import * as auth from "@/lib/api/auth";
+import * as recovery from "@/lib/api/recovery-cases";
 import * as legal from "@/lib/api/legal";
 import * as gov from "@/lib/api/governance-register";
 import * as docs from "@/lib/api/trust-documents";
@@ -419,6 +420,39 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ["linkContact sms", () => auth.linkContact("SMS", "+919800000000")],
   ["verifyContact email", () => auth.verifyContact("EMAIL", email, "123456")],
   ["verifyContact sms", () => auth.verifyContact("SMS", "+919800000000", "123456")],
+  // AUTH-PASS-002: activation, code recovery, contacts, mobile invitations and assisted recovery.
+  ["startActivation email", () => auth.startActivation({ email })],
+  ["completeActivation token", () => auth.completeActivation({ token: "t".repeat(32), first_name: "A", last_name: "B", password: "a long synthetic passphrase", password_confirmation: "a long synthetic passphrase" })],
+  ["completeActivation code", () => auth.completeActivation({ mobile_number: "+919800000000", otp_code: "123456", first_name: "A", last_name: "B", password: "a long synthetic passphrase", password_confirmation: "a long synthetic passphrase" })],
+  ["forgotPassword code", () => auth.forgotPassword(email, null, "CODE")],
+  ["verifyRecoveryCode", () => auth.verifyRecoveryCode(email, "123456")],
+  ["requestPasswordChangeOtp", () => auth.requestPasswordChangeOtp("EMAIL")],
+  ["changePassword with code", () => auth.changePassword({ otp_channel: "EMAIL", otp_code: "123456", new_password: "another long synthetic one", new_password_confirmation: "another long synthetic one" })],
+  ["linkContact replace", () => auth.linkContact("EMAIL", email, true)],
+  ["verifyContact replace", () => auth.verifyContact("SMS", "+919800000000", "123456", true)],
+  ["removeContact email", () => auth.removeContact("EMAIL")],
+  ["removeContact sms", () => auth.removeContact("SMS")],
+  ["requestInvitationCode", () => auth.requestInvitationCode(3)],
+  ["revealInvitation", () => auth.revealInvitation(3, "123456")],
+  ["acceptMyInvitation with code", () => auth.acceptMyInvitation(3, "123456")],
+  ["requestAssistedRecovery", () => auth.requestAssistedRecovery(email)],
+  ["completeAssistedRecovery", () => auth.completeAssistedRecovery({ case_number: "AR-ABCDEFGH", new_password: "a long synthetic passphrase", new_password_confirmation: "a long synthetic passphrase" })],
+  ["currentAssistedRecovery", () => auth.currentAssistedRecovery()],
+  ["discardAssistedRecovery", () => auth.discardAssistedRecovery()],
+  ["getCapabilities", () => auth.getCapabilities()],
+  ["resendInvitationNotice", () => api.resendInvitationNotice(9001, 5)],
+  ["inviteMember mobile", () => api.inviteMember(9001, { invited_mobile: "+919800000000", role_id: 11, scope_type: "SCHOOL", school_id: 1, expires_at: "x" })],
+  ["listOrganizationRecoveryCases", () => recovery.listOrganizationRecoveryCases(9001)],
+  ["getOrganizationRecoveryCase", () => recovery.getOrganizationRecoveryCase(9001, "AR-ABCDEFGH")],
+  ["verifyRecoveryIdentity", () => recovery.verifyRecoveryIdentity(9001, "AR-ABCDEFGH", { membership_id: 4, identity_method: "EMPLOYMENT_RECORD", evidence_reference: "REF-1" })],
+  ["approveRecoveryCase", () => recovery.approveRecoveryCase(9001, "AR-ABCDEFGH", 4)],
+  ["cancelRecoveryCase", () => recovery.cancelRecoveryCase(9001, "AR-ABCDEFGH")],
+  ["listPlatformAssistedCases", () => recovery.listPlatformAssistedCases()],
+  ["getPlatformAssistedCase", () => recovery.getPlatformAssistedCase("AR-ABCDEFGH")],
+  ["approvePlatformAssistedCase", () => recovery.approvePlatformAssistedCase("AR-ABCDEFGH", 4)],
+  ["cancelPlatformAssistedCase", () => recovery.cancelPlatformAssistedCase("AR-ABCDEFGH")],
+  ["listSecurityAlerts", () => platform.listSecurityAlerts()],
+  ["listMaintenanceRuns", () => platform.listMaintenanceRuns()],
   ["listSessions", () => auth.listSessions()],
   ["revokeSession", () => auth.revokeSession(7002)],
   ["checkInvitation", () => auth.checkInvitation("valid-token")],
@@ -621,8 +655,13 @@ describe("API contract", () => {
     expect(operation, `${method} ${path}`).toBeTruthy();
 
     const content = operation!.requestBody?.content;
-    const ref = (content?.["application/json"] ?? content?.["multipart/form-data"])?.schema.$ref;
-    if (!ref) {
+    const declared = (content?.["application/json"] ?? content?.["multipart/form-data"])?.schema as
+      | { $ref?: string; anyOf?: { $ref?: string; type?: string }[] }
+      | undefined;
+    // An optional body is published as "schema or null"; when sent, it is checked the same way.
+    const optional = !!declared?.anyOf?.some((item) => item.type === "null");
+    const ref = declared?.$ref ?? declared?.anyOf?.find((item) => item.$ref)?.$ref;
+    if (!ref || (optional && body === undefined)) {
       expect(body).toBeUndefined();
     } else {
       const schema = schemas[ref.split("/").at(-1)!];

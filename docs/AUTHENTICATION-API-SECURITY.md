@@ -77,6 +77,9 @@ Linking a contact sends a code whether or not another account holds it. `409` wi
 | `POST /auth/password/recovery/verify` | PUBLIC | PRE_AUTH | NONE | password_reset | RecoveryCodeVerifyIn | RECOVERY |
 | `POST /auth/recovery/assisted/request` | PUBLIC | PRE_AUTH | PASSWORD_RECOVERY | password_forgot | AssistedRecoveryRequestIn | RECOVERY |
 | `POST /auth/recovery/assisted/complete` | PUBLIC | PRE_AUTH | NONE | password_reset | AssistedRecoveryCompleteIn | RECOVERY |
+| `POST /auth/recovery/assisted/discard` | PUBLIC | PRE_AUTH | NONE | password_reset | - | RECOVERY |
+| `GET /auth/recovery/assisted/current` | PUBLIC | NONE | NONE | - | - | NONE |
+| `GET /auth/capabilities` | PUBLIC | NONE | NONE | - | - | NONE |
 | `GET /auth/session` | SESSION | NONE | NONE | - | - | NONE |
 | `GET /auth/csrf` | SESSION | NONE | NONE | - | - | NONE |
 | `GET /auth/me` | SESSION | NONE | NONE | - | - | NONE |

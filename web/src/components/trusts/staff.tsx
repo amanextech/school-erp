@@ -13,6 +13,7 @@ import {
   listRoles,
   listSuperAdmins,
   revokeMember,
+  resendInvitationNotice,
   revokeMemberInvitation,
   type Member,
   type Permission,
@@ -23,7 +24,7 @@ import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 
 import { InviteDialog, assignableRoles, useGrantScopes } from "./access-forms";
-import { INVITATION_CREATED, InvitationTable } from "./invitations";
+import { INVITATION_CREATED, InvitationTable, invitationContact } from "./invitations";
 import { useSchoolScope, useTrust } from "./trust-shell";
 
 const PAGE = 25;
@@ -320,6 +321,7 @@ export function Staff() {
               roles={ready?.roles ?? []}
               canRevoke={canManage}
               revoke={(id) => revokeMemberInvitation(trust.id, id)}
+              resend={(id) => resendInvitationNotice(trust.id, id)}
               forbidden="You don’t have permission to withdraw this invitation."
               onChanged={(note) => {
                 setMessage(note ?? "");
@@ -338,7 +340,7 @@ export function Staff() {
           onClose={() => setInviting(false)}
           onDone={(invitation) => {
             setInviting(false);
-            setMessage(INVITATION_CREATED(invitation.invited_email));
+            setMessage(INVITATION_CREATED(invitationContact(invitation)));
             void invitations.reload();
           }}
         />

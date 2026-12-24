@@ -6,7 +6,9 @@ import { useState } from "react";
 import { Icon } from "@/components/platform/icons";
 import { WorkspaceShell, displayName } from "@/components/platform/shell";
 import { buildSchoolNav, resolveSchoolId } from "./school-nav";
-import { buildTrusteeNav } from "./trustee-nav";
+import { useCapabilities } from "@/lib/capabilities";
+
+import { buildTrusteeNav, holdsRecovery } from "./trustee-nav";
 import { useInsideWorkspaceShell } from "./workspace-host";
 import {
   Badge,
@@ -194,6 +196,7 @@ function TrusteeWorkspace({
   orgSelector?: React.ReactNode;
 }) {
   const orgId = membership.organization_id;
+  const { assisted } = useCapabilities();
   const perms = new Set(membership.tenant_permissions);
   const canViewSchools = perms.has("school.view");
   const canViewStaff = perms.has("membership.view");
@@ -229,6 +232,7 @@ function TrusteeWorkspace({
     orgId,
     permissions: membership.tenant_permissions,
     pathname: "/dashboard",
+    recovery: assisted && holdsRecovery(membership),
   });
 
   const { inside: insideShell } = useInsideWorkspaceShell();
@@ -367,6 +371,7 @@ function PrincipalWorkspace({
   userName: string | null;
   orgSelector?: React.ReactNode;
 }) {
+  const { assisted } = useCapabilities();
   const orgId = membership.organization_id;
   const { inside: insideShell, school } = useInsideWorkspaceShell();
   const primarySchoolId = school?.organizationId === orgId ? school.id : resolveSchoolId(membership, "/dashboard");
@@ -417,6 +422,7 @@ function PrincipalWorkspace({
     membership,
     pathname: "/dashboard",
     schoolId: primarySchoolId,
+    assisted,
   });
 
   const activeStaff =

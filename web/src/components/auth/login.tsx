@@ -31,6 +31,7 @@ import {
   type IdentifierKind,
 } from "@/lib/identifier";
 import { ENTRY, SIGNED_OUT_PARAM, mayUseEntry, type SignInContext } from "@/lib/entry";
+import { useCapabilities } from "@/lib/capabilities";
 import { useSession } from "@/lib/session";
 
 import { useBotCheck } from "./bot-check";
@@ -182,6 +183,7 @@ function UnifiedLogin({ onSignedIn, onEdit }: { onSignedIn: () => void; onEdit: 
   // SEC-BOT-001: one check for the whole sign-in journey, shown with the form
   // (GROUP-A-UI-FIX-001: single-step sign-in, the check sits before the Sign in button).
   const bot = useBotCheck("login");
+  const capabilities = useCapabilities();
 
   const detected = classifyIdentifier(identifier);
   const ambiguous = "ambiguous" in detected && detected.ambiguous;
@@ -309,7 +311,13 @@ function UnifiedLogin({ onSignedIn, onEdit }: { onSignedIn: () => void; onEdit: 
       <Button type="submit" variant="primary" className="w-full" disabled={pending || !bot.ready}>
         {pending ? "Signing in…" : "Sign in"}
       </Button>
-      {codeKind && (
+      {codeKind && !capabilities.loading && !capabilities[codeKind] && (
+        <p className="text-center text-sm text-secondary">
+          {codeKind === "email" ? "Email" : "Text message"} sign-in codes are not available. Use
+          your password.
+        </p>
+      )}
+      {codeKind && capabilities[codeKind] && (
         <p className="text-center text-sm">
           <LinkButton onClick={() => void sendCode()} disabled={pending || !bot.ready}>
             {codeKind === "email" ? "Email me a sign-in code instead" : "Text me a sign-in code instead"}

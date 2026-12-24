@@ -45,6 +45,10 @@ export function mockApi() {
     writes: () => calls.filter((call) => call.method !== "GET"),
     /** Requests other than fetching the CSRF token. */
     sent: () => calls.filter((call) => call.path !== "/auth/csrf" && call.path !== "/auth/login/csrf"),
+    /** A fixed answer for one route, for endpoints the synthetic API does not model. */
+    reply(route: string, status: number, body: unknown) {
+      failures.set(route, { status, body });
+    },
     fail(route: string, status: number, message = "Refused.") {
       failures.set(route, { status, body: { code: "X", message, details: null } });
     },

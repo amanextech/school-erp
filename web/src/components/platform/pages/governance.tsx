@@ -27,6 +27,7 @@ import {
   type EmergencySuspension,
   type PlatformSupportGrant,
 } from "@/lib/api/platform";
+import { useCapabilities } from "@/lib/capabilities";
 import { formatDateTime } from "@/lib/format";
 import { PLATFORM_OWNER, useSession } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
@@ -48,6 +49,7 @@ import {
   buttonProps,
   notPermitted,
 } from "../ui";
+import { AssistedCasesPanel, MaintenancePanel, SecurityAlertsPanel } from "./auth-security";
 
 const when = formatDateTime;
 
@@ -589,6 +591,7 @@ function SettingRow({
 // --- PLAT-034 & PLAT-030 (Recovery Cases): Emergency Suspension & Review -----------------
 
 export function EmergencyGovernance() {
+  const { assisted } = useCapabilities();
   const { status } = useSession();
   const roles = status.state === "ready" ? status.me.platform_roles : [];
   const isSecurity = roles.includes("PLATFORM_SECURITY");
@@ -687,10 +690,19 @@ export function EmergencyGovernance() {
             { key: "suspensions", label: "Suspensions" },
             { key: "overdue", label: "Overdue Reviews" },
             { key: "recovery", label: "Recovery Cases" },
+            { key: "alerts", label: "Alerts" },
+            { key: "maintenance", label: "Maintenance" },
+            ...(assisted ? [{ key: "assisted", label: "Assisted Recovery" }] : []),
           ]}
         >
           {(tab) =>
-            tab === "overdue" ? (
+            tab === "alerts" ? (
+              <SecurityAlertsPanel />
+            ) : tab === "maintenance" ? (
+              <MaintenancePanel />
+            ) : tab === "assisted" ? (
+              <AssistedCasesPanel />
+            ) : tab === "overdue" ? (
               <Panel title="Overdue Suspension Reviews" icon="clock" testId="overdue-suspensions">
                 {overdueRes.resource.state === "loading" && <Loading label="Loading overdue reviews" />}
                 {overdueRes.resource.state === "failed" && <FailureCallout failure={overdueRes.resource.failure} onRetry={overdueRes.retry} />}
@@ -745,6 +757,10 @@ export function EmergencyGovernance() {
                   <Panel title="Record Emergency Suspension" icon="warning" testId="create-emergency-suspension">
                     {notice && <Callout tone="success">{notice}</Callout>}
                     {error && <Callout tone="error">{error}</Callout>}
+                    <Callout tone="warning">
+                      Suspending blocks the account at once and permanently ends its sessions.
+                      Releasing it later does not restore them; the person must sign in again.
+                    </Callout>
                     <form onSubmit={onSuspend} className="pa-filters">
                       <Field label="Organization ID">
                         {(props) => (
@@ -901,6 +917,11 @@ function ReviewForm({ suspensionId, onReviewed }: { suspensionId: number; onRevi
           }}
           onClose={() => setConfirming(false)}
         >
+          <p>
+            {outcome === "RELEASE"
+              ? "Releasing lets the person sign in again. Sessions ended by the suspension are not restored."
+              : "The account stays suspended and its sessions stay ended."}
+          </p>
           <p>Reason: {reason.trim()}</p>
         </ConfirmDialog>
       )}

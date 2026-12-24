@@ -7,6 +7,7 @@ import { Badge, Button, DataTable, EmptyState, Notice, Section, StatusBadge } fr
 import {
   listSuperAdminInvitations,
   listSuperAdmins,
+  resendInvitationNotice,
   revokeSuperAdmin,
   revokeSuperAdminInvitation,
   type SuperAdmin,
@@ -16,7 +17,7 @@ import { useAccess } from "@/lib/session";
 import { useResource } from "@/lib/use-resource";
 
 import { InviteDialog } from "./access-forms";
-import { INVITATION_CREATED, InvitationTable } from "./invitations";
+import { INVITATION_CREATED, InvitationTable, invitationContact } from "./invitations";
 import { useTrust } from "./trust-shell";
 
 const isEffective = (admin: SuperAdmin) =>
@@ -129,6 +130,7 @@ export function SuperAdmins() {
               invitations={list}
               canRevoke={isSuperAdmin}
               revoke={(id) => revokeSuperAdminInvitation(trust.id, id)}
+              resend={(id) => resendInvitationNotice(trust.id, id)}
               forbidden="Only an active Super Administrator of this Trust can withdraw this."
               onChanged={(note) => {
                 setMessage(note ?? "");
@@ -145,7 +147,7 @@ export function SuperAdmins() {
           onClose={() => setInviting(false)}
           onDone={(invitation) => {
             setInviting(false);
-            setMessage(INVITATION_CREATED(invitation.invited_email));
+            setMessage(INVITATION_CREATED(invitationContact(invitation)));
             void invitations.reload();
           }}
         />

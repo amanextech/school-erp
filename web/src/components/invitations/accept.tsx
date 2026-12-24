@@ -9,6 +9,7 @@ import { BrandLogo, Button, DetailList, LoadingState, Notice, Panel } from "@/de
 import { acceptInvitation, checkInvitation, type InvitationDetails } from "@/lib/api/auth";
 import type { ApiFailure } from "@/lib/api/client";
 import { formatDateTime } from "@/lib/format";
+import { readLinkToken, scrubLinkToken } from "@/lib/link-token";
 import { useSession } from "@/lib/session";
 
 /**
@@ -41,13 +42,9 @@ export function AcceptInvitation() {
   const accepting = useAction();
 
   useEffect(() => {
-    const url = new URL(window.location.href);
-    const fromLink = url.searchParams.get("token");
-    if (fromLink !== null) {
-      token.current = fromLink.trim() || null;
-      url.searchParams.delete("token");
-      window.history.replaceState(null, "", `${url.pathname}${url.search}`);
-    }
+    const fromLink = readLinkToken();
+    if (fromLink !== null) token.current = fromLink.trim() || null;
+    scrubLinkToken();
   }, []);
 
   // Checked once the sign-in state is known, because a signed-in request needs CSRF.
