@@ -3,11 +3,13 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, func
 
+from app.authn.models import UserInvitation
 from app.authn.service import _check_staff_invitation_recipient, _revalidate_invitation_issuer
 from app.authz.access import Access, current_school_memberships
 from app.authz.clock import Marks
+from app.authz.models import UserAccount
 from app.errors import AccessDenied, Conflict
 from app.organizations.schools import _current_campus_ids
 
@@ -113,15 +115,26 @@ def test_current_campus_predicate_scopes_shared_sites_and_respects_dates(connect
 
 
 
+def _check_recipient(session):
+    """An email recipient at School 17, matched the way ``create_invitation`` matches one."""
+    address = "synthetic@example.test"
+    _check_staff_invitation_recipient(
+        session, 1,
+        func.lower(UserAccount.login_email) == address,
+        func.lower(UserInvitation.invited_email) == address,
+        datetime(2026, 12, 12), 17,
+    )
+
+
 @pytest.mark.parametrize("existing,pending", [(42, None), (None, 42)])
 def test_school_invitation_conflict_does_not_disclose_other_memberships(existing, pending):
     session = Mock()
     session.scalar.side_effect = [existing, pending]
     with pytest.raises(Conflict, match="An invitation cannot be created for this address"):
-        _check_staff_invitation_recipient(session, 1, "synthetic@example.test", datetime(2026, 12, 12), 17)
+        _check_recipient(session)
 
 
 def test_unaffiliated_email_can_receive_staff_invitation():
     session = Mock()
     session.scalar.side_effect = [None, None]
-    _check_staff_invitation_recipient(session, 1, "synthetic@example.test", datetime(2026, 12, 12), 17)
+    _check_recipient(session)

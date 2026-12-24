@@ -70,7 +70,8 @@ def test_openapi_has_608_ops_and_all_29_rbac_ops_typed() -> None:
     }
     # 608 at RBAC-FE-001; RBAC-DB-BE-REMEDIATION-001 added the effective-access inventory read;
     # RBAC-014-R2 added 22 teaching, history, record-access and contact-privacy operations.
-    assert len(all_ops) == 631
+    # AUTH-022 to AUTH-036 added 24 authentication, activation, recovery and security operations.
+    assert len(all_ops) == 655
     assert NEW_RBAC_PATHS <= all_ops
     for path, method in NEW_RBAC_PATHS:
         op = schema["paths"][path][method.lower()]

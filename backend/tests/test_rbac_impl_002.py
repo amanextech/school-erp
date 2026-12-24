@@ -42,7 +42,7 @@ def test_0045_catalogue_seed_and_app_readonly_privileges(sessions: Sessions, app
     make_tenant(sessions, "Rbac045SeedCheck")
     with sessions() as s, s.begin():
         perm_codes = set(s.scalars(select(Permission.code)).all())
-        assert len(perm_codes) == 129
+        assert len(perm_codes) == 130  # 0053 added account_recovery.manage
         assert "access_admin.manage" in perm_codes
         assert perm_codes == set(CATALOGUE)
         assert "access_admin.manage" not in SCHOOL_APPLICABLE
