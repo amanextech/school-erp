@@ -91,6 +91,9 @@ def main() -> None:
             ("rec.staff", "Chitra", False, staff_role, "SCHOOL", school.id),
             ("rec.head", "Esha", True, head_role, "SCHOOL", school.id),
             ("rec.lead", "Devan", False, super_role, "TENANT", None),
+            # auth-pass-003.spec.ts only. assisted-recovery.spec.ts changes the passwords of the
+            # accounts it recovers, so no other spec may sign in with them.
+            ("rec.observer", "Farah", False, staff_role, "SCHOOL", school.id),
         ]
         for username, first, verified, role, scope, school_id in people:
             user = UserAccount(

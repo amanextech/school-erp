@@ -519,3 +519,8 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 - No migration; `0053` remains the single candidate head; `school_erp_dev` untouched at `0051`.
 - Local checkpoint with the `AUTH-PASS-002` Frontend; not pushed.
 - Evidence: `D:\School-ERP\Reports\Authentication\AUTH-PASS-003-FINAL-DEVELOPMENT-REPORT.md`.
+
+## `AUTH-FINAL-R1` — Independent assessment corrections (24 December 2026)
+
+- Migration test cleanup (`L-1`), pnpm `12.30.1`, separate seeded account for the second browser spec. No application behaviour, migration or dependency change.
+- Evidence: `D:\School-ERP\Reports\Authentication\AUTH-FINAL-R1-REMEDIATION-REPORT.md`.

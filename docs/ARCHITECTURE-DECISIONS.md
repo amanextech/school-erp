@@ -308,7 +308,7 @@ The following remain **OPEN**, despite approval of the above direction. Document
 
 ## Technology baseline (locally confirmed)
 - Root: `D:\School-ERP`.
-- Frontend `web/`: Next.js 16.5.0, React 19.3.1, TypeScript 5.9.3, Tailwind CSS 4.3.3, pnpm 12.8.1; use `next typegen` before clean-state TypeScript CI.
+- Frontend `web/`: Next.js 16.5.0, React 19.3.1, TypeScript 5.9.3, Tailwind CSS 4.3.3, pnpm 12.30.1; use `next typegen` before clean-state TypeScript CI.
 - Backend `backend/`: Python 3.13.18, FastAPI 0.165.2, Uvicorn 0.55.0, uv-managed.
 - Local Docker MariaDB 11.8.10 `school-erp-mariadb`, persistent named volume; do not modify without specific authorization.
 - CI baseline merged to `main` at merge commit `0d21041` via PR #1 on 2026-12-07; Prior checkpoint records report success for Fast CI and Full CI. This consolidation verified the merge and tracked workflows locally. No deployment automation or hosting decision approved here.

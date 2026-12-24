@@ -35,7 +35,7 @@ The following versions are recorded in the approved CI foundation documentation.
 
 - **Runner OS:** `ubuntu-latest`
 - **Node.js:** `26.14.0`
-- **pnpm:** `12.8.1`
+- **pnpm:** `12.30.1`
 - **Python:** `3.13.18`
 - **uv:** `0.13.12`
 - **GitHub Actions:** `actions/checkout@v7`, `pnpm/action-setup@v6`, `actions/setup-node@v7`, `astral-sh/setup-uv@v10.4.2` (all running on Node.js 24)

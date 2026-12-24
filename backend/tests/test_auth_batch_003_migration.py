@@ -81,3 +81,4 @@ def test_0053_keeps_recovery_links_and_refuses_a_lossy_downgrade(
         command.upgrade(cfg, "head")
     finally:
         _reset_disposable_schema(migrator_engine)
+        command.upgrade(cfg, "head")  # later tests in this process need the schema

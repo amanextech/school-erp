@@ -151,6 +151,18 @@ Database and Backend only. Candidate migration `0053`, not activated. Not commit
 - `bounded-run.ps1` removes owned resources with custom run prefixes.
 - Evidence: `D:\School-ERP\Reports\Authentication\AUTH-PASS-003-FINAL-DEVELOPMENT-REPORT.md`.
 
+## H8. `AUTH-FINAL-R1` — corrections from the independent assessment (24 December 2026, developer-verified)
+
+`AUTH-INDEPENDENT-001` (Antigravity, commit `e8f660e`) returned **pass with acceptable or documented deferrals**: no Critical or High application defect; report at `D:\School-ERP\Assessment\reports\AUTH-INDEPENDENT-001-CONSOLIDATED-ASSESSMENT-REPORT.md`. Its mandatory corrections:
+
+- **L-1:** the `0053` migration rehearsal now restores the head schema when it finishes.
+- **pnpm** moved from `12.8.1` to `12.30.1` (`GHSA-jg5c-8mvg-5wph`); application dependencies unchanged.
+- **Browser suite isolation:** `auth-pass-003.spec.ts` signs in only with accounts `assisted-recovery.spec.ts` never changes.
+
+**Suite isolation for later runs:** `assisted-recovery.spec.ts` changes the passwords of `rec.staff` and `rec.lead`. A spec sharing its seeded stack must not sign in with an account another spec changes; give it its own seeded account, or run it on its own stack. `auth.spec.ts` runs on its own unseeded stack with assisted recovery off.
+
+**Deferred recommendations (not mandatory):** a cancelled recovery case stays on the person's page until discarded or expired; a signed-out operator invitation link loses its token at sign-in; no confirmation after accepting a mobile invitation; school-only staff see "No Trusts to show"; "Member N" labels; staff table scrolls sideways at 768px; keyboard and screen-reader audit.
+
 ## I. Outstanding Gaps and Limitations
 - **`AUTH-BATCH-001` open items:** no recovery path for an account with no verified contact (`RISK-AUTH-002`); SMS limits to close before it is enabled (`RISK-AUTH-001`); security notices have no live provider and no durable queue.
 - **DEFERRED — production email and SMS provider selection** (Product Owner, 10 December 2026): not selected or approved; production/staging OTP and recovery remain `503` by design until then.

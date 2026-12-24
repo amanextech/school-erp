@@ -1,7 +1,8 @@
 /**
  * AUTH-PASS-003: developer smoke of the final authentication corrections against the real
  * API, with capture-only email and SMS. Not independent verification, and not evidence of
- * live delivery. Needs the same stack as assisted-recovery.spec.ts.
+ * live delivery. Needs the same stack as assisted-recovery.spec.ts, and may share it: it signs
+ * in only with accounts that spec never changes (rec.admin1, rec.observer, the Owner).
  */
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
@@ -145,7 +146,7 @@ test("an invited mobile number: activation, generic discovery, fresh code, accep
 
 test("alerts and maintenance show recorded data", async ({ browser }) => {
   test.setTimeout(120_000);
-  const staff = await actor(browser, "rec.staff");
+  const staff = await actor(browser, "rec.observer");
   for (let i = 0; i < 6; i++) {
     const refused = await apiFromPage(staff, "POST", "/api/v1/auth/reauthenticate", {
       password: "not the synthetic passphrase",
@@ -186,7 +187,7 @@ test("link credentials leave the address bar, in the new form and the old", asyn
 test("the wrong sign-in page signs the account out again", async ({ browser }) => {
   for (const [entry, username, password, text] of [
     ["/", OWNER.username, OWNER.password, /signs in through Platform Administration/],
-    ["/platform", "rec.staff", PASSWORD, /does not have Platform Administration access/],
+    ["/platform", "rec.observer", PASSWORD, /does not have Platform Administration access/],
   ] as const) {
     const page = await fresh(browser);
     await page.goto(entry);
