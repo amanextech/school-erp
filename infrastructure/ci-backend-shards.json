@@ -54,6 +54,7 @@
       "tests/test_route_security_structural.py",
       "tests/test_auth_endpoint_inventory.py",
       "tests/test_auth_batch_001.py",
+      "tests/test_auth_batch_002.py",
       "tests/test_sch027_history_integrity.py",
       "tests/test_school_foundation_006.py",
       "tests/test_student_academic_ops.py"

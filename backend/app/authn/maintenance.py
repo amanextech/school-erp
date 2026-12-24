@@ -9,14 +9,18 @@ Properties:
 * idempotent: only rows still pending and past expiry are touched; repeating is a no-op;
 * concurrency-safe: rows are claimed with ``FOR UPDATE SKIP LOCKED`` inside one short
   transaction per table, so two concurrent runs never update the same row or block;
-* non-destructive: it never deletes rows, never touches append-only audit events, and
-  introduces no retention period. Row retention/deletion of expired records is a separate
-  data-governance decision (OPEN, Product Owner) and is not implemented here;
-* uses the database clock, like the rest of the authentication code.
+* non-destructive: it never deletes rows and never touches audit events;
+* uses the database clock, like the rest of the authentication code;
+* every run is recorded as a security event (``auth.maintenance.run``) with rows processed
+  or the failure type, readable at ``GET /platform/authentication-maintenance``.
 
-Scheduler integration: no authorised scheduler/worker exists in this repository yet. The
-approved MariaDB-backed Python scheduler should call :func:`expire_authentication_artifacts`
-periodically (for example once a minute). Until then it can be run by hand:
+AUTH-029: names, contacts and legal answers of expired or cancelled registrations, and the
+contact held by their verification challenges, are overwritten 30 days after expiry or
+cancellation (approved product default, subject to legal review before production).
+``SCHOOL_ERP_REGISTRATION_PII_RETENTION_DAYS`` changes the period.
+
+Scheduling: set ``SCHOOL_ERP_AUTH_MAINTENANCE_INTERVAL_SECONDS`` (at least 60) for the API
+process to run it periodically, or schedule the command below with the host scheduler:
 
     uv run python -m app.authn.maintenance [--batch-size 500]
 
@@ -27,11 +31,18 @@ infrastructure.
 from __future__ import annotations
 
 import argparse
+import logging
+import os
+import threading
+from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.audit.denials import record_auth_security_event
+from app.audit.models import DENIED, SUCCESS
+from app.audit.repository import MAINTENANCE_ACTION
 from app.authn.models import (
     ContactLinkChallenge,
     EmailOtpChallenge,
@@ -54,6 +65,7 @@ _TARGETS: tuple[tuple[type, str], ...] = (
     (EmailRegistrationIntent, "PENDING_OTP"),
 )
 MAX_BATCH = 5000
+logger = logging.getLogger("school_erp.maintenance")
 
 
 @authority_operation
@@ -96,6 +108,127 @@ def expire_authentication_artifacts(session: Session, *, batch_size: int = 500) 
     return result
 
 
+PII_RETENTION_VAR = "SCHOOL_ERP_REGISTRATION_PII_RETENTION_DAYS"
+INTERVAL_VAR = "SCHOOL_ERP_AUTH_MAINTENANCE_INTERVAL_SECONDS"
+_REMOVED = "removed"
+
+
+def _bounded_setting(name: str, *, minimum: int) -> int | None:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return None
+    if not raw.isdecimal() or int(raw) < minimum:
+        raise InvalidInput(f"{name} must be a whole number of at least {minimum}.")
+    return int(raw)
+
+
+PII_RETENTION_DEFAULT_DAYS = 30
+
+
+def pii_retention_days() -> int:
+    return _bounded_setting(PII_RETENTION_VAR, minimum=1) or PII_RETENTION_DEFAULT_DAYS
+
+
+def maintenance_interval_seconds() -> int | None:
+    return _bounded_setting(INTERVAL_VAR, minimum=60)
+
+
+def _remove_abandoned_registration_details(
+    session: Session, *, days: int, batch_size: int
+) -> int:
+    """Overwrite personal details of registrations that expired more than ``days`` ago."""
+    removed = 0
+    for model, challenge, column, placeholder in (
+        (MobileRegistrationIntent, MobileOtpChallenge, "mobile_number", "+00000000"),
+        (EmailRegistrationIntent, EmailOtpChallenge, "email", "removed@invalid"),
+    ):
+        with service_transaction(session):
+            cutoff = session.scalar(select(UTC_NOW)) - timedelta(days=days)
+            ids = list(
+                session.scalars(
+                    select(model.id)
+                    .where(
+                        # A cancelled intent has no cancellation column: its last change
+                        # is the cancellation.
+                        or_(
+                            and_(model.status == "EXPIRED", model.expires_at <= cutoff),
+                            and_(model.status == "CANCELLED", model.updated_at <= cutoff),
+                        ),
+                        getattr(model, column) != placeholder,
+                    )
+                    .order_by(model.id.asc())
+                    .limit(batch_size)
+                    .with_for_update(skip_locked=True)
+                )
+            )
+            if ids:
+                session.execute(
+                    update(model)
+                    .where(model.id.in_(ids))
+                    .values(
+                        first_name=_REMOVED,
+                        last_name=_REMOVED,
+                        legal_acceptance_json=None,
+                        row_version=model.row_version + 1,
+                        **{column: placeholder},
+                    )
+                    .execution_options(synchronize_session=False)
+                )
+                session.execute(
+                    update(challenge)
+                    .where(challenge.registration_intent_id.in_(ids))
+                    .values(
+                        row_version=challenge.row_version + 1, **{column: placeholder}
+                    )
+                    .execution_options(synchronize_session=False)
+                )
+                removed += len(ids)
+    return removed
+
+
+@authority_operation
+def run_maintenance(session: Session, *, batch_size: int = 500) -> dict[str, int]:
+    """One recorded maintenance run: expiry, then approved removal of abandoned details."""
+    try:
+        counts = expire_authentication_artifacts(session, batch_size=batch_size)
+        counts["registration_details_removed"] = _remove_abandoned_registration_details(
+            session, days=pii_retention_days(), batch_size=batch_size
+        )
+    except Exception as error:
+        record_auth_security_event(
+            session,
+            action_code=MAINTENANCE_ACTION,
+            outcome=DENIED,
+            reason_code=f"FAILED:{type(error).__name__}"[:40],
+            category="MAINTENANCE",
+        )
+        raise
+    record_auth_security_event(
+        session,
+        action_code=MAINTENANCE_ACTION,
+        outcome=SUCCESS,
+        reason_code=f"ROWS={sum(counts.values())}",
+        category="MAINTENANCE",
+    )
+    return counts
+
+
+def start_periodic_maintenance(session_factory, interval: int) -> threading.Event:
+    """Run until the returned event is set. Failures are recorded and the next run retries."""
+    stop = threading.Event()
+
+    def loop() -> None:
+        while not stop.wait(interval):
+            try:
+                with session_factory() as session:
+                    run_maintenance(session)
+            except Exception as error:  # noqa: BLE001
+                logger.error("authentication maintenance failed: %s", type(error).__name__)
+
+    threading.Thread(target=loop, name="auth-maintenance", daemon=True).start()
+    return stop
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="app.authn.maintenance", description=__doc__)
     parser.add_argument("--batch-size", type=int, default=500)
@@ -103,9 +236,9 @@ def main(argv: list[str] | None = None) -> int:
     from app.db.session import get_authority_session_factory
 
     with get_authority_session_factory()() as session:
-        counts = expire_authentication_artifacts(session, batch_size=args.batch_size)
+        counts = run_maintenance(session, batch_size=args.batch_size)
     for table, count in counts.items():
-        print(f"{table}: {count} expired")
+        print(f"{table}: {count} processed")
     return 0
 
 

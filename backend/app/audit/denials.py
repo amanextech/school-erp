@@ -64,21 +64,31 @@ _ACTOR_TYPES = {
 class RateLimiter:
     """Caps refusal records per window: per identical refusal, per actor and in total.
 
-    What is dropped is counted and reported with the next record of the same kind.
-    Counts are per process and are lost on restart.
+    What is dropped is counted. The count is carried by the next record of the same kind,
+    or written as one aggregate record within ``flush_seconds`` if none follows (AUTH-028).
+    At most ``flush_rows`` aggregate records are written per flush and at most
+    ``max_pending`` actor-level counts are held; beyond that the actor is dropped, not the
+    count. Counts are per process and those not yet flushed are lost on a crash.
     """
+
+    flush_seconds, flush_rows, max_pending = 15.0, 100, 10_000
 
     def __init__(
         self, *, window: float = 60, per_key: int = 10, per_actor: int = 60, total: int = 600
     ):
         self.window, self.per_key, self.per_actor, self.total = window, per_key, per_actor, total
         self._lock = threading.Lock()
+        self._timer: threading.Timer | None = None
         self.reset()
 
     def reset(self) -> None:
         self._started = time.monotonic()
         self._counts: dict[object, int] = {}
         self._suppressed: dict[object, int] = {}
+        self._writers: dict[object, object] = {}
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
 
     def is_limited(self, actor: object, key: object) -> bool:
         """Return True if ``(actor, key)`` has already reached any bucket limit."""
@@ -93,8 +103,11 @@ class RateLimiter:
             )
             return any(self._counts.get(name, 0) >= limit for name, limit in buckets)
 
-    def admit(self, actor: object, key: object) -> int | None:
-        """``None`` to drop the record, else how many were dropped before it."""
+    def admit(self, actor: object, key: object, write=None) -> int | None:
+        """``None`` to drop the record, else how many were dropped before it.
+
+        ``write(suppressed_before, anonymous) -> bool`` persists an aggregate of drops.
+        """
         with self._lock:
             if time.monotonic() - self._started >= self.window:
                 self._started = time.monotonic()
@@ -105,15 +118,51 @@ class RateLimiter:
                 (("key", actor, key), self.per_key),
             )
             if any(self._counts.get(name, 0) >= limit for name, limit in buckets):
-                if (actor, key) in self._suppressed or len(self._suppressed) < 10_000:
-                    if (actor, key) not in self._suppressed:
-                        logger.warning("Repeated refusals are being rate limited.")
-                    self._suppressed[actor, key] = self._suppressed.get((actor, key), 0) + 1
+                entry = (actor, key)
+                if entry not in self._suppressed and len(self._suppressed) >= self.max_pending:
+                    entry = (None, key)
+                if entry not in self._suppressed:
+                    logger.warning("Repeated refusals are being rate limited.")
+                self._suppressed[entry] = self._suppressed.get(entry, 0) + 1
+                if write is not None:
+                    self._writers[entry] = (write, entry != (actor, key))
+                    self._schedule()
                 return None
             for name, _ in buckets:
                 self._counts[name] = self._counts.get(name, 0) + 1
+            self._writers.pop((actor, key), None)
             return self._suppressed.pop((actor, key), 0)
 
+    def _schedule(self) -> None:
+        """Arrange one flush (inside the lock)."""
+        if self._timer is None:
+            self._timer = threading.Timer(self.flush_seconds, self.flush)
+            self._timer.daemon = True
+            self._timer.start()
+
+    def flush(self, rows: int | None = None) -> int:
+        """Write pending drop counts, largest first. Returns the records written."""
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+            due = sorted(self._writers, key=lambda e: self._suppressed.get(e, 0), reverse=True)
+            taken = [
+                (entry, self._suppressed.pop(entry, 0), self._writers.pop(entry))
+                for entry in due[: rows or self.flush_rows]
+            ]
+        written = 0
+        for entry, count, (write, anonymous) in taken:
+            if count and write(count - 1, anonymous):
+                written += 1
+            elif count:  # keep the count for the next attempt
+                with self._lock:
+                    self._suppressed[entry] = self._suppressed.get(entry, 0) + count
+                    self._writers.setdefault(entry, (write, anonymous))
+        with self._lock:
+            if self._writers:
+                self._schedule()
+        return written
 
 LIMITER = RateLimiter()
 
@@ -169,9 +218,6 @@ def record_refusal(
     known = kind in _ACTOR_TYPES
     actor_id = context.actor_user_id if known else None
     organization_id = context.organization_id if kind in (AuthContext, SupportContext) else None
-    suppressed = LIMITER.admit(actor_id, (organization_id, action, reason))
-    if suppressed is None:
-        return
     values = {
         "action_code": action,
         "outcome": DENIED,
@@ -179,30 +225,42 @@ def record_refusal(
         "actor_type": _ACTOR_TYPES.get(kind, "SYSTEM" if tool else "UNKNOWN"),
         "actor_id": actor_id,
         "support_grant_id": context.grant_id if kind is SupportContext else None,
-        "suppressed_before": suppressed,
         "correlation_id": context.correlation_id if known else str(uuid.uuid4()),
     }
-    try:
-        with _isolated(session) as separate, separate.begin():
-            connected = _connected(separate, context)
-            category = _category(context, action, reason, school_id, connected)
-            if connected:
-                separate.add(
-                    SecurityEvent(
-                        organization_id=organization_id,
-                        school_id=_own_school(separate, organization_id, school_id),
-                        category=category,
-                        **values,
+    bind = session.get_bind()
+    engine = getattr(bind, "engine", bind)
+
+    def write(suppressed_before: int, anonymous: bool = False) -> bool:
+        row = values | {"suppressed_before": suppressed_before}
+        if anonymous and kind is not SupportContext:
+            row |= {"actor_id": None, "actor_type": "UNKNOWN"}
+        try:
+            with Session(engine) as separate, separate.begin():
+                connected = _connected(separate, context)
+                category = _category(context, action, reason, school_id, connected)
+                if connected:
+                    separate.add(
+                        SecurityEvent(
+                            organization_id=organization_id,
+                            school_id=_own_school(separate, organization_id, school_id),
+                            category=category,
+                            **row,
+                        )
                     )
-                )
-            if not connected or kind is SupportContext:
-                separate.add(
-                    PlatformSecurityEvent(
-                        requested_organization_id=organization_id, category=category, **values
+                if not connected or kind is SupportContext:
+                    separate.add(
+                        PlatformSecurityEvent(
+                            requested_organization_id=organization_id, category=category, **row
+                        )
                     )
-                )
-    except Exception as error:  # the refusal stands whether or not it is recorded
-        logger.error("A security event could not be recorded: %s", type(error).__name__)
+        except Exception as error:  # the refusal stands whether or not it is recorded
+            logger.error("A security event could not be recorded: %s", type(error).__name__)
+            return False
+        return True
+
+    suppressed = LIMITER.admit(actor_id, (organization_id, action, reason), write)
+    if suppressed is not None:
+        write(suppressed)
 
 
 def _connected(session: Session, context: object) -> bool:
@@ -299,27 +357,35 @@ def record_auth_security_event(
     """Record a privacy-safe authentication security event on an isolated connection."""
     if outcome not in (SUCCESS, DENIED):
         raise ValueError("outcome must be SUCCESS or DENIED.")
+    bind = session.get_bind()
+    engine = getattr(bind, "engine", bind)
+
+    def write(suppressed_before: int, anonymous: bool = False) -> bool:
+        try:
+            with Session(engine) as separate, separate.begin():
+                separate.add(
+                    PlatformSecurityEvent(
+                        category=category,
+                        reason_code=reason_code,
+                        actor_type="UNKNOWN" if anonymous else actor_type,
+                        actor_id=None if anonymous else actor_id,
+                        support_grant_id=None,
+                        suppressed_before=suppressed_before,
+                        requested_organization_id=None,
+                        action_code=action_code,
+                        outcome=outcome,
+                        correlation_id=correlation_id or str(uuid.uuid4()),
+                    )
+                )
+        except Exception as error:
+            logger.error("An auth security event could not be recorded: %s", type(error).__name__)
+            return False
+        return True
+
     suppressed = 0
     if outcome == DENIED:
-        admitted = LIMITER.admit(actor_id, (category, action_code, reason_code))
+        admitted = LIMITER.admit(actor_id, (category, action_code, reason_code), write)
         if admitted is None:
             return
         suppressed = admitted
-    try:
-        with _isolated(session) as separate, separate.begin():
-            separate.add(
-                PlatformSecurityEvent(
-                    category=category,
-                    reason_code=reason_code,
-                    actor_type=actor_type,
-                    actor_id=actor_id,
-                    support_grant_id=None,
-                    suppressed_before=suppressed,
-                    requested_organization_id=None,
-                    action_code=action_code,
-                    outcome=outcome,
-                    correlation_id=correlation_id or str(uuid.uuid4()),
-                )
-            )
-    except Exception as error:
-        logger.error("An auth security event could not be recorded: %s", type(error).__name__)
+    write(suppressed)

@@ -35,6 +35,13 @@ import sys
 
 from sqlalchemy.orm import Session
 
+from app.audit.models import DENIED
+from app.authn.account_security import (
+    end_all_sessions,
+    record_revocation_attempt,
+    revoke_account_sessions,
+)
+from app.db.transaction import service_transaction
 from app.db.config import migrator_settings
 from app.db.engine import create_database_engine
 from app.db.safety import UnsafeTargetError, validate_migration_target
@@ -64,6 +71,23 @@ def _read_password(from_stdin: bool) -> str | None:
     return password
 
 
+def _revoke(session: Session, args) -> int:
+    """AUTH-028 incident response. Counts only: no account details are printed."""
+    if args.command == "revoke-all-sessions":
+        if args.confirm != "REVOKE-ALL-SESSIONS":
+            with service_transaction(session):
+                record_revocation_attempt(
+                    session, user_id=None, incident=args.incident, outcome=DENIED
+                )
+            print("Refused: confirmation phrase does not match.", file=sys.stderr)
+            return 1
+        result = end_all_sessions(session, incident=args.incident)
+    else:
+        result = revoke_account_sessions(session, user_id=args.user_id, incident=args.incident)
+    print("OK: " + ", ".join(f"{key}={value}" for key, value in result.items()))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="app.platform.cli", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -86,6 +110,13 @@ def main(argv: list[str] | None = None) -> int:
         change = commands.add_parser(name)
         change.add_argument("--user-id", type=int, required=True)
         change.add_argument("--role", required=True)
+    # AUTH-028 incident response. Both end sessions, workspace tokens and recovery links.
+    revoke = commands.add_parser("revoke-sessions")
+    revoke.add_argument("--user-id", type=int, required=True)
+    revoke.add_argument("--incident", required=True, help="Incident reference, not free text.")
+    everyone = commands.add_parser("revoke-all-sessions")
+    everyone.add_argument("--confirm", required=True, help="Type REVOKE-ALL-SESSIONS.")
+    everyone.add_argument("--incident", required=True, help="Incident reference, not free text.")
     for name in ("activate-owner", "activate-operator"):
         activate = commands.add_parser(name)
         activate.add_argument("--user-id", type=int, required=True)
@@ -113,6 +144,8 @@ def main(argv: list[str] | None = None) -> int:
     engine = create_database_engine(settings, pooled=False)
     try:
         with Session(engine, expire_on_commit=False) as session:
+            if args.command in ("revoke-sessions", "revoke-all-sessions"):
+                return _revoke(session, args)
             if args.command == "bootstrap":
                 operator = admin.bootstrap(
                     session,

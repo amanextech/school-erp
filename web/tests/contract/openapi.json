@@ -20551,6 +20551,46 @@
     "title": "LogoutOut",
     "type": "object"
    },
+   "MaintenanceRunListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/MaintenanceRunOut"
+      },
+      "title": "Items",
+      "type": "array"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "MaintenanceRunListOut",
+    "type": "object"
+   },
+   "MaintenanceRunOut": {
+    "properties": {
+     "detail": {
+      "title": "Detail",
+      "type": "string"
+     },
+     "outcome": {
+      "title": "Outcome",
+      "type": "string"
+     },
+     "ran_at": {
+      "format": "date-time",
+      "title": "Ran At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "ran_at",
+     "outcome",
+     "detail"
+    ],
+    "title": "MaintenanceRunOut",
+    "type": "object"
+   },
    "ManualIssueIn": {
     "additionalProperties": false,
     "properties": {
@@ -34397,6 +34437,74 @@
      "enforced"
     ],
     "title": "SeatLineOut",
+    "type": "object"
+   },
+   "SecurityAlertListOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SecurityAlertOut"
+      },
+      "title": "Items",
+      "type": "array"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "title": "SecurityAlertListOut",
+    "type": "object"
+   },
+   "SecurityAlertOut": {
+    "properties": {
+     "alert": {
+      "title": "Alert",
+      "type": "string"
+     },
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "first_at": {
+      "format": "date-time",
+      "title": "First At",
+      "type": "string"
+     },
+     "last_at": {
+      "format": "date-time",
+      "title": "Last At",
+      "type": "string"
+     },
+     "threshold": {
+      "title": "Threshold",
+      "type": "integer"
+     },
+     "user_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "User Id"
+     },
+     "window_minutes": {
+      "title": "Window Minutes",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "alert",
+     "user_id",
+     "count",
+     "threshold",
+     "window_minutes",
+     "first_at",
+     "last_at"
+    ],
+    "title": "SecurityAlertOut",
     "type": "object"
    },
    "SecurityEventFeedItemOut": {
@@ -159294,6 +159402,170 @@
     ]
    }
   },
+  "/api/v1/platform/authentication-maintenance": {
+   "get": {
+    "description": "AUTH-029: recent cleanup runs: when, whether they succeeded and rows processed.",
+    "operationId": "list_authentication_maintenance_runs_api_v1_platform_authentication_maintenance_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MaintenanceRunListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "List Authentication Maintenance Runs",
+    "tags": [
+     "platform"
+    ]
+   }
+  },
   "/api/v1/platform/emergency-suspensions": {
    "get": {
     "operationId": "list_emergency_suspensions_api_v1_platform_emergency_suspensions_get",
@@ -167038,6 +167310,158 @@
      }
     },
     "summary": "Read Registry School",
+    "tags": [
+     "platform"
+    ]
+   }
+  },
+  "/api/v1/platform/security-alerts": {
+   "get": {
+    "description": "AUTH-028: authentication refusal thresholds currently crossed.",
+    "operationId": "list_platform_security_alerts_api_v1_platform_security_alerts_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SecurityAlertListOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "List Platform Security Alerts",
     "tags": [
      "platform"
     ]

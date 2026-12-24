@@ -13,7 +13,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
+
 from app.api.body_limit import RequestBodyLimitMiddleware
+from app.audit.denials import LIMITER as SUPPRESSED_EVENTS
+from app.audit.denials import record_auth_security_event
+from app.audit.models import DENIED
+from app.authn import maintenance as auth_maintenance
+from app.db.session import get_authority_session, get_authority_session_factory
 from app.api.auth import auth_router, configure_auth_rate_limiters, invitations_router
 from app.api import legal as legal_api
 from app.api import platform as platform_api
@@ -53,6 +61,7 @@ from app.authn.abuse import (
     SharedRateLimiterBackend,
 )
 from app.authn.config import (
+    SecurityConfigurationError,
     is_production_env,
     load_rate_limiter_backend_from_env,
     validate_production_security_config,
@@ -153,6 +162,19 @@ _HTTP_STATUS_CODES = {
 }
 
 
+# MariaDB client and server codes that mean the server could not be reached or is closing.
+_UNAVAILABLE_CODES = frozenset({1040, 1053, 2002, 2003, 2006, 2013})
+
+
+def _database_unavailable(exc: Exception) -> bool:
+    if isinstance(exc, PoolTimeout):
+        return True
+    if not isinstance(exc, DBAPIError):
+        return False
+    args = getattr(exc.orig, "args", ())
+    return exc.connection_invalidated or bool(args and args[0] in _UNAVAILABLE_CODES)
+
+
 def build_production_app() -> FastAPI:
     """Production/staging entry point: ``uvicorn app.main:app`` selects it automatically.
 
@@ -160,7 +182,12 @@ def build_production_app() -> FastAPI:
     (``SCHOOL_ERP_RATE_LIMITER_FACTORY=<module>:<callable>``). There is no in-memory
     fallback: with the factory missing, invalid or unreachable, startup fails closed.
     """
-    return create_app(rate_limiter_backend=load_rate_limiter_backend_from_env())
+    backend = load_rate_limiter_backend_from_env()
+    if is_production_env() and isinstance(backend, InMemorySharedRateLimiterBackend):
+        raise SecurityConfigurationError(
+            "Refusing to start: a per-process rate limiter is not a shared backend."
+        )
+    return create_app(rate_limiter_backend=backend)
 
 
 def create_app(
@@ -182,11 +209,21 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         clock = authz_clock.get_clock()  # refuses an unsafe production configuration
+        interval = auth_maintenance.maintenance_interval_seconds()
+        auth_maintenance.pii_retention_days()  # an invalid value fails startup, not a later run
         await run_in_threadpool(clock.start)
+        stop = (
+            auth_maintenance.start_periodic_maintenance(get_authority_session_factory(), interval)
+            if interval
+            else None
+        )
         try:
             yield
         finally:
+            if stop is not None:
+                stop.set()
             clock.stop()
+            await run_in_threadpool(SUPPRESSED_EVENTS.flush, SUPPRESSED_EVENTS.max_pending)
 
     app = FastAPI(
         lifespan=lifespan,
@@ -324,6 +361,8 @@ def create_app(
 
     @app.exception_handler(StarletteHTTPException)
     def _handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        if exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+            _record_rate_limited(request)
         detail = exc.detail
         if isinstance(detail, dict):
             return _envelope(
@@ -339,6 +378,54 @@ def create_app(
             exc.status_code, str(detail) if isinstance(detail, str) else "Request failed."
         )
         return _envelope(request, exc.status_code, code, message, headers=dict(exc.headers or {}))
+
+    def _record_rate_limited(request: Request) -> None:
+        """AUTH-028: refused bursts on authentication routes leave a security event."""
+        # Path parameters are put back as names: bounded action codes, no identifiers.
+        path = request.url.path
+        for name, value in request.path_params.items():
+            path = path.replace(f"/{value}", f"/{{{name}}}")
+        path = path.removeprefix("/api/v1/")
+        if not path.startswith(("auth/", "invitations/")):
+            return
+        provider = app.dependency_overrides.get(get_authority_session, get_authority_session)
+        try:
+            generator = provider()
+            session = next(generator)
+            try:
+                record_auth_security_event(
+                    session,
+                    action_code=f"auth.rate_limited.{path.removeprefix('auth/')}"[:100],
+                    outcome=DENIED,
+                    reason_code="RATE_LIMITED",
+                    category="ABUSE",
+                    correlation_id=_correlation_id(request),
+                )
+            finally:
+                generator.close()
+        except Exception as error:  # noqa: BLE001 - the refusal stands without the record
+            logger.error("a rate limit event could not be recorded: %s", type(error).__name__)
+
+    @app.exception_handler(PoolTimeout)
+    @app.exception_handler(DBAPIError)
+    def _handle_database_error(request: Request, exc: Exception) -> JSONResponse:
+        # AUTH-027: an unreachable database is temporary and retryable. Anything else is a
+        # defect and keeps the generic 500 with its server-side diagnostics.
+        if not _database_unavailable(exc):
+            return _handle_unexpected_error(request, exc)
+        logger.error(
+            "database unavailable correlation_id=%s path=%s error=%s",
+            _correlation_id(request),
+            request.url.path,
+            type(exc).__name__,
+        )
+        return _envelope(
+            request,
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "SERVICE_UNAVAILABLE",
+            "The service is temporarily unavailable. Please try again.",
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.exception_handler(Exception)
     def _handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:

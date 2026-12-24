@@ -13,9 +13,10 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.authn.abuse import RateLimiterUnavailable
-from app.authn.config import SecurityConfigurationError
+from app.authn.config import STRICT_ENVIRONMENTS, SecurityConfigurationError
 
 # Atomic single-bucket check-and-increment with millisecond expiration.
 # Prevents incrementing above ``limit`` and heals keys missing a TTL (pttl < 0).
@@ -249,6 +250,11 @@ class ValkeyRateLimiterBackend:
 
         url = env.get("SCHOOL_ERP_VALKEY_URL", "").strip()
         if url:
+            strict = env.get("SCHOOL_ERP_ENV", "").strip().lower() in STRICT_ENVIRONMENTS
+            if strict and not urlsplit(url).password:
+                raise SecurityConfigurationError(
+                    "SCHOOL_ERP_VALKEY_URL must carry a password in this environment."
+                )
             client = valkey.Valkey.from_url(
                 url,
                 socket_timeout=socket_timeout,
@@ -282,6 +288,12 @@ class ValkeyRateLimiterBackend:
                 raw_pw = env.get("SCHOOL_ERP_VALKEY_PASSWORD", "")
                 password = raw_pw if raw_pw else None
             use_tls = _parse_bool(env.get("SCHOOL_ERP_VALKEY_TLS"))
+            environment = env.get("SCHOOL_ERP_ENV", "").strip().lower()
+            if environment in STRICT_ENVIRONMENTS and not password:
+                raise SecurityConfigurationError(
+                    "Set SCHOOL_ERP_VALKEY_PASSWORD_FILE: an unauthenticated Valkey is refused "
+                    "in this environment."
+                )
             client = valkey.Valkey(
                 host=host,
                 port=port,

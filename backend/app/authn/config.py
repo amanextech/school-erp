@@ -51,6 +51,46 @@ def _is_strong_secret(value: str | None) -> bool:
     return not any(marker in lowered for marker in _PLACEHOLDER_MARKERS)
 
 
+# Independently managed keys and separate database identities (AUTH-026).
+_SECRET_SETTINGS = (
+    "SCHOOL_ERP_CSRF_SECRET",
+    "SCHOOL_ERP_OTP_SECRET",
+    "SCHOOL_ERP_TURNSTILE_SECRET_KEY",
+    "SCHOOL_ERP_DB_APP_PASSWORD",
+    "SCHOOL_ERP_DB_AUTHORITY_PASSWORD",
+    "SCHOOL_ERP_DB_MIGRATOR_PASSWORD",
+    "SCHOOL_ERP_VALKEY_PASSWORD",
+)
+_DATABASE_USER_SETTINGS = (
+    "SCHOOL_ERP_DB_APP_USER",
+    "SCHOOL_ERP_DB_AUTHORITY_USER",
+    "SCHOOL_ERP_DB_MIGRATOR_USER",
+)
+
+
+def _reused_secrets(env) -> list[str]:
+    """Problems naming the settings that share a secret or a database identity. No values."""
+    secrets = {name: env.get(name, "").strip() for name in _SECRET_SETTINGS}
+    password_file = env.get("SCHOOL_ERP_VALKEY_PASSWORD_FILE", "").strip()
+    if password_file:
+        try:
+            with open(password_file, encoding="utf-8") as handle:
+                secrets["SCHOOL_ERP_VALKEY_PASSWORD"] = handle.read().strip()
+        except OSError:
+            pass  # the limiter itself refuses an unreadable file
+    problems: list[str] = []
+    for kind, values in (
+        ("secret", secrets),
+        ("database user", {name: env.get(name, "").strip() for name in _DATABASE_USER_SETTINGS}),
+    ):
+        seen: dict[str, str] = {}
+        for name, value in values.items():
+            if value and value in seen:
+                problems.append(f"{name} must differ from {seen[value]} (shared {kind})")
+            seen.setdefault(value, name)
+    return problems
+
+
 def validate_production_security_config(
     *,
     has_shared_limiter: bool = False,
@@ -93,6 +133,7 @@ def validate_production_security_config(
             missing.append("SCHOOL_ERP_OTP_SECRET (>= 32 non-placeholder chars)")
         if not cookie_secure:
             missing.append("SCHOOL_ERP_COOKIE_SECURE must not be false")
+        missing.extend(_reused_secrets(os.environ))
         if require_shared_limiter and not has_shared_limiter:
             missing.append(
                 "a shared RateLimiterBackend is required "

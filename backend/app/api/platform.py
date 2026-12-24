@@ -1083,6 +1083,56 @@ def list_platform_security_events_feed(
     )
 
 
+class SecurityAlertOut(BaseModel):
+    alert: str
+    user_id: int | None
+    count: int
+    threshold: int
+    window_minutes: int
+    first_at: datetime
+    last_at: datetime
+
+
+class SecurityAlertListOut(BaseModel):
+    items: list[SecurityAlertOut]
+
+
+@router.get("/security-alerts", response_model=SecurityAlertListOut)
+def list_platform_security_alerts(
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> SecurityAlertListOut:
+    """AUTH-028: authentication refusal thresholds currently crossed."""
+    items = audit_repository.list_authentication_alerts(session, _context(auth_session))
+    return SecurityAlertListOut(items=[SecurityAlertOut(**item) for item in items])
+
+
+class MaintenanceRunOut(BaseModel):
+    ran_at: datetime
+    outcome: str
+    detail: str
+
+
+class MaintenanceRunListOut(BaseModel):
+    items: list[MaintenanceRunOut]
+
+
+@router.get("/authentication-maintenance", response_model=MaintenanceRunListOut)
+def list_authentication_maintenance_runs(
+    limit: int = Query(default=20, ge=1, le=100),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> MaintenanceRunListOut:
+    """AUTH-029: recent cleanup runs: when, whether they succeeded and rows processed."""
+    runs = audit_repository.list_maintenance_runs(session, _context(auth_session), limit=limit)
+    return MaintenanceRunListOut(
+        items=[
+            MaintenanceRunOut(ran_at=r.occurred_at, outcome=r.outcome, detail=r.reason_code)
+            for r in runs
+        ]
+    )
+
+
 # --- Emergency suspension and review (PLAT-034) ------------------------------------------
 
 

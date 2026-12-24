@@ -17,7 +17,7 @@ def _prod_env(monkeypatch: pytest.MonkeyPatch, env: str = "production") -> None:
     monkeypatch.setenv("SCHOOL_ERP_ENV", env)
     monkeypatch.setenv("SCHOOL_ERP_CSRF_SECRET", STRONG)
     monkeypatch.setenv("SCHOOL_ERP_COOKIE_SECURE", "true")
-    monkeypatch.setenv("SCHOOL_ERP_OTP_SECRET", STRONG)
+    monkeypatch.setenv("SCHOOL_ERP_OTP_SECRET", STRONG + "-otp")
     # SECURITY-FOUNDATION-001: strict environments refuse to start without an enforced bot
     # check, a non-test secret and expected hostnames. Synthetic value, never a real key.
     monkeypatch.setenv("SCHOOL_ERP_TURNSTILE_MODE", "enforce")

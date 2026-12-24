@@ -8,14 +8,22 @@ notices. Functions that change data run inside the caller's ``service_transactio
 
 from __future__ import annotations
 
+import logging
+import os
+import re
+import socket
+import uuid
+
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.audit.denials import record_auth_security_event
 from app.audit.events import platform_event
+from app.audit.models import DENIED, SUCCESS, PlatformAuditEvent
 from app.authn.contracts import SecurityNoticeSender
 from app.authn.models import (
     AuthSession,
@@ -26,8 +34,9 @@ from app.authn.models import (
     PasswordRecoveryToken,
 )
 from app.authz.models import UserAccount
+from app.db.columns import UTC_NOW
 from app.db.transaction import authority_operation, service_transaction
-from app.errors import AccessDenied
+from app.errors import AccessDenied, InvalidInput
 from app.organizations.models import ACTIVE
 
 REVOKED = "REVOKED"
@@ -94,6 +103,17 @@ def require_fresh_reauth(session: Session, auth_session: AuthSession, *, now: da
     live = require_live_session(session, auth_session, now=now)
     proved = live.last_reauthenticated_at is not None and live.last_reauthenticated_at + REAUTH_WINDOW > now
     if not (proved or (has_fresh_reauth(live, now) and sign_in_is_proof(session, live))):
+        # AUTH-028: recorded here so no step-up caller can forget; written on its own
+        # connection, so it survives the caller's rollback.
+        record_auth_security_event(
+            session,
+            action_code="auth.step_up",
+            outcome=DENIED,
+            reason_code="REAUTHENTICATION_REQUIRED",
+            actor_type="USER",
+            actor_id=live.user_id,
+            category="AUTH",
+        )
         raise AccessDenied(message, reason="REAUTHENTICATION_REQUIRED")
     return live
 
@@ -119,6 +139,122 @@ def end_sessions(
         row.revocation_reason = reason
         revoke_session_workspace_contexts(session, session_id=row.id)
     return len(rows)
+
+
+logger = logging.getLogger("school_erp.authn")
+REVOKE_ACCOUNT_ACTION = "auth_session.emergency_revoke_account"
+REVOKE_ALL_ACTION = "auth_session.emergency_revoke_all"
+_INCIDENT_REFERENCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,79}\Z")
+
+
+def _execution_identity() -> dict[str, str]:
+    """The operating-system account of this process, taken from the OS itself.
+
+    Not an argument or an environment variable, so a caller cannot simply type a name. It
+    identifies a person only where each operator has their own host account.
+    """
+    if os.name == "nt":
+        user = os.getlogin()
+    else:
+        import pwd
+
+        user = pwd.getpwuid(os.geteuid()).pw_name
+    return {"os_user": user, "host": socket.gethostname()}
+
+
+def record_revocation_attempt(
+    session: Session,
+    *,
+    user_id: int | None,
+    incident: str,
+    outcome: str,
+    counts: dict[str, int] | None = None,
+) -> None:
+    """Add the audit record of an emergency revocation (inside the caller's transaction)."""
+    changes = {
+        **_execution_identity(),
+        "database_user": session.scalar(select(func.current_user())),
+        "incident_reference": incident if _INCIDENT_REFERENCE.match(incident) else "INVALID",
+        "scope": "PLATFORM" if user_id is None else "ACCOUNT",
+        **(counts or {}),
+    }
+    session.add(
+        PlatformAuditEvent(
+            actor_type="SYSTEM",
+            actor_id=None,
+            organization_id=None,
+            action_code=REVOKE_ALL_ACTION if user_id is None else REVOKE_ACCOUNT_ACTION,
+            subject_kind="auth_session" if user_id is None else "user_account",
+            subject_id=user_id or 0,
+            outcome=outcome,
+            changes_json=changes,
+            correlation_id=str(uuid.uuid4()),
+        )
+    )
+
+
+def _audited_revocation(session: Session, *, user_id: int | None, incident: str, work):
+    """Revoke and record in one transaction; a failed attempt is recorded on its own."""
+    if not _INCIDENT_REFERENCE.match(incident):
+        raise InvalidInput("The incident reference must be 1 to 80 letters, digits or . _ / -")
+    try:
+        with service_transaction(session):
+            counts = work(session.scalar(select(UTC_NOW)))
+            record_revocation_attempt(
+                session, user_id=user_id, incident=incident, outcome=SUCCESS, counts=counts
+            )
+    except Exception:
+        try:
+            with service_transaction(session):
+                record_revocation_attempt(session, user_id=user_id, incident=incident, outcome=DENIED)
+        except Exception as error:  # noqa: BLE001 - the original failure is what matters
+            logger.error("a failed revocation could not be recorded: %s", type(error).__name__)
+        raise
+    return counts
+
+
+@authority_operation
+def revoke_account_sessions(session: Session, *, user_id: int, incident: str) -> dict[str, int]:
+    """AUTH-028: end one account's sessions, workspace tokens and recovery links."""
+
+    def work(now):
+        return {
+            "sessions_revoked": end_sessions(
+                session, user_id=user_id, reason="INCIDENT_RESPONSE", now=now
+            ),
+            "recovery_links_superseded": supersede_recovery_tokens(session, user_id=user_id),
+        }
+
+    return _audited_revocation(session, user_id=user_id, incident=incident, work=work)
+
+
+@authority_operation
+def end_all_sessions(session: Session, *, incident: str) -> dict[str, int]:
+    """AUTH-028: emergency revocation of every session, workspace token and recovery link."""
+
+    def work(now):
+        users = list(
+            session.scalars(
+                select(AuthSession.user_id).where(AuthSession.status == ACTIVE).distinct()
+            )
+        )
+        sessions = sum(
+            end_sessions(session, user_id=user_id, reason="INCIDENT_REVOKE_ALL", now=now)
+            for user_id in users
+        )
+        pending = session.scalars(
+            select(PasswordRecoveryToken.user_id)
+            .where(PasswordRecoveryToken.status == "PENDING")
+            .distinct()
+        ).all()
+        links = sum(supersede_recovery_tokens(session, user_id=user_id) for user_id in pending)
+        return {
+            "accounts": len(users),
+            "sessions_revoked": sessions,
+            "recovery_links_superseded": links,
+        }
+
+    return _audited_revocation(session, user_id=None, incident=incident, work=work)
 
 
 def supersede_recovery_tokens(session: Session, *, user_id: int) -> int:

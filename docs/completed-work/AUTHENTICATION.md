@@ -99,6 +99,17 @@ Database and Backend only; migration `0052` is **not** activated on `school_erp_
 - **`AUTH-BATCH-001-R1` (approved corrections):** suspension ends sessions for good; step-up to lift a suspension and for recovery cases; SMS off in strict environments and never step-up or recovery proof over a stronger credential; contact conflicts reported only after proof of control. Administrator-assisted recovery is **not** implemented: the design is approved for `AUTH-034` (`DEC-AUTH-034-ASSISTED-RECOVERY`), and `AUTH-022` AC-07 stays outstanding until then. Report: `D:\\School-ERP\\Reports\\Authentication\\AUTH-BATCH-001-R1-REPORT.md`.
 - Matrix and inventory: [AUTHENTICATION-API-SECURITY.md](../AUTHENTICATION-API-SECURITY.md). Evidence and open decisions: `D:\School-ERP\Reports\Authentication\AUTH-BATCH-001-IMPLEMENTATION-REPORT.md`.
 
+## H2. `AUTH-BATCH-002` — `AUTH-026` to `AUTH-029` operations controls (24 December 2026, developer-verified, not accepted)
+
+Database and Backend only; no migration. Not committed; `school_erp_dev` untouched.
+
+- **`AUTH-026`:** strict startup also refuses a shared CSRF key, a per-process limiter from the production entry point and an unauthenticated Valkey.
+- **`AUTH-027`:** an unreachable database answers `503 SERVICE_UNAVAILABLE`; failure matrix documented.
+- **`AUTH-028`:** step-up and rate-limit refusals are recorded; `GET /platform/security-alerts`; `revoke-sessions` and `revoke-all-sessions` commands.
+- **`AUTH-029`:** recorded maintenance runs, `GET /platform/authentication-maintenance`, optional periodic run, opt-in removal of abandoned registration details (two column grants).
+- **`AUTH-BATCH-002-R1` (approved decisions):** alert thresholds adopted with suppression-safe counting; global events stay platform-level; emergency revocation audited; 30-day removal of abandoned registration details on by default (four tables' columns); wider secret and database-identity reuse checks.
+- Detail, outstanding decisions and legal questions: [AUTHENTICATION-OPERATIONS.md](../AUTHENTICATION-OPERATIONS.md).
+
 ## I. Outstanding Gaps and Limitations
 - **`AUTH-BATCH-001` open items:** no recovery path for an account with no verified contact (`RISK-AUTH-002`); SMS limits to close before it is enabled (`RISK-AUTH-001`); Frontend has no replace/remove controls or reauthentication prompt on the sessions and operator pages; security notices have no live provider and no durable queue.
 - **DEFERRED — production email and SMS provider selection** (Product Owner, 10 December 2026): not selected or approved; production/staging OTP and recovery remain `503` by design until then.

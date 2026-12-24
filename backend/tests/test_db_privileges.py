@@ -487,19 +487,27 @@ AUTHORITY_WRITES = {
     ),
     "mobile_registration_intent": (
         "*",
-        {"status", "completed_at", "completed_user_id", "otp_challenge_id"} | COMMON,
+        {"status", "completed_at", "completed_user_id", "otp_challenge_id"}
+        # AUTH-029: overwrite the details of abandoned registrations.
+        | {"first_name", "last_name", "mobile_number", "legal_acceptance_json"}
+        | COMMON,
     ),
     "mobile_otp_challenge": (
         "*",
-        {"status", "attempts_used", "consumed_at"} | COMMON,
+        {"status", "attempts_used", "consumed_at"} | {"mobile_number"}  # AUTH-029 anonymisation
+        | COMMON,
     ),
     "email_registration_intent": (
         "*",
-        {"status", "completed_at", "completed_user_id", "otp_challenge_id"} | COMMON,
+        {"status", "completed_at", "completed_user_id", "otp_challenge_id"}
+        # AUTH-029: overwrite the details of abandoned registrations.
+        | {"first_name", "last_name", "email", "legal_acceptance_json"}
+        | COMMON,
     ),
     "email_otp_challenge": (
         "*",
-        {"status", "attempts_used", "consumed_at"} | COMMON,
+        {"status", "attempts_used", "consumed_at"} | {"email"}  # AUTH-029 anonymisation
+        | COMMON,
     ),
     "password_recovery_token": (
         "*",

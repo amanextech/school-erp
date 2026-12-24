@@ -7,11 +7,16 @@ Support access cannot read either: ``audit.view`` is not grantable to it.
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from datetime import timedelta
+
+from dataclasses import dataclass
+
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.audit.denials import guarded
 from app.audit.models import (
+    DENIED,
     AuditEvent,
     PlatformAuditEvent,
     PlatformSecurityEvent,
@@ -19,6 +24,7 @@ from app.audit.models import (
 )
 from app.authz.access import resolve
 from app.authz.context import AuthContext
+from app.db.columns import UTC_NOW
 from app.db.patterns import contains_pattern, prefix_pattern
 from app.errors import AccessDenied, InvalidInput
 from app.platform.models import OWNER, SECURITY
@@ -467,3 +473,79 @@ def search_platform_security_feed(
             }
         )
     return items, total
+
+
+# --- AUTH-028 / AUTH-029: authentication alerts and maintenance runs -------------------
+
+MAINTENANCE_ACTION = "auth.maintenance.run"
+
+
+@dataclass(frozen=True)
+class AlertRule:
+    code: str
+    action_like: tuple[str, ...]
+    threshold: int
+    window_minutes: int
+    per_account: bool
+
+
+# Proposed thresholds, awaiting Product Owner approval (docs/AUTHENTICATION-OPERATIONS.md).
+ALERT_RULES: tuple[AlertRule, ...] = (
+    AlertRule(
+        "SIGN_IN_FAILURES",
+        ("auth.login.%", "auth.register.%", "auth.password.reset"),
+        50,
+        15,
+        False,
+    ),
+    AlertRule("RATE_LIMIT_BURST", ("auth.rate_limited.%",), 20, 15, False),
+    AlertRule("RECOVERY_ABUSE", ("auth.rate_limited.password/%",), 5, 60, False),
+    AlertRule("STEP_UP_REFUSALS", ("auth.step_up", "auth.reauthenticate"), 5, 15, True),
+    AlertRule("CONTACT_VERIFY_FAILURES", ("auth.contacts.%",), 5, 15, True),
+    AlertRule("PASSWORD_CHANGE_FAILURES", ("auth.password.change",), 5, 15, True),
+)
+
+
+@guarded("platform.security_alert.list")
+def list_authentication_alerts(session: Session, context) -> list[dict]:
+    """Thresholds crossed in each rule's window, computed from recorded refusals.
+
+    Refusal records are rate limited, so each row also carries how many it stands for.
+    """
+    require_platform_role(session, context, OWNER, SECURITY)
+    model = PlatformSecurityEvent
+    now = session.scalar(select(UTC_NOW))
+    count = func.count(model.id) + func.coalesce(func.sum(model.suppressed_before), 0)
+    alerts: list[dict] = []
+    for rule in ALERT_RULES:
+        columns = [count, func.min(model.occurred_at), func.max(model.occurred_at)]
+        query = select(*([model.actor_id] if rule.per_account else []), *columns).where(
+            model.outcome == DENIED,
+            model.occurred_at > now - timedelta(minutes=rule.window_minutes),
+            or_(*(model.action_code.like(pattern) for pattern in rule.action_like)),
+        )
+        if rule.per_account:
+            query = query.where(model.actor_id.is_not(None)).group_by(model.actor_id)
+        for row in session.execute(query.having(count >= rule.threshold)):
+            values = list(row)
+            actor_id = values.pop(0) if rule.per_account else None
+            total, first, last = values
+            alerts.append(
+                {
+                    "alert": rule.code,
+                    "user_id": actor_id,
+                    "count": int(total),
+                    "threshold": rule.threshold,
+                    "window_minutes": rule.window_minutes,
+                    "first_at": first,
+                    "last_at": last,
+                }
+            )
+    return alerts
+
+
+@guarded("platform.auth_maintenance.list")
+def list_maintenance_runs(session: Session, context, *, limit: int = 20) -> list[PlatformSecurityEvent]:
+    require_platform_role(session, context, OWNER, SECURITY)
+    model = PlatformSecurityEvent
+    return _page(session, select(model).where(model.action_code == MAINTENANCE_ACTION), model, limit, 0)

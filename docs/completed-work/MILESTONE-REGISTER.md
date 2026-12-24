@@ -480,3 +480,9 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 - Migration `0052` (session-bound verification codes), not activated on a persistent database.
 - `AUTH-BATCH-001-R1`: approved security corrections; report `D:\\School-ERP\\Reports\\Authentication\\AUTH-BATCH-001-R1-REPORT.md`.
 - Evidence: `D:\\School-ERP\\Reports\\Authentication\\AUTH-BATCH-001-IMPLEMENTATION-REPORT.md`.
+
+## `AUTH-BATCH-002` — Authentication secrets, resilience, monitoring and privacy (24 December 2026)
+
+- `AUTH-026`–`AUTH-029`, Database and Backend; developer-verified with focused tests, awaiting checkpoint, independent assessment and Product Owner decisions. No activity is marked Completed.
+- No migration (head stays `0052`); column grants on two registration-intent and two OTP challenge tables; two read-only Platform endpoints.
+- Evidence: `D:\\School-ERP\\Reports\\Authentication\\AUTH-BATCH-002-IMPLEMENTATION-REPORT.md`.

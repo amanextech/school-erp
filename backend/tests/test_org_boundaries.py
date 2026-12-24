@@ -566,6 +566,8 @@ def test_application_routes_and_administrative_authentication() -> None:
         "/api/v1/platform/schools": {"GET"},
         "/api/v1/platform/schools/{school_id}": {"GET"},
         "/api/v1/platform/security-events": {"GET"},
+        "/api/v1/platform/security-alerts": {"GET"},
+        "/api/v1/platform/authentication-maintenance": {"GET"},
         "/api/v1/platform/support-grants": {"GET"},
     }
     assert openapi_paths == {

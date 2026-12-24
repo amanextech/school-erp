@@ -937,3 +937,13 @@ For an account with no verified email or mobile. Belongs to `AUTH-034`; subject 
 Always required: institutional boundaries, separation of duties, fresh reauthentication by each acting authority, identity verification, single-use authorization and audit without usable secrets. No administrator sets a password, holds the recovery secret or impersonates the user.
 
 **Open for `AUTH-034`:** permissions that allow initiating and approving, accepted identity evidence, expiry periods.
+
+## DEC-AUTH-028-029-OPERATIONS — APPROVED 24 December 2026 (`AUTH-BATCH-002-R1`)
+
+* Authentication alert thresholds are operational defaults; alerts inform operators and change no account.
+* Authentication events without a reliable server-side institutional context are platform-level; they are not attributed to every institution the account belongs to.
+* No durable queue for one-time codes. Durable delivery of account-security notices is an AUTH-032 requirement.
+* Personal details of expired or cancelled registrations are removed after 30 days (legal review before production). Provisional seven-year audit retention is unchanged.
+* Emergency session revocation stays an operator-host command and is audited.
+
+Detail: [AUTHENTICATION-OPERATIONS.md](AUTHENTICATION-OPERATIONS.md).
