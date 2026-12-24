@@ -1,6 +1,6 @@
 {
   "_purpose": "TEMPORARY baseline of published backend operations that have no Frontend client yet (FE-PREP-001, 17 Dec 2026). Exact METHOD + path only; no wildcards. The coverage guard in api-contract.test.ts fails if an uncovered operation is missing here, and also if an entry here is covered by the client, absent from openapi.json, or duplicated. Remove an entry in the same change that implements its client call. Do not add entries to silence new backend operations without Product Owner approval.",
-  "_baselineCount": 144,
+  "_baselineCount": 147,
   "operations": [
     "GET /api/v1/organizations/{organization_id}/campus-assignments/{assignment_id}",
     "GET /api/v1/organizations/{organization_id}/campuses/{campus_id}/administrators",
@@ -145,7 +145,10 @@
     "GET /api/v1/organizations/{organization_id}/schools/{school_id}/teacher-access-setting",
     "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/teacher-access-setting",
     "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-staff/{membership_id}/work-contact",
-    "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/guardians/{relationship_id}/contact-restriction"
+    "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/guardians/{relationship_id}/contact-restriction",
+    "POST /api/v1/auth/contacts/email/remove",
+    "POST /api/v1/auth/contacts/mobile/remove",
+    "POST /api/v1/auth/password/change/otp"
   ],
   "_history": [
     {
@@ -350,6 +353,25 @@
         "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/teacher-access-setting": "No screen records the guardian contact review yet.",
         "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/teaching-staff/{membership_id}/work-contact": "No screen edits professional contact yet.",
         "PUT /api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/guardians/{relationship_id}/contact-restriction": "No screen sets a guardian contact restriction yet."
+      }
+    },
+    {
+      "assignment": "AUTH-BATCH-001-R1",
+      "date": "2026-12-24",
+      "count": 147,
+      "approved_by": "Product Owner",
+      "added": [
+        "POST /api/v1/auth/contacts/email/remove",
+        "POST /api/v1/auth/contacts/mobile/remove",
+        "POST /api/v1/auth/password/change/otp"
+      ],
+      "kept_uncovered": {
+        "reasons": {
+          "POST /api/v1/auth/contacts/email/remove": "AUTH-022: no screen removes a verified email yet.",
+          "POST /api/v1/auth/contacts/mobile/remove": "AUTH-022: no screen removes a verified mobile number yet.",
+          "POST /api/v1/auth/password/change/otp": "AUTH-023: the password screen changes the password with the current password only."
+        },
+        "removal": "Temporary: remove each entry in the change that implements its Frontend client."
       }
     }
   ]

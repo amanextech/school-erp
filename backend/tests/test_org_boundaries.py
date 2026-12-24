@@ -164,6 +164,10 @@ def test_application_routes_and_administrative_authentication() -> None:
         "/api/v1/organizations/{organization_id}/schools/{school_id}/teaching-staff/{membership_id}/work-contact": {"PUT"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/guardians/{relationship_id}/contact-restriction": {"PUT"},
         "/api/v1/auth/me/profile": {"PATCH"},
+        # AUTH-BATCH-001 (AUTH-022 contact removal, AUTH-023 password change by code)
+        "/api/v1/auth/contacts/email/remove": {"POST"},
+        "/api/v1/auth/contacts/mobile/remove": {"POST"},
+        "/api/v1/auth/password/change/otp": {"POST"},
         "/api/v1/auth/workspaces": {"GET"},
         "/api/v1/auth/workspaces/select": {"POST"},
         "/api/v1/organizations/{organization_id}/campuses": {"GET", "POST"},

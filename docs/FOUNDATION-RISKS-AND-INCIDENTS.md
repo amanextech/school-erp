@@ -303,6 +303,14 @@ Observed while completing the `SCH-027` screens; decided by the Product Owner in
 - **For later consideration (found during verification, not corrected).** When `bounded-run.ps1` stops a run at its deadline, the script's own cleanup does not run and the disposable container, volume and network remain. *(Corrected 22 December 2026, `AGENT-GOVERNANCE-REMEDIATION-001`: the scripts register what they own and the runner removes it after a timeout; verified with synthetic resources only, not with a real environment script.)* Test suites outside `SCH-027` were not audited for reliance on the host clock.
 - **Limitation.** The warning shown before ending or cancelling an assignment counts records only for a caller who can read the School's academic setup; others see the same warning in general terms (RBAC backlog).
 
+### `RISK-AUTH-001` — Reassigned or shared mobile numbers (24 December 2026, OPEN: mitigated, policy approved)
+
+SMS proves possession of a number only. Mitigation (`AUTH-BATCH-001-R1`): SMS off in `production` and `staging`; not step-up or recovery proof over a stronger credential. Still possession alone where SMS is enabled: SMS sign-in, and accounts with only a number. Outstanding under `AUTH-033`, `AUTH-034` and `AUTH-036`. **Do not enable SMS** until the restrictions in [AUTHENTICATION-API-SECURITY.md](AUTHENTICATION-API-SECURITY.md) are closed.
+
+### `RISK-AUTH-002` — No recovery for an account without a verified contact (24 December 2026, OPEN)
+
+No safe delivery channel exists for such accounts, so no assisted recovery was built and no administrative bypass added. **`AUTH-022` AC-07 is outstanding and depends on `AUTH-034`**, which implements the approved design (`DEC-AUTH-034-ASSISTED-RECOVERY`).
+
 ## Part II — Incident register (preserved source)
 
 ## Incident register

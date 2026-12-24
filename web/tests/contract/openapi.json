@@ -7149,6 +7149,7 @@
     "additionalProperties": false,
     "properties": {
      "credential": {
+      "maxLength": 16384,
       "minLength": 1,
       "title": "Credential",
       "type": "string"
@@ -7156,6 +7157,7 @@
      "next": {
       "anyOf": [
        {
+        "maxLength": 2048,
         "type": "string"
        },
        {
@@ -10708,9 +10710,13 @@
    },
    "ClassStudentOut": {
     "properties": {
-     "student_id": {
-      "type": "integer",
-      "title": "Student Id"
+     "academic_year_id": {
+      "title": "Academic Year Id",
+      "type": "integer"
+     },
+     "class_id": {
+      "title": "Class Id",
+      "type": "integer"
      },
      "full_name": {
       "anyOf": [
@@ -10723,14 +10729,6 @@
       ],
       "title": "Full Name"
      },
-     "academic_year_id": {
-      "type": "integer",
-      "title": "Academic Year Id"
-     },
-     "class_id": {
-      "type": "integer",
-      "title": "Class Id"
-     },
      "section_id": {
       "anyOf": [
        {
@@ -10741,9 +10739,12 @@
        }
       ],
       "title": "Section Id"
+     },
+     "student_id": {
+      "title": "Student Id",
+      "type": "integer"
      }
     },
-    "type": "object",
     "required": [
      "student_id",
      "full_name",
@@ -10751,28 +10752,29 @@
      "class_id",
      "section_id"
     ],
-    "title": "ClassStudentOut"
+    "title": "ClassStudentOut",
+    "type": "object"
    },
    "ClassStudentPageOut": {
     "properties": {
-     "total": {
-      "type": "integer",
-      "title": "Total"
-     },
      "items": {
       "items": {
        "$ref": "#/components/schemas/ClassStudentOut"
       },
-      "type": "array",
-      "title": "Items"
+      "title": "Items",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
      }
     },
-    "type": "object",
     "required": [
      "total",
      "items"
     ],
-    "title": "ClassStudentPageOut"
+    "title": "ClassStudentPageOut",
+    "type": "object"
    },
    "ComplianceEvidenceIn": {
     "additionalProperties": false,
@@ -11334,6 +11336,11 @@
       "minLength": 3,
       "title": "Email",
       "type": "string"
+     },
+     "replace": {
+      "default": false,
+      "title": "Replace",
+      "type": "boolean"
      }
     },
     "required": [
@@ -11356,6 +11363,11 @@
       "minLength": 4,
       "title": "Otp Code",
       "type": "string"
+     },
+     "replace": {
+      "default": false,
+      "title": "Replace",
+      "type": "boolean"
      }
     },
     "required": [
@@ -11373,6 +11385,11 @@
       "minLength": 4,
       "title": "Mobile Number",
       "type": "string"
+     },
+     "replace": {
+      "default": false,
+      "title": "Replace",
+      "type": "boolean"
      }
     },
     "required": [
@@ -11395,6 +11412,11 @@
       "minLength": 4,
       "title": "Otp Code",
       "type": "string"
+     },
+     "replace": {
+      "default": false,
+      "title": "Replace",
+      "type": "boolean"
      }
     },
     "required": [
@@ -11440,6 +11462,11 @@
    },
    "ContactStatusOut": {
     "properties": {
+     "has_password": {
+      "default": false,
+      "title": "Has Password",
+      "type": "boolean"
+     },
      "has_verified_email": {
       "title": "Has Verified Email",
       "type": "boolean"
@@ -13309,10 +13336,6 @@
       "title": "Deny Overrides",
       "type": "array"
      },
-     "record_restricted": {
-      "type": "boolean",
-      "title": "Record Restricted"
-     },
      "entitlement": {
       "$ref": "#/components/schemas/OperationalEntitlementOut"
      },
@@ -13327,6 +13350,10 @@
      "permission_code": {
       "title": "Permission Code",
       "type": "string"
+     },
+     "record_restricted": {
+      "title": "Record Restricted",
+      "type": "boolean"
      },
      "resource_id": {
       "anyOf": [
@@ -13433,10 +13460,6 @@
       "title": "Deny Overrides",
       "type": "array"
      },
-     "record_restricted": {
-      "type": "boolean",
-      "title": "Record Restricted"
-     },
      "entitlement": {
       "$ref": "#/components/schemas/OperationalEntitlementOut"
      },
@@ -13451,6 +13474,10 @@
      "permission_code": {
       "title": "Permission Code",
       "type": "string"
+     },
+     "record_restricted": {
+      "title": "Record Restricted",
+      "type": "boolean"
      },
      "resource_id": {
       "anyOf": [
@@ -14044,6 +14071,7 @@
      "next": {
       "anyOf": [
        {
+        "maxLength": 2048,
         "type": "string"
        },
        {
@@ -16763,25 +16791,26 @@
     "type": "object"
    },
    "GuardianContactRestrictionIn": {
+    "additionalProperties": false,
     "properties": {
-     "expected_row_version": {
-      "type": "integer",
-      "minimum": 1.0,
-      "title": "Expected Row Version"
-     },
      "contact_restriction": {
-      "type": "string",
       "enum": [
        "NONE",
        "WITHHOLD"
       ],
-      "title": "Contact Restriction"
+      "title": "Contact Restriction",
+      "type": "string"
+     },
+     "expected_row_version": {
+      "minimum": 1.0,
+      "title": "Expected Row Version",
+      "type": "integer"
      },
      "reason": {
       "anyOf": [
        {
-        "type": "string",
-        "maxLength": 500
+        "maxLength": 500,
+        "type": "string"
        },
        {
         "type": "null"
@@ -16790,13 +16819,12 @@
       "title": "Reason"
      }
     },
-    "additionalProperties": false,
-    "type": "object",
     "required": [
      "expected_row_version",
      "contact_restriction"
     ],
-    "title": "GuardianContactRestrictionIn"
+    "title": "GuardianContactRestrictionIn",
+    "type": "object"
    },
    "GuardianCreateIn": {
     "additionalProperties": false,
@@ -16879,72 +16907,22 @@
    },
    "GuardianOut": {
     "properties": {
-     "id": {
-      "type": "integer",
-      "title": "Id"
-     },
-     "student_id": {
-      "type": "integer",
-      "title": "Student Id"
-     },
-     "person": {
-      "$ref": "#/components/schemas/PersonOut"
-     },
-     "relationship_type": {
-      "type": "string",
-      "title": "Relationship Type"
-     },
-     "status": {
-      "type": "string",
-      "title": "Status"
-     },
-     "is_primary": {
-      "type": "boolean",
-      "title": "Is Primary"
-     },
-     "started_on": {
-      "type": "string",
-      "format": "date",
-      "title": "Started On"
+     "contact_restriction": {
+      "default": "NONE",
+      "title": "Contact Restriction",
+      "type": "string"
      },
      "ended_on": {
       "anyOf": [
        {
-        "type": "string",
-        "format": "date"
+        "format": "date",
+        "type": "string"
        },
        {
         "type": "null"
        }
       ],
       "title": "Ended On"
-     },
-     "verification_status": {
-      "type": "string",
-      "title": "Verification Status"
-     },
-     "verified_by_user_id": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Verified By User Id"
-     },
-     "verified_at": {
-      "anyOf": [
-       {
-        "type": "string",
-        "format": "date-time"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Verified At"
      },
      "evidence_document_id": {
       "anyOf": [
@@ -16957,21 +16935,70 @@
       ],
       "title": "Evidence Document Id"
      },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
      "is_current": {
-      "type": "boolean",
-      "title": "Is Current"
+      "title": "Is Current",
+      "type": "boolean"
+     },
+     "is_primary": {
+      "title": "Is Primary",
+      "type": "boolean"
+     },
+     "person": {
+      "$ref": "#/components/schemas/PersonOut"
+     },
+     "relationship_type": {
+      "title": "Relationship Type",
+      "type": "string"
      },
      "row_version": {
-      "type": "integer",
-      "title": "Row Version"
+      "title": "Row Version",
+      "type": "integer"
      },
-     "contact_restriction": {
-      "type": "string",
-      "title": "Contact Restriction",
-      "default": "NONE"
+     "started_on": {
+      "format": "date",
+      "title": "Started On",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "student_id": {
+      "title": "Student Id",
+      "type": "integer"
+     },
+     "verification_status": {
+      "title": "Verification Status",
+      "type": "string"
+     },
+     "verified_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Verified At"
+     },
+     "verified_by_user_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Verified By User Id"
      }
     },
-    "type": "object",
     "required": [
      "id",
      "student_id",
@@ -16988,7 +17015,8 @@
      "is_current",
      "row_version"
     ],
-    "title": "GuardianOut"
+    "title": "GuardianOut",
+    "type": "object"
    },
    "GuardianUpdateIn": {
     "additionalProperties": false,
@@ -17173,8 +17201,8 @@
    "HistoryPlacementOut": {
     "properties": {
      "class_id": {
-      "type": "integer",
-      "title": "Class Id"
+      "title": "Class Id",
+      "type": "integer"
      },
      "class_name": {
       "anyOf": [
@@ -17186,6 +17214,11 @@
        }
       ],
       "title": "Class Name"
+     },
+     "from_date": {
+      "format": "date",
+      "title": "From Date",
+      "type": "string"
      },
      "section_id": {
       "anyOf": [
@@ -17209,16 +17242,11 @@
       ],
       "title": "Section Name"
      },
-     "from_date": {
-      "type": "string",
-      "format": "date",
-      "title": "From Date"
-     },
      "to_date": {
       "anyOf": [
        {
-        "type": "string",
-        "format": "date"
+        "format": "date",
+        "type": "string"
        },
        {
         "type": "null"
@@ -17227,7 +17255,6 @@
       "title": "To Date"
      }
     },
-    "type": "object",
     "required": [
      "class_id",
      "class_name",
@@ -17236,13 +17263,14 @@
      "from_date",
      "to_date"
     ],
-    "title": "HistoryPlacementOut"
+    "title": "HistoryPlacementOut",
+    "type": "object"
    },
    "HistoryStudentOut": {
     "properties": {
-     "student_id": {
-      "type": "integer",
-      "title": "Student Id"
+     "academic_year_id": {
+      "title": "Academic Year Id",
+      "type": "integer"
      },
      "full_name": {
       "anyOf": [
@@ -17255,33 +17283,32 @@
       ],
       "title": "Full Name"
      },
-     "academic_year_id": {
-      "type": "integer",
-      "title": "Academic Year Id"
-     },
      "placements": {
       "items": {
        "$ref": "#/components/schemas/HistoryPlacementOut"
       },
-      "type": "array",
-      "title": "Placements"
+      "title": "Placements",
+      "type": "array"
+     },
+     "student_id": {
+      "title": "Student Id",
+      "type": "integer"
      },
      "subjects": {
       "items": {
        "$ref": "#/components/schemas/SubjectRefOut"
       },
-      "type": "array",
-      "title": "Subjects"
+      "title": "Subjects",
+      "type": "array"
      },
      "teachers": {
       "items": {
        "$ref": "#/components/schemas/TeacherOut"
       },
-      "type": "array",
-      "title": "Teachers"
+      "title": "Teachers",
+      "type": "array"
      }
     },
-    "type": "object",
     "required": [
      "student_id",
      "full_name",
@@ -17290,7 +17317,8 @@
      "subjects",
      "teachers"
     ],
-    "title": "HistoryStudentOut"
+    "title": "HistoryStudentOut",
+    "type": "object"
    },
    "HistoryYearListOut": {
     "properties": {
@@ -17298,46 +17326,45 @@
       "items": {
        "$ref": "#/components/schemas/HistoryYearOut"
       },
-      "type": "array",
-      "title": "Items"
+      "title": "Items",
+      "type": "array"
      }
     },
-    "type": "object",
     "required": [
      "items"
     ],
-    "title": "HistoryYearListOut"
+    "title": "HistoryYearListOut",
+    "type": "object"
    },
    "HistoryYearOut": {
     "properties": {
      "academic_year_id": {
-      "type": "integer",
-      "title": "Academic Year Id"
-     },
-     "year_code": {
-      "type": "string",
-      "title": "Year Code"
-     },
-     "name": {
-      "type": "string",
-      "title": "Name"
-     },
-     "status": {
-      "type": "string",
-      "title": "Status"
-     },
-     "starts_on": {
-      "type": "string",
-      "format": "date",
-      "title": "Starts On"
+      "title": "Academic Year Id",
+      "type": "integer"
      },
      "ends_on": {
-      "type": "string",
       "format": "date",
-      "title": "Ends On"
+      "title": "Ends On",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "starts_on": {
+      "format": "date",
+      "title": "Starts On",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "year_code": {
+      "title": "Year Code",
+      "type": "string"
      }
     },
-    "type": "object",
     "required": [
      "academic_year_id",
      "year_code",
@@ -17346,7 +17373,8 @@
      "starts_on",
      "ends_on"
     ],
-    "title": "HistoryYearOut"
+    "title": "HistoryYearOut",
+    "type": "object"
    },
    "HoldIn": {
     "additionalProperties": false,
@@ -19152,6 +19180,7 @@
     "additionalProperties": false,
     "properties": {
      "token": {
+      "maxLength": 512,
       "minLength": 1,
       "title": "Token",
       "type": "string"
@@ -21529,6 +21558,7 @@
      "next": {
       "anyOf": [
        {
+        "maxLength": 2048,
         "type": "string"
        },
        {
@@ -21787,25 +21817,25 @@
       "items": {
        "$ref": "#/components/schemas/MyClassOut"
       },
-      "type": "array",
-      "title": "Items"
+      "title": "Items",
+      "type": "array"
      }
     },
-    "type": "object",
     "required": [
      "items"
     ],
-    "title": "MyClassListOut"
+    "title": "MyClassListOut",
+    "type": "object"
    },
    "MyClassOut": {
     "properties": {
      "academic_year_id": {
-      "type": "integer",
-      "title": "Academic Year Id"
+      "title": "Academic Year Id",
+      "type": "integer"
      },
      "class_id": {
-      "type": "integer",
-      "title": "Class Id"
+      "title": "Class Id",
+      "type": "integer"
      },
      "class_name": {
       "anyOf": [
@@ -21817,6 +21847,13 @@
        }
       ],
       "title": "Class Name"
+     },
+     "my_responsibilities": {
+      "items": {
+       "type": "string"
+      },
+      "title": "My Responsibilities",
+      "type": "array"
      },
      "section_id": {
       "anyOf": [
@@ -21840,22 +21877,14 @@
       ],
       "title": "Section Name"
      },
-     "my_responsibilities": {
-      "items": {
-       "type": "string"
-      },
-      "type": "array",
-      "title": "My Responsibilities"
-     },
      "teachers": {
       "items": {
        "$ref": "#/components/schemas/TeacherOut"
       },
-      "type": "array",
-      "title": "Teachers"
+      "title": "Teachers",
+      "type": "array"
      }
     },
-    "type": "object",
     "required": [
      "academic_year_id",
      "class_id",
@@ -21865,7 +21894,8 @@
      "my_responsibilities",
      "teachers"
     ],
-    "title": "MyClassOut"
+    "title": "MyClassOut",
+    "type": "object"
    },
    "MyInvitationListOut": {
     "properties": {
@@ -23405,10 +23435,17 @@
     "additionalProperties": false,
     "properties": {
      "current_password": {
-      "maxLength": 256,
-      "minLength": 1,
-      "title": "Current Password",
-      "type": "string"
+      "anyOf": [
+       {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Current Password"
      },
      "new_password": {
       "maxLength": 256,
@@ -23421,10 +23458,37 @@
       "minLength": 1,
       "title": "New Password Confirmation",
       "type": "string"
+     },
+     "otp_channel": {
+      "anyOf": [
+       {
+        "enum": [
+         "EMAIL",
+         "SMS"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Otp Channel"
+     },
+     "otp_code": {
+      "anyOf": [
+       {
+        "maxLength": 12,
+        "minLength": 4,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Otp Code"
      }
     },
     "required": [
-     "current_password",
      "new_password",
      "new_password_confirmation"
     ],
@@ -23446,6 +23510,21 @@
    "PasswordForgotIn": {
     "additionalProperties": false,
     "properties": {
+     "channel": {
+      "anyOf": [
+       {
+        "enum": [
+         "EMAIL",
+         "SMS"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Channel"
+     },
      "identifier": {
       "maxLength": 254,
       "minLength": 1,
@@ -23500,6 +23579,7 @@
      "next": {
       "anyOf": [
        {
+        "maxLength": 2048,
         "type": "string"
        },
        {
@@ -23578,29 +23658,45 @@
       "items": {
        "$ref": "#/components/schemas/PastTeacherOut"
       },
-      "type": "array",
-      "title": "Items"
+      "title": "Items",
+      "type": "array"
      }
     },
-    "type": "object",
     "required": [
      "items"
     ],
-    "title": "PastTeacherListOut"
+    "title": "PastTeacherListOut",
+    "type": "object"
    },
    "PastTeacherOut": {
     "properties": {
-     "teacher_name": {
-      "type": "string",
-      "title": "Teacher Name"
+     "class_id": {
+      "title": "Class Id",
+      "type": "integer"
+     },
+     "ends_on": {
+      "format": "date",
+      "title": "Ends On",
+      "type": "string"
+     },
+     "left_school": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Left School"
      },
      "responsibility": {
-      "type": "string",
       "enum": [
        "CLASS_TEACHER",
        "SUBJECT_TEACHER"
       ],
-      "title": "Responsibility"
+      "title": "Responsibility",
+      "type": "string"
      },
      "section_id": {
       "anyOf": [
@@ -23612,6 +23708,11 @@
        }
       ],
       "title": "Section Id"
+     },
+     "starts_on": {
+      "format": "date",
+      "title": "Starts On",
+      "type": "string"
      },
      "subject_id": {
       "anyOf": [
@@ -23635,16 +23736,9 @@
       ],
       "title": "Subject Name"
      },
-     "left_school": {
-      "anyOf": [
-       {
-        "type": "boolean"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Left School"
+     "teacher_name": {
+      "title": "Teacher Name",
+      "type": "string"
      },
      "work_email": {
       "anyOf": [
@@ -23667,23 +23761,8 @@
        }
       ],
       "title": "Work Phone"
-     },
-     "starts_on": {
-      "type": "string",
-      "format": "date",
-      "title": "Starts On"
-     },
-     "ends_on": {
-      "type": "string",
-      "format": "date",
-      "title": "Ends On"
-     },
-     "class_id": {
-      "type": "integer",
-      "title": "Class Id"
      }
     },
-    "type": "object",
     "required": [
      "teacher_name",
      "responsibility",
@@ -23697,7 +23776,8 @@
      "ends_on",
      "class_id"
     ],
-    "title": "PastTeacherOut"
+    "title": "PastTeacherOut",
+    "type": "object"
    },
    "PermissionListOut": {
     "properties": {
@@ -28013,34 +28093,13 @@
     "type": "object"
    },
    "RecordAccessIn": {
+    "additionalProperties": false,
     "properties": {
-     "membership_id": {
-      "type": "integer",
-      "minimum": 1.0,
-      "title": "Membership Id"
-     },
-     "effect": {
-      "type": "string",
-      "enum": [
-       "ALLOW",
-       "DENY"
-      ],
-      "title": "Effect"
-     },
-     "target_kind": {
-      "type": "string",
-      "enum": [
-       "CLASS",
-       "SECTION",
-       "STUDENT"
-      ],
-      "title": "Target Kind"
-     },
      "academic_year_id": {
       "anyOf": [
        {
-        "type": "integer",
-        "minimum": 1.0
+        "minimum": 1.0,
+        "type": "integer"
        },
        {
         "type": "null"
@@ -28051,8 +28110,8 @@
      "class_id": {
       "anyOf": [
        {
-        "type": "integer",
-        "minimum": 1.0
+        "minimum": 1.0,
+        "type": "integer"
        },
        {
         "type": "null"
@@ -28060,47 +28119,19 @@
       ],
       "title": "Class Id"
      },
-     "section_id": {
-      "anyOf": [
-       {
-        "type": "integer",
-        "minimum": 1.0
-       },
-       {
-        "type": "null"
-       }
+     "effect": {
+      "enum": [
+       "ALLOW",
+       "DENY"
       ],
-      "title": "Section Id"
-     },
-     "student_id": {
-      "anyOf": [
-       {
-        "type": "integer",
-        "minimum": 1.0
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Student Id"
-     },
-     "starts_on": {
-      "anyOf": [
-       {
-        "type": "string",
-        "format": "date"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Starts On"
+      "title": "Effect",
+      "type": "string"
      },
      "ends_on": {
       "anyOf": [
        {
-        "type": "string",
-        "format": "date"
+        "format": "date",
+        "type": "string"
        },
        {
         "type": "null"
@@ -28108,22 +28139,71 @@
       ],
       "title": "Ends On"
      },
+     "membership_id": {
+      "minimum": 1.0,
+      "title": "Membership Id",
+      "type": "integer"
+     },
      "reason": {
-      "type": "string",
       "maxLength": 500,
       "minLength": 1,
-      "title": "Reason"
+      "title": "Reason",
+      "type": "string"
+     },
+     "section_id": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Section Id"
+     },
+     "starts_on": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Starts On"
+     },
+     "student_id": {
+      "anyOf": [
+       {
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Student Id"
+     },
+     "target_kind": {
+      "enum": [
+       "CLASS",
+       "SECTION",
+       "STUDENT"
+      ],
+      "title": "Target Kind",
+      "type": "string"
      }
     },
-    "additionalProperties": false,
-    "type": "object",
     "required": [
      "membership_id",
      "effect",
      "target_kind",
      "reason"
     ],
-    "title": "RecordAccessIn"
+    "title": "RecordAccessIn",
+    "type": "object"
    },
    "RecordAccessListOut": {
     "properties": {
@@ -28131,38 +28211,18 @@
       "items": {
        "$ref": "#/components/schemas/RecordAccessOut"
       },
-      "type": "array",
-      "title": "Items"
+      "title": "Items",
+      "type": "array"
      }
     },
-    "type": "object",
     "required": [
      "items"
     ],
-    "title": "RecordAccessListOut"
+    "title": "RecordAccessListOut",
+    "type": "object"
    },
    "RecordAccessOut": {
     "properties": {
-     "id": {
-      "type": "integer",
-      "title": "Id"
-     },
-     "school_id": {
-      "type": "integer",
-      "title": "School Id"
-     },
-     "membership_id": {
-      "type": "integer",
-      "title": "Membership Id"
-     },
-     "effect": {
-      "type": "string",
-      "title": "Effect"
-     },
-     "target_kind": {
-      "type": "string",
-      "title": "Target Kind"
-     },
      "academic_year_id": {
       "anyOf": [
        {
@@ -28185,38 +28245,15 @@
       ],
       "title": "Class Id"
      },
-     "section_id": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Section Id"
-     },
-     "student_id": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Student Id"
-     },
-     "starts_on": {
-      "type": "string",
-      "format": "date",
-      "title": "Starts On"
+     "effect": {
+      "title": "Effect",
+      "type": "string"
      },
      "ends_on": {
       "anyOf": [
        {
-        "type": "string",
-        "format": "date"
+        "format": "date",
+        "type": "string"
        },
        {
         "type": "null"
@@ -28224,13 +28261,17 @@
       ],
       "title": "Ends On"
      },
-     "state": {
-      "type": "string",
-      "title": "State"
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "membership_id": {
+      "title": "Membership Id",
+      "type": "integer"
      },
      "reason": {
-      "type": "string",
-      "title": "Reason"
+      "title": "Reason",
+      "type": "string"
      },
      "revoke_reason": {
       "anyOf": [
@@ -28244,11 +28285,49 @@
       "title": "Revoke Reason"
      },
      "row_version": {
-      "type": "integer",
-      "title": "Row Version"
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "school_id": {
+      "title": "School Id",
+      "type": "integer"
+     },
+     "section_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Section Id"
+     },
+     "starts_on": {
+      "format": "date",
+      "title": "Starts On",
+      "type": "string"
+     },
+     "state": {
+      "title": "State",
+      "type": "string"
+     },
+     "student_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Student Id"
+     },
+     "target_kind": {
+      "title": "Target Kind",
+      "type": "string"
      }
     },
-    "type": "object",
     "required": [
      "id",
      "school_id",
@@ -28266,29 +28345,30 @@
      "revoke_reason",
      "row_version"
     ],
-    "title": "RecordAccessOut"
+    "title": "RecordAccessOut",
+    "type": "object"
    },
    "RecordAccessRevokeIn": {
+    "additionalProperties": false,
     "properties": {
      "expected_row_version": {
-      "type": "integer",
       "minimum": 1.0,
-      "title": "Expected Row Version"
+      "title": "Expected Row Version",
+      "type": "integer"
      },
      "reason": {
-      "type": "string",
       "maxLength": 500,
       "minLength": 1,
-      "title": "Reason"
+      "title": "Reason",
+      "type": "string"
      }
     },
-    "additionalProperties": false,
-    "type": "object",
     "required": [
      "expected_row_version",
      "reason"
     ],
-    "title": "RecordAccessRevokeIn"
+    "title": "RecordAccessRevokeIn",
+    "type": "object"
    },
    "RecoveryCaseCreateIn": {
     "properties": {
@@ -35626,10 +35706,6 @@
    },
    "SubjectRefOut": {
     "properties": {
-     "subject_id": {
-      "type": "integer",
-      "title": "Subject Id"
-     },
      "name": {
       "anyOf": [
        {
@@ -35640,14 +35716,18 @@
        }
       ],
       "title": "Name"
+     },
+     "subject_id": {
+      "title": "Subject Id",
+      "type": "integer"
      }
     },
-    "type": "object",
     "required": [
      "subject_id",
      "name"
     ],
-    "title": "SubjectRefOut"
+    "title": "SubjectRefOut",
+    "type": "object"
    },
    "SuperAdminInvitationListOut": {
     "properties": {
@@ -36345,45 +36425,41 @@
     "type": "object"
    },
    "TeacherAccessSettingIn": {
+    "additionalProperties": false,
     "properties": {
+     "expected_row_version": {
+      "minimum": 0.0,
+      "title": "Expected Row Version",
+      "type": "integer"
+     },
      "guardian_contacts_enabled": {
-      "type": "boolean",
-      "title": "Guardian Contacts Enabled"
+      "title": "Guardian Contacts Enabled",
+      "type": "boolean"
      },
      "restrictions_reviewed": {
-      "type": "boolean",
-      "title": "Restrictions Reviewed"
-     },
-     "expected_row_version": {
-      "type": "integer",
-      "minimum": 0.0,
-      "title": "Expected Row Version"
+      "title": "Restrictions Reviewed",
+      "type": "boolean"
      }
     },
-    "additionalProperties": false,
-    "type": "object",
     "required": [
      "guardian_contacts_enabled",
      "restrictions_reviewed",
      "expected_row_version"
     ],
-    "title": "TeacherAccessSettingIn"
+    "title": "TeacherAccessSettingIn",
+    "type": "object"
    },
    "TeacherAccessSettingOut": {
     "properties": {
-     "school_id": {
-      "type": "integer",
-      "title": "School Id"
-     },
      "guardian_contacts_enabled": {
-      "type": "boolean",
-      "title": "Guardian Contacts Enabled"
+      "title": "Guardian Contacts Enabled",
+      "type": "boolean"
      },
      "reviewed_at": {
       "anyOf": [
        {
-        "type": "string",
-        "format": "date-time"
+        "format": "date-time",
+        "type": "string"
        },
        {
         "type": "null"
@@ -36403,11 +36479,14 @@
       "title": "Reviewed By User Id"
      },
      "row_version": {
-      "type": "integer",
-      "title": "Row Version"
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "school_id": {
+      "title": "School Id",
+      "type": "integer"
      }
     },
-    "type": "object",
     "required": [
      "school_id",
      "guardian_contacts_enabled",
@@ -36415,7 +36494,8 @@
      "reviewed_by_user_id",
      "row_version"
     ],
-    "title": "TeacherAccessSettingOut"
+    "title": "TeacherAccessSettingOut",
+    "type": "object"
    },
    "TeacherGuardianListOut": {
     "properties": {
@@ -36423,36 +36503,27 @@
       "items": {
        "$ref": "#/components/schemas/TeacherGuardianOut"
       },
-      "type": "array",
-      "title": "Items"
+      "title": "Items",
+      "type": "array"
      }
     },
-    "type": "object",
     "required": [
      "items"
     ],
-    "title": "TeacherGuardianListOut"
+    "title": "TeacherGuardianListOut",
+    "type": "object"
    },
    "TeacherGuardianOut": {
     "properties": {
-     "name": {
-      "type": "string",
-      "title": "Name"
-     },
-     "relationship_type": {
-      "type": "string",
-      "title": "Relationship Type"
-     },
-     "mobile_number": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
+     "contact_status": {
+      "enum": [
+       "AVAILABLE",
+       "RESTRICTED",
+       "NOT_ENABLED",
+       "NOT_PERMITTED"
       ],
-      "title": "Mobile Number"
+      "title": "Contact Status",
+      "type": "string"
      },
      "email": {
       "anyOf": [
@@ -36465,18 +36536,26 @@
       ],
       "title": "Email"
      },
-     "contact_status": {
-      "type": "string",
-      "enum": [
-       "AVAILABLE",
-       "RESTRICTED",
-       "NOT_ENABLED",
-       "NOT_PERMITTED"
+     "mobile_number": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
       ],
-      "title": "Contact Status"
+      "title": "Mobile Number"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "relationship_type": {
+      "title": "Relationship Type",
+      "type": "string"
      }
     },
-    "type": "object",
     "required": [
      "name",
      "relationship_type",
@@ -36484,21 +36563,34 @@
      "email",
      "contact_status"
     ],
-    "title": "TeacherGuardianOut"
+    "title": "TeacherGuardianOut",
+    "type": "object"
    },
    "TeacherOut": {
     "properties": {
-     "teacher_name": {
-      "type": "string",
-      "title": "Teacher Name"
+     "ends_on": {
+      "format": "date",
+      "title": "Ends On",
+      "type": "string"
+     },
+     "left_school": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Left School"
      },
      "responsibility": {
-      "type": "string",
       "enum": [
        "CLASS_TEACHER",
        "SUBJECT_TEACHER"
       ],
-      "title": "Responsibility"
+      "title": "Responsibility",
+      "type": "string"
      },
      "section_id": {
       "anyOf": [
@@ -36510,6 +36602,11 @@
        }
       ],
       "title": "Section Id"
+     },
+     "starts_on": {
+      "format": "date",
+      "title": "Starts On",
+      "type": "string"
      },
      "subject_id": {
       "anyOf": [
@@ -36533,16 +36630,9 @@
       ],
       "title": "Subject Name"
      },
-     "left_school": {
-      "anyOf": [
-       {
-        "type": "boolean"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Left School"
+     "teacher_name": {
+      "title": "Teacher Name",
+      "type": "string"
      },
      "work_email": {
       "anyOf": [
@@ -36565,19 +36655,8 @@
        }
       ],
       "title": "Work Phone"
-     },
-     "starts_on": {
-      "type": "string",
-      "format": "date",
-      "title": "Starts On"
-     },
-     "ends_on": {
-      "type": "string",
-      "format": "date",
-      "title": "Ends On"
      }
     },
-    "type": "object",
     "required": [
      "teacher_name",
      "responsibility",
@@ -36590,51 +36669,14 @@
      "starts_on",
      "ends_on"
     ],
-    "title": "TeacherOut"
+    "title": "TeacherOut",
+    "type": "object"
    },
    "TeacherStudentOut": {
     "properties": {
-     "student_id": {
-      "type": "integer",
-      "title": "Student Id"
-     },
-     "full_name": {
-      "type": "string",
-      "title": "Full Name"
-     },
-     "preferred_name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Preferred Name"
-     },
-     "date_of_birth": {
-      "anyOf": [
-       {
-        "type": "string",
-        "format": "date"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Date Of Birth"
-     },
-     "gender": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Gender"
+     "academic_year_id": {
+      "title": "Academic Year Id",
+      "type": "integer"
      },
      "admission_no": {
       "anyOf": [
@@ -36647,13 +36689,9 @@
       ],
       "title": "Admission No"
      },
-     "academic_year_id": {
-      "type": "integer",
-      "title": "Academic Year Id"
-     },
      "class_id": {
-      "type": "integer",
-      "title": "Class Id"
+      "title": "Class Id",
+      "type": "integer"
      },
      "class_name": {
       "anyOf": [
@@ -36665,6 +36703,44 @@
        }
       ],
       "title": "Class Name"
+     },
+     "date_of_birth": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Date Of Birth"
+     },
+     "full_name": {
+      "title": "Full Name",
+      "type": "string"
+     },
+     "gender": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Gender"
+     },
+     "preferred_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Preferred Name"
      },
      "section_id": {
       "anyOf": [
@@ -36688,22 +36764,25 @@
       ],
       "title": "Section Name"
      },
+     "student_id": {
+      "title": "Student Id",
+      "type": "integer"
+     },
      "subjects": {
       "items": {
        "$ref": "#/components/schemas/SubjectRefOut"
       },
-      "type": "array",
-      "title": "Subjects"
+      "title": "Subjects",
+      "type": "array"
      },
      "teachers": {
       "items": {
        "$ref": "#/components/schemas/TeacherOut"
       },
-      "type": "array",
-      "title": "Teachers"
+      "title": "Teachers",
+      "type": "array"
      }
     },
-    "type": "object",
     "required": [
      "student_id",
      "full_name",
@@ -36719,7 +36798,8 @@
      "subjects",
      "teachers"
     ],
-    "title": "TeacherStudentOut"
+    "title": "TeacherStudentOut",
+    "type": "object"
    },
    "TeachingAssignmentCloseIn": {
     "additionalProperties": false,
@@ -40130,6 +40210,7 @@
      "next": {
       "anyOf": [
        {
+        "maxLength": 2048,
         "type": "string"
        },
        {
@@ -40666,12 +40747,13 @@
     "type": "object"
    },
    "WorkContactIn": {
+    "additionalProperties": false,
     "properties": {
      "work_email": {
       "anyOf": [
        {
-        "type": "string",
-        "maxLength": 254
+        "maxLength": 254,
+        "type": "string"
        },
        {
         "type": "null"
@@ -40682,8 +40764,8 @@
      "work_phone": {
       "anyOf": [
        {
-        "type": "string",
-        "maxLength": 32
+        "maxLength": 32,
+        "type": "string"
        },
        {
         "type": "null"
@@ -40692,15 +40774,14 @@
       "title": "Work Phone"
      }
     },
-    "additionalProperties": false,
-    "type": "object",
-    "title": "WorkContactIn"
+    "title": "WorkContactIn",
+    "type": "object"
    },
    "WorkContactOut": {
     "properties": {
      "membership_id": {
-      "type": "integer",
-      "title": "Membership Id"
+      "title": "Membership Id",
+      "type": "integer"
      },
      "work_email": {
       "anyOf": [
@@ -40725,13 +40806,13 @@
       "title": "Work Phone"
      }
     },
-    "type": "object",
     "required": [
      "membership_id",
      "work_email",
      "work_phone"
     ],
-    "title": "WorkContactOut"
+    "title": "WorkContactOut",
+    "type": "object"
    },
    "WorkingDayResolutionOut": {
     "properties": {
@@ -44888,6 +44969,24 @@
    "post": {
     "description": "Verify external provider credential and issue an HttpOnly same-origin session cookie.",
     "operationId": "complete_login_api_v1_auth_callback_post",
+    "parameters": [
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -45294,6 +45393,158 @@
     ]
    }
   },
+  "/api/v1/auth/contacts/email/remove": {
+   "post": {
+    "description": "Remove the verified email address; needs recent reauthentication.",
+    "operationId": "remove_email_endpoint_api_v1_auth_contacts_email_remove_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ContactStatusOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Remove Email Endpoint",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
   "/api/v1/auth/contacts/email/verify": {
    "post": {
     "description": "Verify OTP and activate the linked verified email on the current account.",
@@ -45613,6 +45864,158 @@
      }
     },
     "summary": "Link Mobile Initiate Endpoint",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/contacts/mobile/remove": {
+   "post": {
+    "description": "Remove the verified mobile number; needs recent reauthentication.",
+    "operationId": "remove_mobile_endpoint_api_v1_auth_contacts_mobile_remove_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ContactStatusOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Remove Mobile Endpoint",
     "tags": [
      "auth"
     ]
@@ -47531,7 +47934,7 @@
   },
   "/api/v1/auth/password/change": {
    "post": {
-    "description": "Change the authenticated user's password after verifying current password.",
+    "description": "Change the password, proved by the current password or a dedicated verification code.",
     "operationId": "change_password_endpoint_api_v1_auth_password_change_post",
     "parameters": [
      {
@@ -47686,6 +48089,168 @@
      }
     },
     "summary": "Change Password Endpoint",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/password/change/otp": {
+   "post": {
+    "description": "Send a code to the account's own verified contact that authorizes one password change.",
+    "operationId": "request_password_change_otp_endpoint_api_v1_auth_password_change_otp_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "X-CSRF-Token",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Csrf-Token"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Authorization"
+      }
+     },
+     {
+      "in": "cookie",
+      "name": "school_erp_session",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "School Erp Session"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReauthOtpIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReauthOtpOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Too Many Requests"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorResponse"
+        }
+       }
+      },
+      "description": "Service Unavailable"
+     }
+    },
+    "summary": "Request Password Change Otp Endpoint",
     "tags": [
      "auth"
     ]
@@ -84979,33 +85544,29 @@
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years": {
    "get": {
-    "tags": [
-     "teacher-views"
-    ],
-    "summary": "List History Years",
     "operationId": "list_history_years_api_v1_organizations__organization_id__schools__school_id__academic_history_years_get",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85020,8 +85581,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85036,8 +85597,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85052,8 +85613,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85070,14 +85631,14 @@
     ],
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/HistoryYearListOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -85159,53 +85720,53 @@
       },
       "description": "Service Unavailable"
      }
-    }
+    },
+    "summary": "List History Years",
+    "tags": [
+     "teacher-views"
+    ]
    }
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years/{academic_year_id}/students": {
    "get": {
-    "tags": [
-     "teacher-views"
-    ],
-    "summary": "List History Students",
     "operationId": "list_history_students_api_v1_organizations__organization_id__schools__school_id__academic_history_years__academic_year_id__students_get",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "academic_year_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Academic Year Id"
+       "title": "Academic Year Id",
+       "type": "integer"
       }
      },
      {
-      "name": "class_id",
       "in": "query",
+      "name": "class_id",
       "required": false,
       "schema": {
        "anyOf": [
         {
-         "type": "integer",
-         "minimum": 1
+         "minimum": 1,
+         "type": "integer"
         },
         {
          "type": "null"
@@ -85215,14 +85776,14 @@
       }
      },
      {
-      "name": "section_id",
       "in": "query",
+      "name": "section_id",
       "required": false,
       "schema": {
        "anyOf": [
         {
-         "type": "integer",
-         "minimum": 1
+         "minimum": 1,
+         "type": "integer"
         },
         {
          "type": "null"
@@ -85232,31 +85793,31 @@
       }
      },
      {
-      "name": "limit",
       "in": "query",
+      "name": "limit",
       "required": false,
       "schema": {
-       "type": "integer",
+       "default": 50,
        "maximum": 100,
        "minimum": 1,
-       "default": 50,
-       "title": "Limit"
+       "title": "Limit",
+       "type": "integer"
       }
      },
      {
-      "name": "offset",
       "in": "query",
+      "name": "offset",
       "required": false,
       "schema": {
-       "type": "integer",
-       "minimum": 0,
        "default": 0,
-       "title": "Offset"
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85271,8 +85832,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85287,8 +85848,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85303,8 +85864,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85321,14 +85882,14 @@
     ],
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/ClassStudentPageOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -85410,56 +85971,56 @@
       },
       "description": "Service Unavailable"
      }
-    }
+    },
+    "summary": "List History Students",
+    "tags": [
+     "teacher-views"
+    ]
    }
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years/{academic_year_id}/students/{student_id}": {
    "get": {
-    "tags": [
-     "teacher-views"
-    ],
-    "summary": "Get History Student",
     "operationId": "get_history_student_api_v1_organizations__organization_id__schools__school_id__academic_history_years__academic_year_id__students__student_id__get",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "academic_year_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Academic Year Id"
+       "title": "Academic Year Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "student_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Student Id"
+       "title": "Student Id",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85474,8 +86035,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85490,8 +86051,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85506,8 +86067,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85524,14 +86085,14 @@
     ],
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/HistoryStudentOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -85613,47 +86174,47 @@
       },
       "description": "Service Unavailable"
      }
-    }
+    },
+    "summary": "Get History Student",
+    "tags": [
+     "teacher-views"
+    ]
    }
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-history/years/{academic_year_id}/teachers": {
    "get": {
-    "tags": [
-     "teacher-views"
-    ],
-    "summary": "List History Teachers",
     "operationId": "list_history_teachers_api_v1_organizations__organization_id__schools__school_id__academic_history_years__academic_year_id__teachers_get",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "academic_year_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Academic Year Id"
+       "title": "Academic Year Id",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85668,8 +86229,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85684,8 +86245,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85700,8 +86261,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -85718,14 +86279,14 @@
     ],
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/PastTeacherListOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -85807,7 +86368,11 @@
       },
       "description": "Service Unavailable"
      }
-    }
+    },
+    "summary": "List History Teachers",
+    "tags": [
+     "teacher-views"
+    ]
    }
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/academic-progression-rules": {
@@ -105502,33 +106067,29 @@
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/my-classes": {
    "get": {
-    "tags": [
-     "teacher-views"
-    ],
-    "summary": "List My Classes",
     "operationId": "list_my_classes_api_v1_organizations__organization_id__schools__school_id__my_classes_get",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -105543,8 +106104,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -105559,8 +106120,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -105575,8 +106136,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -105593,14 +106154,14 @@
     ],
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/MyClassListOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -105682,44 +106243,44 @@
       },
       "description": "Service Unavailable"
      }
-    }
+    },
+    "summary": "List My Classes",
+    "tags": [
+     "teacher-views"
+    ]
    }
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/my-students": {
    "get": {
-    "tags": [
-     "teacher-views"
-    ],
-    "summary": "List My Students",
     "operationId": "list_my_students_api_v1_organizations__organization_id__schools__school_id__my_students_get",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
-      "name": "class_id",
       "in": "query",
+      "name": "class_id",
       "required": false,
       "schema": {
        "anyOf": [
         {
-         "type": "integer",
-         "minimum": 1
+         "minimum": 1,
+         "type": "integer"
         },
         {
          "type": "null"
@@ -105729,14 +106290,14 @@
       }
      },
      {
-      "name": "section_id",
       "in": "query",
+      "name": "section_id",
       "required": false,
       "schema": {
        "anyOf": [
         {
-         "type": "integer",
-         "minimum": 1
+         "minimum": 1,
+         "type": "integer"
         },
         {
          "type": "null"
@@ -105746,31 +106307,31 @@
       }
      },
      {
-      "name": "limit",
       "in": "query",
+      "name": "limit",
       "required": false,
       "schema": {
-       "type": "integer",
+       "default": 50,
        "maximum": 100,
        "minimum": 1,
-       "default": 50,
-       "title": "Limit"
+       "title": "Limit",
+       "type": "integer"
       }
      },
      {
-      "name": "offset",
       "in": "query",
+      "name": "offset",
       "required": false,
       "schema": {
-       "type": "integer",
-       "minimum": 0,
        "default": 0,
-       "title": "Offset"
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -105785,8 +106346,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -105801,8 +106362,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -105817,8 +106378,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -105835,14 +106396,14 @@
     ],
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/ClassStudentPageOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -105924,47 +106485,47 @@
       },
       "description": "Service Unavailable"
      }
-    }
+    },
+    "summary": "List My Students",
+    "tags": [
+     "teacher-views"
+    ]
    }
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/my-students/{student_id}": {
    "get": {
-    "tags": [
-     "teacher-views"
-    ],
-    "summary": "Get My Student",
     "operationId": "get_my_student_api_v1_organizations__organization_id__schools__school_id__my_students__student_id__get",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "student_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Student Id"
+       "title": "Student Id",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -105979,8 +106540,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -105995,8 +106556,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -106011,8 +106572,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -106029,14 +106590,14 @@
     ],
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/TeacherStudentOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -106118,47 +106679,47 @@
       },
       "description": "Service Unavailable"
      }
-    }
+    },
+    "summary": "Get My Student",
+    "tags": [
+     "teacher-views"
+    ]
    }
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/my-students/{student_id}/guardians": {
    "get": {
-    "tags": [
-     "teacher-views"
-    ],
-    "summary": "List My Student Guardians",
     "operationId": "list_my_student_guardians_api_v1_organizations__organization_id__schools__school_id__my_students__student_id__guardians_get",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "student_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Student Id"
+       "title": "Student Id",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -106173,8 +106734,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -106189,8 +106750,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -106205,8 +106766,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -106223,14 +106784,14 @@
     ],
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/TeacherGuardianListOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -106312,7 +106873,11 @@
       },
       "description": "Service Unavailable"
      }
-    }
+    },
+    "summary": "List My Student Guardians",
+    "tags": [
+     "teacher-views"
+    ]
    }
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/numbering-schemes": {
@@ -107540,39 +108105,35 @@
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/record-access": {
    "get": {
-    "tags": [
-     "teacher-views"
-    ],
-    "summary": "List Record Access",
     "operationId": "list_record_access_api_v1_organizations__organization_id__schools__school_id__record_access_get",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
-      "name": "membership_id",
       "in": "query",
+      "name": "membership_id",
       "required": false,
       "schema": {
        "anyOf": [
         {
-         "type": "integer",
-         "minimum": 1
+         "minimum": 1,
+         "type": "integer"
         },
         {
          "type": "null"
@@ -107582,41 +108143,41 @@
       }
      },
      {
-      "name": "include_revoked",
       "in": "query",
+      "name": "include_revoked",
       "required": false,
       "schema": {
-       "type": "boolean",
        "default": false,
-       "title": "Include Revoked"
+       "title": "Include Revoked",
+       "type": "boolean"
       }
      },
      {
-      "name": "limit",
       "in": "query",
+      "name": "limit",
       "required": false,
       "schema": {
-       "type": "integer",
+       "default": 100,
        "maximum": 200,
        "minimum": 1,
-       "default": 100,
-       "title": "Limit"
+       "title": "Limit",
+       "type": "integer"
       }
      },
      {
-      "name": "offset",
       "in": "query",
+      "name": "offset",
       "required": false,
       "schema": {
-       "type": "integer",
-       "minimum": 0,
        "default": 0,
-       "title": "Offset"
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -107631,8 +108192,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -107647,8 +108208,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -107663,8 +108224,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -107681,14 +108242,14 @@
     ],
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/RecordAccessListOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -107770,36 +108331,36 @@
       },
       "description": "Service Unavailable"
      }
-    }
-   },
-   "post": {
+    },
+    "summary": "List Record Access",
     "tags": [
      "teacher-views"
-    ],
-    "summary": "Grant Record Access",
+    ]
+   },
+   "post": {
     "operationId": "grant_record_access_api_v1_organizations__organization_id__schools__school_id__record_access_post",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -107814,8 +108375,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -107830,8 +108391,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -107846,8 +108407,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -107863,25 +108424,25 @@
      }
     ],
     "requestBody": {
-     "required": true,
      "content": {
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/RecordAccessIn"
        }
       }
-     }
+     },
+     "required": true
     },
     "responses": {
      "201": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/RecordAccessOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -107963,47 +108524,47 @@
       },
       "description": "Service Unavailable"
      }
-    }
+    },
+    "summary": "Grant Record Access",
+    "tags": [
+     "teacher-views"
+    ]
    }
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/record-access/{record_access_id}/revoke": {
    "post": {
-    "tags": [
-     "teacher-views"
-    ],
-    "summary": "Revoke Record Access",
     "operationId": "revoke_record_access_api_v1_organizations__organization_id__schools__school_id__record_access__record_access_id__revoke_post",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "record_access_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Record Access Id"
+       "title": "Record Access Id",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -108018,8 +108579,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -108034,8 +108595,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -108050,8 +108611,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -108067,25 +108628,25 @@
      }
     ],
     "requestBody": {
-     "required": true,
      "content": {
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/RecordAccessRevokeIn"
        }
       }
-     }
+     },
+     "required": true
     },
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/RecordAccessOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -108167,7 +108728,11 @@
       },
       "description": "Service Unavailable"
      }
-    }
+    },
+    "summary": "Revoke Record Access",
+    "tags": [
+     "teacher-views"
+    ]
    }
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/regulatory-identifiers": {
@@ -137889,51 +138454,47 @@
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/guardians/{relationship_id}/contact-restriction": {
    "put": {
-    "tags": [
-     "students"
-    ],
-    "summary": "Set Guardian Contact Restriction",
     "operationId": "set_guardian_contact_restriction_api_v1_organizations__organization_id__schools__school_id__students__student_id__guardians__relationship_id__contact_restriction_put",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "student_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Student Id"
+       "title": "Student Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "relationship_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Relationship Id"
+       "title": "Relationship Id",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -137948,8 +138509,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -137964,8 +138525,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -137980,8 +138541,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -137997,25 +138558,25 @@
      }
     ],
     "requestBody": {
-     "required": true,
      "content": {
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/GuardianContactRestrictionIn"
        }
       }
-     }
+     },
+     "required": true
     },
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/GuardianOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -138097,7 +138658,11 @@
       },
       "description": "Service Unavailable"
      }
-    }
+    },
+    "summary": "Set Guardian Contact Restriction",
+    "tags": [
+     "students"
+    ]
    }
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/guardians/{relationship_id}/end": {
@@ -144611,33 +145176,29 @@
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/teacher-access-setting": {
    "get": {
-    "tags": [
-     "teacher-views"
-    ],
-    "summary": "Get Teacher Access Setting",
     "operationId": "get_teacher_access_setting_api_v1_organizations__organization_id__schools__school_id__teacher_access_setting_get",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -144652,8 +145213,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -144668,8 +145229,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -144684,8 +145245,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -144702,14 +145263,14 @@
     ],
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/TeacherAccessSettingOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -144791,36 +145352,36 @@
       },
       "description": "Service Unavailable"
      }
-    }
-   },
-   "put": {
+    },
+    "summary": "Get Teacher Access Setting",
     "tags": [
      "teacher-views"
-    ],
-    "summary": "Update Teacher Access Setting",
+    ]
+   },
+   "put": {
     "operationId": "update_teacher_access_setting_api_v1_organizations__organization_id__schools__school_id__teacher_access_setting_put",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -144835,8 +145396,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -144851,8 +145412,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -144867,8 +145428,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -144884,25 +145445,25 @@
      }
     ],
     "requestBody": {
-     "required": true,
      "content": {
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/TeacherAccessSettingIn"
        }
       }
-     }
+     },
+     "required": true
     },
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/TeacherAccessSettingOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -144984,7 +145545,11 @@
       },
       "description": "Service Unavailable"
      }
-    }
+    },
+    "summary": "Update Teacher Access Setting",
+    "tags": [
+     "teacher-views"
+    ]
    }
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/teaching-assignments": {
@@ -147015,42 +147580,38 @@
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/teaching-staff/{membership_id}/work-contact": {
    "put": {
-    "tags": [
-     "teacher-views"
-    ],
-    "summary": "Set Staff Work Contact",
     "operationId": "set_staff_work_contact_api_v1_organizations__organization_id__schools__school_id__teaching_staff__membership_id__work_contact_put",
     "parameters": [
      {
+      "in": "path",
       "name": "organization_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Organization Id"
+       "title": "Organization Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "school_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "School Id"
+       "title": "School Id",
+       "type": "integer"
       }
      },
      {
+      "in": "path",
       "name": "membership_id",
-      "in": "path",
       "required": true,
       "schema": {
-       "type": "integer",
-       "title": "Membership Id"
+       "title": "Membership Id",
+       "type": "integer"
       }
      },
      {
-      "name": "authorization",
       "in": "header",
+      "name": "authorization",
       "required": false,
       "schema": {
        "anyOf": [
@@ -147065,8 +147626,8 @@
       }
      },
      {
-      "name": "X-CSRF-Token",
       "in": "header",
+      "name": "X-CSRF-Token",
       "required": false,
       "schema": {
        "anyOf": [
@@ -147081,8 +147642,8 @@
       }
      },
      {
-      "name": "X-Workspace-Context",
       "in": "header",
+      "name": "X-Workspace-Context",
       "required": false,
       "schema": {
        "anyOf": [
@@ -147097,8 +147658,8 @@
       }
      },
      {
-      "name": "school_erp_session",
       "in": "cookie",
+      "name": "school_erp_session",
       "required": false,
       "schema": {
        "anyOf": [
@@ -147114,25 +147675,25 @@
      }
     ],
     "requestBody": {
-     "required": true,
      "content": {
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/WorkContactIn"
        }
       }
-     }
+     },
+     "required": true
     },
     "responses": {
      "200": {
-      "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/WorkContactOut"
         }
        }
-      }
+      },
+      "description": "Successful Response"
      },
      "400": {
       "content": {
@@ -147214,7 +147775,11 @@
       },
       "description": "Service Unavailable"
      }
-    }
+    },
+    "summary": "Set Staff Work Contact",
+    "tags": [
+     "teacher-views"
+    ]
    }
   },
   "/api/v1/organizations/{organization_id}/schools/{school_id}/trust-templates": {

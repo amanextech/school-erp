@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.audit.denials import record_auth_security_event, record_refusal
 from app.audit.models import DENIED, SUCCESS
+from app.authn.account_security import SecurityNotice, dispatch_security_notices, sign_in_is_proof
 from app.authn.abuse import (
     InMemorySharedRateLimiterBackend,
     SharedRateLimiter,
@@ -22,8 +23,10 @@ from app.authn.abuse import (
 )
 from app.api.dependencies import (
     SESSION_COOKIE_NAME,
+    clear_session_cookie,
     cookie_secure_enabled,
     require_authenticated_session,
+    set_session_cookie,
     require_csrf,
 )
 from app.api.schemas import (
@@ -89,6 +92,7 @@ from app.api.schemas import (
 )
 from app.authn import accounts as authn_accounts
 from app.authn import service as authn_service
+from app.authn.config import mobile_otp_enabled
 from app.authn.contracts import EmailDeliveryAdapter, SmsDeliveryAdapter
 from app.authn.csrf import (
     CSRF_HEADER_NAME,
@@ -160,6 +164,9 @@ CONTACT_LINK_LIMITER = SharedRateLimiter(
 CREDENTIAL_ACCOUNT_LIMITER = SharedRateLimiter(
     namespace="credential_account", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=10
 )
+INVITATION_CHECK_LIMITER = SharedRateLimiter(
+    namespace="invitation_check", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=10, per_actor=30
+)
 LOGIN_FAILURE_LIMITER = SharedRateLimiter(
     namespace="login_failure", backend=_DEFAULT_LIMITER_BACKEND, window=300, per_key=5, per_actor=20
 )
@@ -214,6 +221,9 @@ def configure_auth_rate_limiters(
     app.state.credential_account_limiter = SharedRateLimiter(
         namespace="credential_account", backend=backend, window=300, per_key=5, per_actor=10
     )
+    app.state.invitation_check_limiter = SharedRateLimiter(
+        namespace="invitation_check", backend=backend, window=300, per_key=10, per_actor=30
+    )
     app.state.login_failure_limiter = SharedRateLimiter(
         namespace="login_failure", backend=backend, window=300, per_key=5, per_actor=20
     )
@@ -256,6 +266,29 @@ def _run_recovery_delivery(app, pending, email_adapter, sms_adapter) -> None:
             )
     except Exception:  # noqa: BLE001
         logger.exception("password recovery delivery job failed")
+
+
+def _run_security_notices(app, notices, email_adapter, sms_adapter) -> None:
+    try:
+        with _background_authority_session(app) as session:
+            dispatch_security_notices(
+                session, notices=notices, email_adapter=email_adapter, sms_adapter=sms_adapter
+            )
+    except Exception:  # noqa: BLE001 - the change already committed
+        logger.exception("security notice delivery job failed")
+
+
+def _queue_security_notices(
+    request: Request, background_tasks: BackgroundTasks, notices: list[SecurityNotice]
+) -> None:
+    if notices:
+        background_tasks.add_task(
+            _run_security_notices,
+            request.app,
+            notices,
+            getattr(request.app.state, "email_delivery_adapter", None),
+            getattr(request.app.state, "sms_delivery_adapter", None),
+        )
 
 
 def _client_ip(request: Request) -> str:
@@ -330,6 +363,11 @@ def _session_out(
         if session is not None
         else datetime.now(timezone.utc).replace(tzinfo=None)
     )
+    counts = (
+        session is None
+        or auth_session.last_reauthenticated_at is not None
+        or sign_in_is_proof(session, auth_session)
+    )
     return AuthSessionOut(
         id=auth_session.id,
         status=auth_session.status,
@@ -339,8 +377,8 @@ def _session_out(
         idle_expires_at=idle_exp,
         auth_method=authn_accounts.session_auth_method(auth_session),
         reauthenticated_at=authn_accounts.reauth_evidence_at(auth_session),
-        reauth_expires_at=authn_accounts.reauth_expires_at(auth_session),
-        reauth_fresh=authn_accounts._has_fresh_reauth(auth_session, now),
+        reauth_expires_at=authn_accounts.reauth_expires_at(auth_session) if counts else None,
+        reauth_fresh=counts and authn_accounts._has_fresh_reauth(auth_session, now),
         redirect_to=redirect_to,
     )
 
@@ -398,12 +436,20 @@ def start_login(
 def complete_login(
     response: Response,
     payload: AuthCallbackIn,
+    school_erp_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
     provider=Depends(_require_idp),
     authority_session: Session = Depends(get_authority_session),
 ) -> AuthSessionOut:
     """Verify external provider credential and issue an HttpOnly same-origin session cookie."""
     safe_next = _safe_next_path(payload.next)
     identity = provider.verify_credential(payload.credential)
+    if school_erp_session:
+        try:
+            authn_service.revoke_session(
+                authority_session, token=school_erp_session, reason="REAUTHENTICATED"
+            )
+        except (NotFound, Conflict, InvalidInput):
+            pass
     policy = SessionPolicy()
     auth_session, plaintext = authn_service.issue_session_for_verified_identity(
         authority_session,
@@ -411,16 +457,7 @@ def complete_login(
         policy=policy,
     )
     max_age = int(policy.absolute_timeout.total_seconds())
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=plaintext,
-        max_age=max_age,
-        path="/",
-        domain=None,
-        secure=cookie_secure_enabled(),
-        httponly=True,
-        samesite="lax",
-    )
+    set_session_cookie(response, plaintext, max_age)
     response.headers["Cache-Control"] = "no-store"
     return _session_out(auth_session, redirect_to=safe_next)
 
@@ -567,16 +604,7 @@ def _password_login(
         actor_id=identity.user_id,
     )
     max_age = int(policy.absolute_timeout.total_seconds())
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=plaintext,
-        max_age=max_age,
-        path="/",
-        domain=None,
-        secure=cookie_secure_enabled(),
-        httponly=True,
-        samesite="lax",
-    )
+    set_session_cookie(response, plaintext, max_age)
     response.delete_cookie(
         key=LOGIN_CSRF_COOKIE_NAME,
         path="/",
@@ -841,14 +869,7 @@ def logout(
 ) -> LogoutOut:
     """Revoke the active server-side session and clear the session cookie."""
     authn_service.revoke_session(authority_session, session_id=auth_session.id, reason="LOGOUT")
-    response.delete_cookie(
-        key=SESSION_COOKIE_NAME,
-        path="/",
-        domain=None,
-        secure=cookie_secure_enabled(),
-        httponly=True,
-        samesite="lax",
-    )
+    clear_session_cookie(response)
     response.headers["Cache-Control"] = "no-store"
     return LogoutOut(status="signed_out")
 
@@ -1061,8 +1082,15 @@ def register_mobile_endpoint(
     return MobileRegisterOut(**result)
 
 
+def _sms_adapter(request: Request) -> SmsDeliveryAdapter | None:
+    """The SMS adapter for codes and recovery links, or none where SMS proof is disabled."""
+    if not mobile_otp_enabled():
+        return None
+    return getattr(request.app.state, "sms_delivery_adapter", None)
+
+
 def _require_sms_adapter(request: Request) -> SmsDeliveryAdapter:
-    adapter = getattr(request.app.state, "sms_delivery_adapter", None)
+    adapter = _sms_adapter(request)
     if not isinstance(adapter, SmsDeliveryAdapter):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -1317,16 +1345,7 @@ def verify_mobile_login_otp(
         actor_id=identity.user_id,
     )
     max_age = int(policy.absolute_timeout.total_seconds())
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=plaintext,
-        max_age=max_age,
-        path="/",
-        domain=None,
-        secure=cookie_secure_enabled(),
-        httponly=True,
-        samesite="lax",
-    )
+    set_session_cookie(response, plaintext, max_age)
     response.delete_cookie(
         key=LOGIN_CSRF_COOKIE_NAME,
         path="/",
@@ -1336,7 +1355,7 @@ def verify_mobile_login_otp(
         samesite="lax",
     )
     response.headers["Cache-Control"] = "no-store"
-    return _session_out(auth_session, redirect_to=safe_next)
+    return _session_out(auth_session, session=authority_session, redirect_to=safe_next)
 
 
 def _validate_email_register_request(
@@ -1641,16 +1660,7 @@ def verify_email_login_otp(
         actor_id=identity.user_id,
     )
     max_age = int(policy.absolute_timeout.total_seconds())
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=plaintext,
-        max_age=max_age,
-        path="/",
-        domain=None,
-        secure=cookie_secure_enabled(),
-        httponly=True,
-        samesite="lax",
-    )
+    set_session_cookie(response, plaintext, max_age)
     response.delete_cookie(
         key=LOGIN_CSRF_COOKIE_NAME,
         path="/",
@@ -1660,7 +1670,7 @@ def verify_email_login_otp(
         samesite="lax",
     )
     response.headers["Cache-Control"] = "no-store"
-    return _session_out(auth_session, redirect_to=safe_next)
+    return _session_out(auth_session, session=authority_session, redirect_to=safe_next)
 
 
 @auth_router.post(
@@ -1697,11 +1707,12 @@ def forgot_password_endpoint(
         )
 
     email_adapter = getattr(request.app.state, "email_delivery_adapter", None)
-    sms_adapter = getattr(request.app.state, "sms_delivery_adapter", None)
+    sms_adapter = _sms_adapter(request)
     try:
         result, pending = authn_accounts.request_password_recovery(
             authority_session,
             identifier=payload.identifier,
+            channel=payload.channel,
             email_adapter=email_adapter,
             sms_adapter=sms_adapter,
         )
@@ -1737,6 +1748,7 @@ def reset_password_endpoint(
     request: Request,
     response: Response,
     payload: PasswordResetIn,
+    background_tasks: BackgroundTasks,
     authority_session: Session = Depends(get_authority_session),
 ) -> PasswordResetOut:
     """Complete password reset using a single-use recovery token and AUTH-010 policy."""
@@ -1754,11 +1766,13 @@ def reset_password_endpoint(
     if payload.new_password != payload.new_password_confirmation:
         raise InvalidInput("Password and password confirmation do not match.")
 
+    notices: list[SecurityNotice] = []
     try:
         authn_accounts.reset_password_with_token(
             authority_session,
             token=payload.token,
             new_password=payload.new_password,
+            notices=notices,
         )
     except AccessDenied:
         limiter.admit(client_key, "password_reset")
@@ -1772,6 +1786,7 @@ def reset_password_endpoint(
             },
         ) from None
 
+    _queue_security_notices(request, background_tasks, notices)
     response.headers["Cache-Control"] = "no-store"
     return PasswordResetOut(
         message="Password has been reset. Please sign in with your new password."
@@ -1832,6 +1847,7 @@ def link_email_initiate_endpoint(
             auth_session=auth_session,
             channel="EMAIL",
             target=payload.email,
+            replace=payload.replace,
             email_adapter=adapter,
         )
     except EmailDeliveryError as exc:
@@ -1861,12 +1877,15 @@ def link_email_initiate_endpoint(
     },
 )
 def link_email_verify_endpoint(
+    request: Request,
     response: Response,
     payload: ContactLinkEmailVerifyIn,
+    background_tasks: BackgroundTasks,
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> ContactStatusOut:
     """Verify OTP and activate the linked verified email on the current account."""
+    notices: list[SecurityNotice] = []
     try:
         authn_accounts.verify_contact_link(
             authority_session,
@@ -1874,13 +1893,18 @@ def link_email_verify_endpoint(
             channel="EMAIL",
             target=payload.email,
             otp_code=payload.otp_code,
+            replace=payload.replace,
+            notices=notices,
         )
     except AccessDenied as exc:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_403_FORBIDDEN
+            if exc.reason == "REAUTHENTICATION_REQUIRED"
+            else status.HTTP_401_UNAUTHORIZED,
             headers={"Cache-Control": "no-store"},
             detail={"code": exc.reason, "message": str(exc)},
         ) from None
+    _queue_security_notices(request, background_tasks, notices)
     response.headers["Cache-Control"] = "no-store"
     return ContactStatusOut(
         **authn_accounts.get_contact_link_status(authority_session, auth_session=auth_session)
@@ -1923,6 +1947,7 @@ def link_mobile_initiate_endpoint(
             auth_session=auth_session,
             channel="SMS",
             target=payload.mobile_number,
+            replace=payload.replace,
             sms_adapter=adapter,
         )
     except SmsDeliveryError as exc:
@@ -1952,12 +1977,15 @@ def link_mobile_initiate_endpoint(
     },
 )
 def link_mobile_verify_endpoint(
+    request: Request,
     response: Response,
     payload: ContactLinkMobileVerifyIn,
+    background_tasks: BackgroundTasks,
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> ContactStatusOut:
     """Verify OTP and activate the linked verified mobile number on the current account."""
+    notices: list[SecurityNotice] = []
     try:
         authn_accounts.verify_contact_link(
             authority_session,
@@ -1965,23 +1993,102 @@ def link_mobile_verify_endpoint(
             channel="SMS",
             target=payload.mobile_number,
             otp_code=payload.otp_code,
+            replace=payload.replace,
+            notices=notices,
         )
     except AccessDenied as exc:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_403_FORBIDDEN
+            if exc.reason == "REAUTHENTICATION_REQUIRED"
+            else status.HTTP_401_UNAUTHORIZED,
             headers={"Cache-Control": "no-store"},
             detail={"code": exc.reason, "message": str(exc)},
         ) from None
+    _queue_security_notices(request, background_tasks, notices)
     response.headers["Cache-Control"] = "no-store"
     return ContactStatusOut(
         **authn_accounts.get_contact_link_status(authority_session, auth_session=auth_session)
     )
 
 
+def _remove_contact(
+    channel: str,
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    auth_session: AuthSession,
+    authority_session: Session,
+) -> ContactStatusOut:
+    limiter = getattr(request.app.state, "contact_link_limiter", CONTACT_LINK_LIMITER)
+    if limiter.admit(_client_ip(request), f"remove_contact:{auth_session.user_id}") is None:
+        raise _rate_limited("Too many contact requests. Please try again later.", limiter.window)
+    notices: list[SecurityNotice] = []
+    authn_accounts.remove_verified_contact(
+        authority_session, auth_session=auth_session, channel=channel, notices=notices
+    )
+    _queue_security_notices(request, background_tasks, notices)
+    response.headers["Cache-Control"] = "no-store"
+    return ContactStatusOut(
+        **authn_accounts.get_contact_link_status(authority_session, auth_session=auth_session)
+    )
+
+
+@auth_router.post(
+    "/contacts/email/remove",
+    response_model=ContactStatusOut,
+    dependencies=[Depends(require_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+    },
+)
+def remove_email_endpoint(
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> ContactStatusOut:
+    """Remove the verified email address; needs recent reauthentication."""
+    return _remove_contact(
+        "EMAIL", request, response, background_tasks, auth_session, authority_session
+    )
+
+
+@auth_router.post(
+    "/contacts/mobile/remove",
+    response_model=ContactStatusOut,
+    dependencies=[Depends(require_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+    },
+)
+def remove_mobile_endpoint(
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> ContactStatusOut:
+    """Remove the verified mobile number; needs recent reauthentication."""
+    return _remove_contact(
+        "SMS", request, response, background_tasks, auth_session, authority_session
+    )
+
+
 @invitations_router.post(
     "/check",
     response_model=InvitationCheckOut,
-    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+    },
 )
 def check_invitation(
     request: Request,
@@ -2003,6 +2110,9 @@ def check_invitation(
         )
     response.headers["Cache-Control"] = "no-store"
     digest = hash_token(payload.token)
+    limiter = getattr(request.app.state, "invitation_check_limiter", INVITATION_CHECK_LIMITER)
+    if limiter.admit(_client_ip(request), digest.hex()[:32]) is None:
+        raise _rate_limited("Too many invitation checks. Please try again later.", limiter.window)
     row = session.execute(
         select(UserInvitation, Organization, Role)
         .join(Organization, Organization.id == UserInvitation.organization_id)
@@ -2225,6 +2335,55 @@ def reauthenticate_endpoint(
 
 
 @auth_router.post(
+    "/password/change/otp",
+    response_model=ReauthOtpOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_csrf)],
+    responses={
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def request_password_change_otp_endpoint(
+    request: Request,
+    response: Response,
+    payload: ReauthOtpIn,
+    background_tasks: BackgroundTasks,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> ReauthOtpOut:
+    """Send a code to the account's own verified contact that authorizes one password change."""
+    adapter = (
+        _require_sms_adapter(request) if payload.channel == "SMS" else _require_email_adapter(request)
+    )
+    limiter = getattr(request.app.state, "contact_link_limiter", CONTACT_LINK_LIMITER)
+    if limiter.admit(_client_ip(request), f"pw_change_otp:{auth_session.user_id}") is None:
+        raise _rate_limited("Too many verification requests. Please try again later.", limiter.window)
+    try:
+        body, pending = authn_accounts.issue_password_change_otp(
+            authority_session, auth_session=auth_session, channel=payload.channel
+        )
+    except AccessDenied as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            headers={"Cache-Control": "no-store"},
+            detail={"code": exc.reason, "message": str(exc)},
+        ) from None
+    background_tasks.add_task(
+        _run_login_otp_delivery,
+        request.app,
+        pending,
+        adapter if payload.channel == "SMS" else None,
+        adapter if payload.channel == "EMAIL" else None,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return ReauthOtpOut(**body)
+
+
+@auth_router.post(
     "/password/change",
     response_model=PasswordChangeOut,
     dependencies=[Depends(require_csrf)],
@@ -2240,21 +2399,26 @@ def change_password_endpoint(
     request: Request,
     response: Response,
     payload: PasswordChangeIn,
+    background_tasks: BackgroundTasks,
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> PasswordChangeOut:
-    """Change the authenticated user's password after verifying current password."""
+    """Change the password, proved by the current password or a dedicated verification code."""
     if payload.new_password != payload.new_password_confirmation:
         raise InvalidInput("New password and confirmation do not match.")
     client_key = _guard_credential_attempts(
         request, auth_session, "pw_change", "Too many password change attempts."
     )
+    notices: list[SecurityNotice] = []
     try:
         authn_accounts.change_authenticated_password(
             authority_session,
             auth_session=auth_session,
             current_password=payload.current_password,
             new_password=payload.new_password,
+            otp_channel=payload.otp_channel,
+            otp_code=payload.otp_code,
+            notices=notices,
         )
     except AccessDenied as exc:
         _record_credential_failure(request, auth_session, "pw_change", client_key)
@@ -2263,6 +2427,7 @@ def change_password_endpoint(
             headers={"Cache-Control": "no-store"},
             detail={"code": exc.reason, "message": str(exc)},
         ) from None
+    _queue_security_notices(request, background_tasks, notices)
     response.headers["Cache-Control"] = "no-store"
     return PasswordChangeOut(status="password_changed")
 
@@ -2321,14 +2486,7 @@ def revoke_session_endpoint(
         target_session_id=session_id,
     )
     if revoked.id == auth_session.id:
-        response.delete_cookie(
-            key=SESSION_COOKIE_NAME,
-            path="/",
-            domain=None,
-            secure=cookie_secure_enabled(),
-            httponly=True,
-            samesite="lax",
-        )
+        clear_session_cookie(response)
     response.headers["Cache-Control"] = "no-store"
     return SessionRevokeOut(id=revoked.id, status="REVOKED", already_revoked=already_revoked)
 

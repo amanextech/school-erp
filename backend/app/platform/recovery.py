@@ -20,8 +20,9 @@ from sqlalchemy.orm import Session
 
 from app.audit.denials import REFUSALS, guarded
 from app.audit.events import platform_event, security_change, tenant_event
+from app.authn.account_security import end_sessions, supersede_recovery_tokens
 from app.authn.contracts import EmailDeliveryAdapter
-from app.authn.models import AuthSession, UserInvitation
+from app.authn.models import UserInvitation
 from app.authn.otp import EmailDeliveryError
 from app.authn.tokens import generate_token
 from app.authz.access import lock_organization
@@ -330,14 +331,8 @@ def execute_recovery(
                 raise Conflict("Platform operator accounts cannot be restored as tenant administrators.")
             if operator_id == suspension.suspended_by_operator_id:
                 raise AccessDenied("The suspending operator cannot execute restoration release.")
-            for sess in session.scalars(
-                select(AuthSession)
-                .where(AuthSession.user_id == account.id, AuthSession.status == ACTIVE)
-                .with_for_update()
-            ):
-                sess.status = "REVOKED"
-                sess.revoked_at = now
-                sess.revocation_reason = "RECOVERY_SESSION_RESET"
+            end_sessions(session, user_id=account.id, reason="RECOVERY_SESSION_RESET", now=now)
+            supersede_recovery_tokens(session, user_id=account.id)
             review = SuspensionReview(
                 emergency_suspension_id=suspension.id,
                 suspended_by_operator_id=suspension.suspended_by_operator_id,

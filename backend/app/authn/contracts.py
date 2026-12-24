@@ -120,6 +120,22 @@ class EmailDeliveryAdapter(Protocol):
     ) -> EmailDeliveryResult: ...
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SecurityNoticeResult:
+    status: str  # "SENT" | "REJECTED" | "TEMPORARY_FAILURE" | "TIMEOUT"
+
+
+@runtime_checkable
+class SecurityNoticeSender(Protocol):
+    """Optional capability of an email or SMS adapter: tell a contact its account changed.
+
+    Kept apart from the delivery protocols so an adapter without it stays usable. The
+    message carries an event code only; it never contains a code, token or contact value.
+    """
+
+    def send_security_notice(self, *, destination: str, notice: str) -> SecurityNoticeResult: ...
+
+
 @runtime_checkable
 class MobileOtpVerifier(Protocol):
     """Contract for trusted mobile OTP verification services."""
@@ -135,6 +151,7 @@ class VerifiedMobileIdentity:
     user_id: int
     auth_time: datetime
     amr: frozenset[str] = frozenset({"otp"})
+    proof_marker: str | None = field(default=None, repr=False, compare=False)
     _seal: object = field(repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -156,6 +173,7 @@ def build_verified_mobile_identity(
     *,
     user_id: int,
     auth_time: datetime,
+    proof_marker: str | None = None,
 ) -> VerifiedMobileIdentity:
     """Construct a ``VerifiedMobileIdentity`` on behalf of a trusted OTP verifier."""
     if not isinstance(verifier, MobileOtpVerifier) or verifier.method != "mobile_otp":
@@ -168,6 +186,7 @@ def build_verified_mobile_identity(
         user_id=user_id,
         auth_time=auth_time_utc,
         amr=frozenset({"otp"}),
+        proof_marker=proof_marker,
         _seal=_MOBILE_VERIFICATION_SEAL,
     )
 
@@ -187,6 +206,7 @@ class VerifiedEmailIdentity:
     user_id: int
     auth_time: datetime
     amr: frozenset[str] = frozenset({"otp"})
+    proof_marker: str | None = field(default=None, repr=False, compare=False)
     _seal: object = field(repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -208,6 +228,7 @@ def build_verified_email_identity(
     *,
     user_id: int,
     auth_time: datetime,
+    proof_marker: str | None = None,
 ) -> VerifiedEmailIdentity:
     """Construct a ``VerifiedEmailIdentity`` on behalf of a trusted email OTP verifier."""
     if not isinstance(verifier, EmailOtpVerifier) or verifier.method != "email_otp":
@@ -220,6 +241,7 @@ def build_verified_email_identity(
         user_id=user_id,
         auth_time=auth_time_utc,
         amr=frozenset({"otp"}),
+        proof_marker=proof_marker,
         _seal=_EMAIL_VERIFICATION_SEAL,
     )
 
@@ -235,6 +257,7 @@ class VerifiedPasswordIdentity:
     user_id: int
     auth_time: datetime
     amr: frozenset[str] = frozenset({"pwd"})
+    proof_marker: str | None = field(default=None, repr=False, compare=False)
     _seal: object = field(repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -256,6 +279,7 @@ def build_verified_password_identity(
     *,
     user_id: int,
     auth_time: datetime,
+    proof_marker: str | None = None,
 ) -> VerifiedPasswordIdentity:
     """Construct a ``VerifiedPasswordIdentity`` on behalf of a trusted password verifier."""
     if not isinstance(verifier, PasswordCredentialVerifier) or verifier.method != "password":
@@ -268,6 +292,7 @@ def build_verified_password_identity(
         user_id=user_id,
         auth_time=auth_time_utc,
         amr=frozenset({"pwd"}),
+        proof_marker=proof_marker,
         _seal=_NATIVE_VERIFICATION_SEAL,
     )
 

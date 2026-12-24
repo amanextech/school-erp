@@ -1044,11 +1044,19 @@ def test_mobile_registration_pending_intent_privacy_concurrency_and_rate_limit(
             )
             == 1
         )
+        # AUTH-BATCH-001: an intent is kept, so the code request answers exactly as for a new
+        # contact (no enumeration). No code exists or is ever delivered for it.
         assert (
             s.scalar(
                 select(func.count(MobileRegistrationIntent.id)).where(
                     MobileRegistrationIntent.mobile_number == "+919811122233"
                 )
+            )
+            == 1
+        )
+        assert (
+            s.scalar(
+                select(func.count(MobileOtpChallenge.id)).where(MobileOtpChallenge.mobile_number == "+919811122233")
             )
             == 0
         )
@@ -1648,11 +1656,19 @@ def test_email_registration_pending_intent_privacy_concurrency_and_rate_limit(
             )
             == 1
         )
+        # AUTH-BATCH-001: an intent is kept, so the code request answers exactly as for a new
+        # contact (no enumeration). No code exists or is ever delivered for it.
         assert (
             s.scalar(
                 select(func.count(EmailRegistrationIntent.id)).where(
                     EmailRegistrationIntent.email == "verified.admin@emailorg.edu.in"
                 )
+            )
+            == 1
+        )
+        assert (
+            s.scalar(
+                select(func.count(EmailOtpChallenge.id)).where(EmailOtpChallenge.email == "verified.admin@emailorg.edu.in")
             )
             == 0
         )
@@ -2540,7 +2556,15 @@ def test_auth018_020_021_contact_linking_and_hardening(
         json={"email": "taken@school.edu.in"},
         headers=auth_hdrs,
     )
-    assert dup_link.status_code == 409
+    # AUTH-BATCH-001-R1 (US6): a conflict is reported only after control of the contact is
+    # proved, so the request itself succeeds and the verification is refused.
+    assert dup_link.status_code == 202
+    dup_verify = client.post(
+        "/api/v1/auth/contacts/email/verify",
+        json={"email": "taken@school.edu.in", "otp_code": str(email_adapter.sent[-1]["otp_code"])},
+        headers=auth_hdrs,
+    )
+    assert dup_verify.status_code == 409
 
     link_email = client.post(
         "/api/v1/auth/contacts/email/link",

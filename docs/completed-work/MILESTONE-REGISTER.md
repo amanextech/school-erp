@@ -473,3 +473,10 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 - Test-only correction (`fb962a4`): the correlation ID's format is checked separately and the rest of the response must be exactly the generic refusal. Reproduced before and verified after with a forced ID; file `16/16`.
 - Full CI #7 (run `51575368088`: 3,034 Backend database tests and 1,157 Frontend tests passed) and Recovery CI #3 (run `51575373296`) both succeeded on attempt 1 on commit `fb962a4`.
 - **The Product Owner accepted `SCH-014` as Completed; `RISK-SF-010` closed.** Evidence: Reports\School-Foundation\CI-REMEDIATION-001-REPORT.md.
+
+## `AUTH-BATCH-001` — Authentication security, Batch 1 (24 December 2026)
+
+- `AUTH-022`–`AUTH-025`, Database and Backend; developer-verified, awaiting independent assessment and Product Owner decisions. No activity is marked Completed.
+- Migration `0052` (session-bound verification codes), not activated on a persistent database.
+- `AUTH-BATCH-001-R1`: approved security corrections; report `D:\\School-ERP\\Reports\\Authentication\\AUTH-BATCH-001-R1-REPORT.md`.
+- Evidence: `D:\\School-ERP\\Reports\\Authentication\\AUTH-BATCH-001-IMPLEMENTATION-REPORT.md`.

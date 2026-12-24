@@ -146,3 +146,13 @@ def load_rate_limiter_backend_from_env():
             "SharedRateLimiterBackend (is_limited, increment)."
         )
     return backend
+
+
+def mobile_otp_enabled() -> bool:
+    """AUTH-022: SMS codes and SMS recovery stay off in strict environments.
+
+    A mobile OTP proves possession of a number, not that the same person still holds it.
+    Deliberately not configurable: enabling it is a reviewed code change, made once the
+    reassignment safeguards, the provider and independent acceptance are in place.
+    """
+    return current_environment() not in STRICT_ENVIRONMENTS

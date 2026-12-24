@@ -12,6 +12,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.audit.events import platform_event
+from app.authn.config import mobile_otp_enabled
 from app.authn.contracts import EmailDeliveryAdapter, SmsDeliveryAdapter
 from app.authn.models import EmailOtpChallenge, MobileOtpChallenge
 from app.db.columns import UTC_NOW
@@ -21,6 +22,19 @@ OTP_LENGTH = 6
 OTP_TTL = timedelta(minutes=5)
 OTP_RESEND_COOLDOWN = timedelta(seconds=60)
 OTP_MAX_ATTEMPTS = 5
+
+# A code is good only for the purpose it was issued for (the purpose is part of its HMAC).
+SESSION_BOUND_PURPOSES = frozenset({"REAUTH", "PASSWORD_CHANGE"})
+CHALLENGE_PURPOSES = frozenset({"REGISTRATION", "LOGIN"}) | SESSION_BOUND_PURPOSES
+
+
+def _check_purpose(purpose: str, user_id: int | None, session_id: int | None) -> None:
+    if purpose not in CHALLENGE_PURPOSES:
+        raise InvalidInput("Invalid OTP purpose.")
+    if (purpose in SESSION_BOUND_PURPOSES) != (session_id is not None):
+        raise InvalidInput("Invalid OTP purpose binding.")
+    if session_id is not None and user_id is None:
+        raise InvalidInput("Invalid OTP purpose binding.")
 
 # Process-local fallback key when SCHOOL_ERP_OTP_SECRET is not configured.
 _EPHEMERAL_OTP_SECRET = secrets.token_bytes(32)
@@ -232,13 +246,13 @@ def begin_mobile_challenge(
     mobile_number: str,
     user_id: int | None = None,
     registration_intent_id: int | None = None,
+    session_id: int | None = None,
     ttl: timedelta = OTP_TTL,
     cooldown: timedelta = OTP_RESEND_COOLDOWN,
     max_attempts: int = OTP_MAX_ATTEMPTS,
 ) -> tuple[MobileOtpChallenge, str]:
     """Enforce cooldown, supersede prior PENDING challenges, and persist DELIVERY_PENDING."""
-    if purpose not in ("REGISTRATION", "LOGIN"):
-        raise InvalidInput("Invalid OTP purpose.")
+    _check_purpose(purpose, user_id, session_id)
     now: datetime = session.scalar(select(UTC_NOW))
     pending = list(
         session.scalars(
@@ -274,6 +288,7 @@ def begin_mobile_challenge(
         mobile_number=mobile_number,
         user_id=user_id,
         registration_intent_id=registration_intent_id,
+        session_id=session_id,
         otp_salt=salt,
         otp_hmac=digest,
         status="PENDING",
@@ -295,13 +310,13 @@ def begin_email_challenge(
     email: str,
     user_id: int | None = None,
     registration_intent_id: int | None = None,
+    session_id: int | None = None,
     ttl: timedelta = OTP_TTL,
     cooldown: timedelta = OTP_RESEND_COOLDOWN,
     max_attempts: int = OTP_MAX_ATTEMPTS,
 ) -> tuple[EmailOtpChallenge, str]:
     """Enforce cooldown, supersede prior PENDING email challenges, and persist DELIVERY_PENDING."""
-    if purpose not in ("REGISTRATION", "LOGIN"):
-        raise InvalidInput("Invalid OTP purpose.")
+    _check_purpose(purpose, user_id, session_id)
     now: datetime = session.scalar(select(UTC_NOW))
     pending = list(
         session.scalars(
@@ -338,6 +353,7 @@ def begin_email_challenge(
         email=email,
         user_id=user_id,
         registration_intent_id=registration_intent_id,
+        session_id=session_id,
         otp_salt=salt,
         otp_hmac=digest,
         status="PENDING",
@@ -359,6 +375,8 @@ def attempt_challenge_verification(
     mobile_number: str,
     otp_code: str,
     registration_intent_id: int | None = None,
+    user_id: int | None = None,
+    session_id: int | None = None,
 ) -> tuple[bool, MobileOtpChallenge | None]:
     """Lock the latest PENDING challenge, verify HMAC, and either consume or increment attempts.
 
@@ -366,6 +384,8 @@ def attempt_challenge_verification(
     so failed attempt counters and LOCKED/EXPIRED transitions are persisted.
     Returns ``(True, challenge)`` on match or ``(False, challenge_or_none)`` on failure.
     """
+    if not mobile_otp_enabled():
+        return False, None
     now: datetime = session.scalar(select(UTC_NOW))
     query = select(MobileOtpChallenge).where(
         MobileOtpChallenge.purpose == purpose,
@@ -374,6 +394,13 @@ def attempt_challenge_verification(
     )
     if registration_intent_id is not None:
         query = query.where(MobileOtpChallenge.registration_intent_id == registration_intent_id)
+    if purpose in SESSION_BOUND_PURPOSES:
+        # Fail closed: without both, a session-bound code cannot be looked up at all.
+        if user_id is None or session_id is None:
+            return False, None
+        query = query.where(
+            MobileOtpChallenge.user_id == user_id, MobileOtpChallenge.session_id == session_id
+        )
 
     challenge = session.scalar(
         query.order_by(MobileOtpChallenge.id.desc()).limit(1).with_for_update()
@@ -553,6 +580,8 @@ def attempt_email_challenge_verification(
     email: str,
     otp_code: str,
     registration_intent_id: int | None = None,
+    user_id: int | None = None,
+    session_id: int | None = None,
 ) -> tuple[bool, EmailOtpChallenge | None]:
     """Lock the latest PENDING email challenge, verify HMAC, and consume or increment attempts."""
     now: datetime = session.scalar(select(UTC_NOW))
@@ -563,6 +592,13 @@ def attempt_email_challenge_verification(
     )
     if registration_intent_id is not None:
         query = query.where(EmailOtpChallenge.registration_intent_id == registration_intent_id)
+    if purpose in SESSION_BOUND_PURPOSES:
+        # Fail closed: without both, a session-bound code cannot be looked up at all.
+        if user_id is None or session_id is None:
+            return False, None
+        query = query.where(
+            EmailOtpChallenge.user_id == user_id, EmailOtpChallenge.session_id == session_id
+        )
 
     challenge = session.scalar(
         query.order_by(EmailOtpChallenge.id.desc()).limit(1).with_for_update()

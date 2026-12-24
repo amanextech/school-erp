@@ -56,7 +56,7 @@ PUBLIC_ROUTES = {
 PUBLIC_WITHOUT_PREAUTH_CSRF = {
     "/api/v1/auth/callback": "IdP redirect; protected by the provider's state/nonce, not a cookie",
     "/api/v1/auth/username-availability": "read-only lookup, rate limited",
-    "/api/v1/invitations/check": "read-only token inspection, rate limited",
+    "/api/v1/invitations/check": "read-only token inspection, rate limited per client",
 }
 # Public mutating routes whose pre-auth CSRF check is performed by their own validator
 # dependency or inline (each is exercised by a CSRF-rejection test in test_authn_accounts).

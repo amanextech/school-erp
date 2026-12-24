@@ -10,17 +10,20 @@ import os
 from collections.abc import AsyncIterator
 from contextvars import ContextVar
 
-from fastapi import Cookie, Depends, Header, HTTPException, Request, status
+from fastapi import Cookie, Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audit.denials import record_auth_security_event
 from app.audit.models import DENIED
+from app.authn.account_security import require_fresh_reauth
 from app.authn.csrf import CSRF_HEADER_NAME, verify_csrf_token
 from app.authn.models import AuthSession
 from app.authn.service import lookup_valid_session
 from app.db.columns import UTC_NOW
 from app.db.session import get_authority_session
+from app.db.transaction import service_transaction
+from app.errors import AccessDenied
 from app.organizations.models import ACTIVE
 
 SESSION_COOKIE_NAME = "school_erp_session"
@@ -119,3 +122,50 @@ def require_csrf(
         )
 
 
+
+
+def set_session_cookie(response: Response, token: str, max_age: int) -> None:
+    """The one place the session cookie is written (AUTH-024)."""
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=max_age,
+        path="/",
+        domain=None,
+        secure=cookie_secure_enabled(),
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        domain=None,
+        secure=cookie_secure_enabled(),
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def require_recent_authentication(
+    authority_session: Session, auth_session: AuthSession, message: str
+) -> None:
+    """AUTH-023 step-up: refuse unless credential proof is at most 15 minutes old (DB clock)."""
+    user_id = auth_session.user_id
+    try:
+        with service_transaction(authority_session):
+            now = authority_session.scalar(select(UTC_NOW))
+            require_fresh_reauth(authority_session, auth_session, now=now, message=message)
+    except AccessDenied as exc:
+        record_auth_security_event(
+            authority_session,
+            action_code="auth.step_up",
+            outcome=DENIED,
+            reason_code=exc.reason,
+            actor_type="USER",
+            actor_id=user_id,
+            category="AUTH",
+        )
+        raise

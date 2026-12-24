@@ -25,6 +25,7 @@ from app.api.dependencies import (
     require_authenticated_session,
     require_csrf,
     require_session_token,
+    require_recent_authentication,
 )
 from app.audit import repository as audit_repository
 from app.authn.contracts import EmailDeliveryAdapter
@@ -1279,6 +1280,10 @@ def review_emergency_suspension(
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> SuspensionReviewOut:
+    if payload.outcome == emergency_service.RELEASE:
+        require_recent_authentication(
+            authority_session, auth_session, "Confirm your identity again before lifting a suspension."
+        )
     decision = emergency_service.review(
         authority_session,
         _context(auth_session),
@@ -1407,6 +1412,11 @@ def reset_operator_recovery_sessions(
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> OperatorRecoveryResetOut:
+    require_recent_authentication(
+        authority_session,
+        auth_session,
+        "Confirm your identity again before ending another account's sessions.",
+    )
     return OperatorRecoveryResetOut(
         **platform_admin.initiate_operator_recovery_reset(
             authority_session,
@@ -1463,6 +1473,9 @@ def create_platform_recovery_case(
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> RecoveryCaseOut:
+    require_recent_authentication(
+        authority_session, auth_session, "Confirm your identity again before requesting a recovery."
+    )
     case = recovery_service.request_recovery(
         authority_session,
         _context(auth_session),
@@ -1482,6 +1495,9 @@ def decide_platform_recovery_case(
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> RecoveryCaseOut:
+    require_recent_authentication(
+        authority_session, auth_session, "Confirm your identity again before deciding a recovery."
+    )
     case = recovery_service.decide_recovery(
         authority_session,
         _context(auth_session),
@@ -1506,6 +1522,9 @@ def execute_platform_recovery_case(
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> RecoveryCaseOut:
+    require_recent_authentication(
+        authority_session, auth_session, "Confirm your identity again before executing a recovery."
+    )
     case = recovery_service.execute_recovery(
         authority_session,
         _context(auth_session),

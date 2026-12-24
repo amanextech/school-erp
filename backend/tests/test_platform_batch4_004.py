@@ -271,6 +271,10 @@ def test_plat034_emergency_suspension_review_and_isolation(sessions: Sessions) -
     assert detail_after_rel["status"] == "RELEASED"
     assert detail_after_rel["release_review_id"] == rel.json()["id"]
     assert len(detail_after_rel["reviews"]) == 2
+    # AUTH-BATCH-001-R1 (approved change to PLAT-034): release restores eligibility to
+    # sign in, never the earlier session.
+    assert member_a_client.get(f"/api/v1/organizations/{trust_a.organization.id}").status_code == 401
+    member_a_client = _client_as(sessions, member_a.user_id)
     assert member_a_client.get(f"/api/v1/organizations/{trust_a.organization.id}").status_code == 200
 
     # Review after release is refused (409 Conflict).

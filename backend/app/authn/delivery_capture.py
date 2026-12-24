@@ -35,7 +35,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from app.authn.config import SecurityConfigurationError
-from app.authn.contracts import EmailDeliveryResult, SmsDeliveryResult
+from app.authn.contracts import EmailDeliveryResult, SecurityNoticeResult, SmsDeliveryResult
 
 CAPTURE_MODE_VAR = "SCHOOL_ERP_DELIVERY_CAPTURE"
 CAPTURE_DIR_VAR = "SCHOOL_ERP_DELIVERY_CAPTURE_DIR"
@@ -121,6 +121,24 @@ def _new_id() -> str:
     return f"capture-{uuid.uuid4().hex}"
 
 
+def _capture_notice(
+    outbox: CaptureOutbox, channel: str, destination: str, notice: str
+) -> SecurityNoticeResult:
+    outbox.record(
+        CapturedMessage(
+            message_id=_new_id(),
+            channel=channel,
+            kind="SECURITY_NOTICE",
+            recipient=destination,
+            purpose=notice,
+            secret="",
+            expires_in_seconds=0,
+            captured_at=_now(),
+        )
+    )
+    return SecurityNoticeResult(status="SENT")
+
+
 class CaptureEmailDeliveryAdapter:
     """``EmailDeliveryAdapter`` that records instead of sending."""
 
@@ -166,6 +184,9 @@ class CaptureEmailDeliveryAdapter:
             )
         )
         return EmailDeliveryResult(status="SENT", provider_message_id=message_id)
+
+    def send_security_notice(self, *, destination: str, notice: str) -> SecurityNoticeResult:
+        return _capture_notice(self._outbox, "EMAIL", destination, notice)
 
     def send_operator_invitation(
         self, *, email: str, invitation_token: str, expires_in_seconds: int
@@ -213,6 +234,9 @@ class CaptureSmsDeliveryAdapter:
             )
         )
         return SmsDeliveryResult(status="SENT", provider_message_id=message_id)
+
+    def send_security_notice(self, *, destination: str, notice: str) -> SecurityNoticeResult:
+        return _capture_notice(self._outbox, "SMS", destination, notice)
 
     def send_password_recovery(
         self, *, mobile_number: str, reset_token: str, expires_in_seconds: int

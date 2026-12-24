@@ -923,3 +923,17 @@ A successful role create, template copy or role copy returns the saved role to i
 ## DEC-RBAC-BE-CLOSURE-001 — Individual-permission delegation satisfies `RBAC-016` (23 December 2026, APPROVED by the Product Owner)
 
 For `RBAC-016` ("delegate permitted additional roles or individual permissions"), delegating individual permissions is enough. Delegation of a whole role is not required and is not implemented. A time-limited role assignment remains a role assignment, not a delegation. No code, migration or permission change follows from this decision. It resolves the question left open in `RBAC-DB-CLOSURE-001` section 8.1.
+
+## DEC-AUTH-034-ASSISTED-RECOVERY — Two-person administrator-assisted recovery (24 December 2026, APPROVED in principle by the Product Owner and Technical Architect; not implemented)
+
+For an account with no verified email or mobile. Belongs to `AUTH-034`; subject to detailed security validation there.
+
+1. The user starts the request on their own device and receives a secret that stays on it, and a short case number.
+2. An authorized School or Trust administrator of that institution verifies identity in person and records an evidence reference.
+3. A second, independent authority approves. Where a school has only one authorized administrator, this is an appropriately authorized Trust administrator or a platform security operator. Neither authority may be the account holder.
+4. Only the device holding the secret can set the password: once, within a short window, under the normal password policy. All sessions, workspace tokens and recovery credentials are revoked.
+5. Privileged, platform and multi-institution accounts need the additional platform safeguards.
+
+Always required: institutional boundaries, separation of duties, fresh reauthentication by each acting authority, identity verification, single-use authorization and audit without usable secrets. No administrator sets a password, holds the recovery secret or impersonates the user.
+
+**Open for `AUTH-034`:** permissions that allow initiating and approving, accepted identity evidence, expiry periods.

@@ -19,6 +19,7 @@
       "tests/test_remediation_001_migration_rehearsal.py",
       "tests/test_residual_003_migrations.py",
       "tests/test_sch014_principal_rules_migration.py",
+      "tests/test_auth_batch_001_migration.py",
       "tests/test_sch_fe_013_r1.py",
       "tests/test_sch_fe_013_r2.py",
       "tests/test_sch_fe_018_r1.py",
@@ -51,6 +52,8 @@
       "tests/test_residual_003_remediation.py",
       "tests/test_residual_003_runtime_proof.py",
       "tests/test_route_security_structural.py",
+      "tests/test_auth_endpoint_inventory.py",
+      "tests/test_auth_batch_001.py",
       "tests/test_sch027_history_integrity.py",
       "tests/test_school_foundation_006.py",
       "tests/test_student_academic_ops.py"

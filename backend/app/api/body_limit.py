@@ -13,6 +13,10 @@ multipart bodies and before any dependency (authentication included) executes:
 * uploads to the multipart routes need a session cookie before the body is read, so an
   anonymous client cannot make the server spool a multi-megabyte body at all.
 
+Authentication and invitation routes are stricter (AUTH-025): a 16 KiB limit, JSON bodies
+only (415), and no state-changing request a browser marks as coming from another site
+(403, in addition to, never instead of, the CSRF checks).
+
 These are development/verification safeguards sized from the module limits; the final
 production upload policy and reverse-proxy limits remain a Product Owner decision (P-8).
 """
@@ -30,6 +34,8 @@ from app.documents.storage import DEFAULT_MAX_UPLOAD_BYTES
 MULTIPART_OVERHEAD = 64 * 1024
 DEFAULT_BODY_LIMIT = 1024 * 1024  # JSON bodies; the largest declared field is 2,000 chars.
 SESSION_COOKIE = "school_erp_session"
+AUTH_PREFIXES = ("/api/v1/auth/", "/api/v1/invitations/")
+AUTH_BODY_LIMIT = 16 * 1024  # the largest legitimate field is an identity-provider credential
 
 _SCHOOL = r"^/api/v1/organizations/\d+/schools/\d+"
 UPLOAD_ROUTES: tuple[tuple[re.Pattern[str], int], ...] = (
@@ -62,6 +68,8 @@ def limit_for(method: str, path: str) -> tuple[int, bool]:
         for pattern, limit in UPLOAD_ROUTES:
             if pattern.match(path):
                 return limit, True
+    if path.startswith(AUTH_PREFIXES):
+        return AUTH_BODY_LIMIT, False
     return DEFAULT_BODY_LIMIT, False
 
 
@@ -87,6 +95,15 @@ class RequestBodyLimitMiddleware:
                 return
             if declared > limit:
                 await _reject(send, 413, "PAYLOAD_TOO_LARGE", f"Request body exceeds {limit} bytes.")
+                return
+        if scope["path"].startswith(AUTH_PREFIXES):
+            if headers.get(b"sec-fetch-site", b"").strip().lower() == b"cross-site":
+                await _reject(send, 403, "CROSS_SITE_REQUEST", "Cross-site requests are not accepted.")
+                return
+            has_body = bool(declared) or b"transfer-encoding" in headers
+            media_type = headers.get(b"content-type", b"").split(b";")[0].strip().lower()
+            if has_body and media_type != b"application/json":
+                await _reject(send, 415, "UNSUPPORTED_MEDIA_TYPE", "Send the request body as application/json.")
                 return
         if upload and SESSION_COOKIE.encode() not in headers.get(b"cookie", b""):
             await _reject(send, 401, "UNAUTHENTICATED", "Authentication required.")

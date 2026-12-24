@@ -239,6 +239,9 @@ ORGANIZATION_TABLES = (
     "school_setting",
     "policy_version",
     "workspace_context",
+    # Session-bound codes (0052) go before the sessions they reference.
+    "mobile_otp_challenge",
+    "email_otp_challenge",
     "auth_session",
     "external_identity",
     "user_invitation",
@@ -302,9 +305,7 @@ ORGANIZATION_TABLES = (
     "password_credential",
     "password_recovery_token",
     "contact_link_challenge",
-    "mobile_otp_challenge",
     "mobile_registration_intent",
-    "email_otp_challenge",
     "email_registration_intent",
     "user_account",
 )

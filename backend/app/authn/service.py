@@ -21,7 +21,7 @@ from app.authn.contracts import (
     VerifiedMobileIdentity,
     VerifiedPasswordIdentity,
 )
-from app.authn.models import AuthSession, ExternalIdentity, UserInvitation
+from app.authn.models import AuthSession, ExternalIdentity, PasswordCredential, UserInvitation
 from app.authn.policy import SessionPolicy
 from app.authn.tokens import generate_token, hash_token
 from app.authz.clock import current_marks
@@ -276,6 +276,10 @@ def issue_session_for_password_identity(
     plaintext, digest = generate_token()
     with service_transaction(session):
         user = _require_eligible_user(session, identity.user_id)
+        if identity.proof_marker is not None and identity.proof_marker != session.scalar(
+            select(PasswordCredential.password_hash).where(PasswordCredential.user_id == user.id)
+        ):
+            raise AccessDenied("The password changed during sign-in.")
         is_operator = _is_platform_operator(session, user.id)
         has_membership = (
             session.scalar(
@@ -326,6 +330,8 @@ def issue_session_for_mobile_identity(
         user = _require_eligible_user(session, identity.user_id)
         if user.mobile_verified_at is None or user.verified_mobile is None:
             raise AccessDenied("Mobile number is not verified.")
+        if identity.proof_marker not in (None, user.verified_mobile):
+            raise AccessDenied("The mobile number changed during sign-in.")
         is_operator = _is_platform_operator(session, user.id)
         has_membership = (
             session.scalar(
@@ -376,6 +382,8 @@ def issue_session_for_email_identity(
         user = _require_eligible_user(session, identity.user_id)
         if user.email_verified_at is None or user.verified_email is None:
             raise AccessDenied("Email address is not verified.")
+        if identity.proof_marker not in (None, user.verified_email):
+            raise AccessDenied("The email address changed during sign-in.")
         is_operator = _is_platform_operator(session, user.id)
         has_membership = (
             session.scalar(

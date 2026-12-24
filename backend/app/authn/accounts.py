@@ -28,10 +28,26 @@ from app.authn.contracts import (
     build_verified_mobile_identity,
     build_verified_password_identity,
 )
+from app.authn.account_security import (
+    REAUTH_WINDOW,
+    SecurityNotice,
+    end_sessions,
+    has_fresh_reauth as _has_fresh_reauth,
+    queue_notices,
+    reauth_evidence_at,
+    reauth_expires_at,
+    has_independent_credential,
+    require_fresh_reauth,
+    require_live_session,
+    supersede_contact_challenges,
+    supersede_recovery_tokens,
+    verified_destinations,
+)
 from app.authn.emails import mask_email_address, normalize_email_address
 from app.authn.models import (
     AuthSession,
     ContactLinkChallenge,
+    ExternalIdentity,
     EmailOtpChallenge,
     EmailRegistrationIntent,
     MobileOtpChallenge,
@@ -71,9 +87,11 @@ from app.authn.tokens import generate_token, hash_token
 from app.authz.access import lock_organization, not_suspended
 from app.authz.models import OrganizationMembership, UserAccount
 from app.authz.service import keeping_an_administrator
+from app.authz.workspaces import revoke_session_workspace_contexts
 from app.db.columns import UTC_NOW
 from app.db.transaction import authority_operation, service_transaction
 from app.errors import (
+    CodedConflict,
     AccessDenied,
     ConcurrentUpdate,
     Conflict,
@@ -698,6 +716,7 @@ def authenticate_password(
 
     assert account is not None and credential is not None
 
+    proof_marker = credential.password_hash
     if needs_rehash(credential.password_hash):
         expected_version = credential.row_version
         new_hash = hash_password(password)
@@ -713,6 +732,7 @@ def authenticate_password(
                     locked.password_hash = new_hash
                     locked.algorithm = "argon2id"
                     locked.password_updated_at = now
+                    proof_marker = new_hash
                     platform_event(
                         session,
                         None,
@@ -728,6 +748,7 @@ def authenticate_password(
         _NATIVE_PASSWORD_VERIFIER,
         user_id=account.id,
         auth_time=now,
+        proof_marker=proof_marker,
     )
 
 
@@ -774,14 +795,6 @@ def begin_mobile_registration(
                 existing,
                 changes={"has_mobile": True},
             )
-            return {
-                "registration_status": "PENDING_OTP",
-                "next_step": "OTP_VERIFICATION_REQUIRED",
-                "otp_available": False,
-                "masked_mobile": mask_mobile_number(normalized_mobile),
-                "expires_at": expires_at,
-                "intent_token": plaintext_token,
-            }
 
         prior_intents = list(
             session.scalars(
@@ -864,18 +877,16 @@ def issue_mobile_registration_otp(
                 "Registration intent is invalid or expired.",
                 reason="INVALID_REGISTRATION_INTENT",
             )
-        existing = session.scalar(
-            select(UserAccount.id)
-            .where(UserAccount.verified_mobile == intent.mobile_number)
-            .limit(1)
+        # A contact already verified elsewhere takes the same path (challenge, cooldown,
+        # response); its code is never delivered, so it cannot create a second account.
+        deliverable = (
+            session.scalar(
+                select(UserAccount.id)
+                .where(UserAccount.verified_mobile == intent.mobile_number)
+                .limit(1)
+            )
+            is None
         )
-        if existing is not None:
-            return {
-                "status": "OTP_SENT",
-                "masked_mobile": mask_mobile_number(intent.mobile_number),
-                "expires_at": now + OTP_TTL,
-                "resend_available_at": now + OTP_RESEND_COOLDOWN,
-            }
         challenge, otp_code = begin_mobile_challenge(
             session,
             purpose="REGISTRATION",
@@ -891,17 +902,18 @@ def issue_mobile_registration_otp(
     assert challenge_id is not None and otp_code is not None
     delivery_err: Exception | None = None
     try:
-        delivery = sms_adapter.send_otp(
-            mobile_number=target_mobile,
-            otp_code=otp_code,
-            purpose="REGISTRATION",
-            expires_in_seconds=int(OTP_TTL.total_seconds()),
-        )
-        if delivery.status != "SENT":
-            delivery_err = SmsDeliveryError(
-                "Unable to deliver verification code at this time.",
-                reason=delivery.status,
+        if deliverable:
+            delivery = sms_adapter.send_otp(
+                mobile_number=target_mobile,
+                otp_code=otp_code,
+                purpose="REGISTRATION",
+                expires_in_seconds=int(OTP_TTL.total_seconds()),
             )
+            if delivery.status != "SENT":
+                delivery_err = SmsDeliveryError(
+                    "Unable to deliver verification code at this time.",
+                    reason=delivery.status,
+                )
     except Exception as exc:
         delivery_err = SmsDeliveryError("Unable to deliver verification code at this time.")
 
@@ -910,7 +922,7 @@ def issue_mobile_registration_otp(
         if delivery_err is not None:
             if ch is not None:
                 ch.status = "EXPIRED"
-        elif ch is not None:
+        elif ch is not None and deliverable:
             intent_row = session.get(MobileRegistrationIntent, ch.registration_intent_id)
             if intent_row is not None:
                 intent_row.otp_challenge_id = ch.id
@@ -1037,6 +1049,7 @@ class PendingOtpDelivery:
     account_id: int
     target: str
     otp_code: str = field(repr=False)
+    purpose: str = "LOGIN"
 
 
 _LOGIN_OTP_REQUESTED = "OTP_REQUESTED"
@@ -1156,6 +1169,14 @@ def dispatch_login_otp_delivery(
     expires the challenge (so a code that was never delivered cannot be guessed) and writes
     a ``*_otp.delivery_failed`` audit event; a success writes ``*_otp.issued``.
     """
+    prefix = "mobile_otp" if pending.channel == "SMS" else "email_otp"
+    model = MobileOtpChallenge if pending.channel == "SMS" else EmailOtpChallenge
+    # AUTH-022: a code superseded since it was queued (contact changed) is never sent.
+    with service_transaction(session):
+        status = session.scalar(select(model.status).where(model.id == pending.challenge_id))
+    if status != "PENDING":
+        return False
+
     delivered = False
     failure_reason = "EXCEPTION"
     provider = "unknown"
@@ -1166,7 +1187,7 @@ def dispatch_login_otp_delivery(
             res = sms_adapter.send_otp(
                 mobile_number=pending.target,
                 otp_code=pending.otp_code,
-                purpose="LOGIN",
+                purpose=pending.purpose,
                 expires_in_seconds=int(OTP_TTL.total_seconds()),
             )
         else:
@@ -1175,7 +1196,7 @@ def dispatch_login_otp_delivery(
             res = email_adapter.send_otp(
                 email=pending.target,
                 otp_code=pending.otp_code,
-                purpose="LOGIN",
+                purpose=pending.purpose,
                 expires_in_seconds=int(OTP_TTL.total_seconds()),
             )
         delivered = res.status == "SENT"
@@ -1183,8 +1204,6 @@ def dispatch_login_otp_delivery(
     except Exception:
         delivered = False
 
-    prefix = "mobile_otp" if pending.channel == "SMS" else "email_otp"
-    model = MobileOtpChallenge if pending.channel == "SMS" else EmailOtpChallenge
     with service_transaction(session):
         ch = session.get(model, pending.challenge_id)
         if delivered and ch is not None:
@@ -1193,7 +1212,7 @@ def dispatch_login_otp_delivery(
                 None,
                 f"{prefix}.issued",
                 ch,
-                changes={"purpose": "LOGIN", "provider": provider},
+                changes={"purpose": pending.purpose, "provider": provider},
             )
         else:
             if ch is not None and ch.status == "PENDING":
@@ -1205,7 +1224,7 @@ def dispatch_login_otp_delivery(
                     None,
                     f"{prefix}.delivery_failed",
                     acc,
-                    changes={"purpose": "LOGIN", "reason": failure_reason},
+                    changes={"purpose": pending.purpose, "reason": failure_reason},
                 )
     return delivered
 
@@ -1284,6 +1303,7 @@ def authenticate_mobile_otp(
         _MOBILE_OTP_VERIFIER,
         user_id=verified_user_id,
         auth_time=verified_at,
+        proof_marker=normalized_mobile,
     )
 
 
@@ -1330,14 +1350,6 @@ def begin_email_registration(
                 existing,
                 changes={"has_email": True},
             )
-            return {
-                "registration_status": "PENDING_OTP",
-                "next_step": "OTP_VERIFICATION_REQUIRED",
-                "otp_available": False,
-                "masked_email": mask_email_address(normalized_email),
-                "expires_at": expires_at,
-                "intent_token": plaintext_token,
-            }
 
         prior_intents = list(
             session.scalars(
@@ -1420,18 +1432,16 @@ def issue_email_registration_otp(
                 "Registration intent is invalid or expired.",
                 reason="INVALID_REGISTRATION_INTENT",
             )
-        existing = session.scalar(
-            select(UserAccount.id)
-            .where(UserAccount.verified_email == intent.email)
-            .limit(1)
+        # A contact already verified elsewhere takes the same path (challenge, cooldown,
+        # response); its code is never delivered, so it cannot create a second account.
+        deliverable = (
+            session.scalar(
+                select(UserAccount.id)
+                .where(UserAccount.verified_email == intent.email)
+                .limit(1)
+            )
+            is None
         )
-        if existing is not None:
-            return {
-                "status": "OTP_SENT",
-                "masked_email": mask_email_address(intent.email),
-                "expires_at": now + OTP_TTL,
-                "resend_available_at": now + OTP_RESEND_COOLDOWN,
-            }
         challenge, otp_code = begin_email_challenge(
             session,
             purpose="REGISTRATION",
@@ -1447,17 +1457,18 @@ def issue_email_registration_otp(
     assert challenge_id is not None and otp_code is not None
     delivery_err: Exception | None = None
     try:
-        delivery = email_adapter.send_otp(
-            email=target_email,
-            otp_code=otp_code,
-            purpose="REGISTRATION",
-            expires_in_seconds=int(OTP_TTL.total_seconds()),
-        )
-        if delivery.status != "SENT":
-            delivery_err = EmailDeliveryError(
-                "Unable to deliver verification code at this time.",
-                reason=delivery.status,
+        if deliverable:
+            delivery = email_adapter.send_otp(
+                email=target_email,
+                otp_code=otp_code,
+                purpose="REGISTRATION",
+                expires_in_seconds=int(OTP_TTL.total_seconds()),
             )
+            if delivery.status != "SENT":
+                delivery_err = EmailDeliveryError(
+                    "Unable to deliver verification code at this time.",
+                    reason=delivery.status,
+                )
     except Exception:
         delivery_err = EmailDeliveryError("Unable to deliver verification code at this time.")
 
@@ -1466,7 +1477,7 @@ def issue_email_registration_otp(
         if delivery_err is not None:
             if ch is not None:
                 ch.status = "EXPIRED"
-        elif ch is not None:
+        elif ch is not None and deliverable:
             intent_row = session.get(EmailRegistrationIntent, ch.registration_intent_id)
             if intent_row is not None:
                 intent_row.otp_challenge_id = ch.id
@@ -1722,6 +1733,7 @@ def authenticate_email_otp(
         _EMAIL_OTP_VERIFIER,
         user_id=verified_user_id,
         auth_time=verified_at,
+        proof_marker=normalized_email,
     )
 
 
@@ -1749,6 +1761,7 @@ def request_password_recovery(
     session: Session,
     *,
     identifier: str,
+    channel: str | None = None,
     email_adapter: EmailDeliveryAdapter | None = None,
     sms_adapter: SmsDeliveryAdapter | None = None,
 ) -> tuple[dict[str, str], PendingRecoveryDelivery | None]:
@@ -1763,6 +1776,14 @@ def request_password_recovery(
     if not isinstance(identifier, str) or not identifier.strip():
         raise InvalidInput("identifier is required.")
     raw = identifier.strip()
+    if channel not in (None, "EMAIL", "SMS"):
+        raise InvalidInput("channel must be EMAIL or SMS.")
+    requested = channel
+    # Provider availability is decided from the request alone, never from the account.
+    if requested == "EMAIL" and not isinstance(email_adapter, EmailDeliveryAdapter):
+        raise EmailDeliveryError("Email delivery provider is not configured.")
+    if requested == "SMS" and not isinstance(sms_adapter, SmsDeliveryAdapter):
+        raise SmsDeliveryError("SMS delivery provider is not configured.")
 
     lookup_kind: str | None = None
     normalized_id: str | None = None
@@ -1800,7 +1821,7 @@ def request_password_recovery(
 
     rec_id: int | None = None
     account_id: int | None = None
-    channel: str | None = None
+    channel = None
     target_destination: str | None = None
     plaintext_token: str | None = None
 
@@ -1853,10 +1874,16 @@ def request_password_recovery(
         if not has_password:
             return dict(_GENERIC_RECOVERY_RESPONSE), None
 
+        # AUTH-022: a verified email is independent of the number, so it is used even when
+        # SMS was asked for: a recycled number alone must not reset the password.
         if account.email_verified_at is not None and account.verified_email is not None:
             channel = "EMAIL"
             target_destination = account.verified_email
-        elif account.mobile_verified_at is not None and account.verified_mobile is not None:
+        elif (
+            requested != "EMAIL"
+            and account.mobile_verified_at is not None
+            and account.verified_mobile is not None
+        ):
             channel = "SMS"
             target_destination = account.verified_mobile
 
@@ -1925,6 +1952,14 @@ def dispatch_password_recovery_delivery(
     sms_adapter: SmsDeliveryAdapter | None = None,
 ) -> bool:
     """Deliver a committed recovery token; record the real outcome only internally."""
+    with service_transaction(session):
+        status = session.scalar(
+            select(PasswordRecoveryToken.status).where(
+                PasswordRecoveryToken.id == pending.recovery_id
+            )
+        )
+    if status != "PENDING":
+        return False
     ttl_seconds = int(PASSWORD_RECOVERY_TTL.total_seconds())
     delivered = False
     failure_reason = "EXCEPTION"
@@ -1983,6 +2018,7 @@ def reset_password_with_token(
     *,
     token: str,
     new_password: str,
+    notices: list[SecurityNotice] | None = None,
 ) -> None:
     """Verify a recovery token, enforce AUTH-010 password policy, update hash, and revoke sessions."""
     if not isinstance(token, str) or len(token.strip()) < 16:
@@ -2057,34 +2093,8 @@ def reset_password_with_token(
             rec.status = "CONSUMED"
             rec.consumed_at = now
 
-            other_pending = list(
-                session.scalars(
-                    select(PasswordRecoveryToken)
-                    .where(
-                        PasswordRecoveryToken.user_id == account.id,
-                        PasswordRecoveryToken.status == "PENDING",
-                        PasswordRecoveryToken.id != rec.id,
-                    )
-                    .with_for_update()
-                )
-            )
-            for other in other_pending:
-                other.status = "SUPERSEDED"
-
-            active_sessions = list(
-                session.scalars(
-                    select(AuthSession)
-                    .where(
-                        AuthSession.user_id == account.id,
-                        AuthSession.status == ACTIVE,
-                    )
-                    .with_for_update()
-                )
-            )
-            for auth_sess in active_sessions:
-                auth_sess.status = REVOKED
-                auth_sess.revoked_at = now
-                auth_sess.revocation_reason = "PASSWORD_RESET"
+            supersede_recovery_tokens(session, user_id=account.id)
+            revoked = end_sessions(session, user_id=account.id, reason="PASSWORD_RESET", now=now)
 
             platform_event(
                 session,
@@ -2093,8 +2103,11 @@ def reset_password_with_token(
                 credential,
                 changes={
                     "user_id": account.id,
-                    "sessions_revoked": len(active_sessions),
+                    "sessions_revoked": revoked,
                 },
+            )
+            queue_notices(
+                session, account, "PASSWORD_RESET", verified_destinations(account), notices
             )
 
     if expired_failure:
@@ -2104,28 +2117,8 @@ def reset_password_with_token(
         )
 
 
-REAUTH_WINDOW = timedelta(minutes=15)
-
-def reauth_evidence_at(auth_session: AuthSession) -> datetime:
-    """Latest persisted proof of a live credential check: login or explicit reauthentication."""
-    evidence = auth_session.issued_at
-    last = auth_session.last_reauthenticated_at
-    if last is not None and last > evidence:
-        evidence = last
-    return evidence
-
-
-def reauth_expires_at(auth_session: AuthSession) -> datetime:
-    return reauth_evidence_at(auth_session) + REAUTH_WINDOW
-
-
-def _has_fresh_reauth(auth_session: AuthSession, now: datetime) -> bool:
-    """True when credential proof (login, password or verified-contact OTP) is recent.
-
-    ``now`` must come from the database clock. Persisted evidence only: a session whose
-    latest proof is older than ``REAUTH_WINDOW`` never qualifies.
-    """
-    return reauth_expires_at(auth_session) > now
+# Says nothing about the other account, and is given only after control is proved.
+CONTACT_CONFLICT = "This contact cannot be linked to your account."
 
 
 @authority_operation
@@ -2135,6 +2128,7 @@ def initiate_contact_link(
     auth_session: AuthSession,
     channel: str,
     target: str,
+    replace: bool = False,
     email_adapter: EmailDeliveryAdapter | None = None,
     sms_adapter: SmsDeliveryAdapter | None = None,
 ) -> dict[str, Any]:
@@ -2161,11 +2155,6 @@ def initiate_contact_link(
 
     with service_transaction(session):
         now = session.scalar(select(UTC_NOW))
-        if not _has_fresh_reauth(auth_session, now):
-            raise AccessDenied(
-                "Fresh reauthentication is required before linking a contact.",
-                reason="REAUTHENTICATION_REQUIRED",
-            )
         account = session.scalar(
             select(UserAccount)
             .where(UserAccount.id == auth_session.user_id)
@@ -2182,24 +2171,22 @@ def initiate_contact_link(
             .limit(1)
         ) is not None:
             raise AccessDenied("Account is suspended.", reason="ACCOUNT_SUSPENDED")
+        require_fresh_reauth(
+            session,
+            auth_session,
+            now=now,
+            message="Fresh reauthentication is required before linking a contact.",
+        )
         account_id = account.id
+        current = account.verified_email if channel == "EMAIL" else account.verified_mobile
+        if replace and current == normalized:
+            raise Conflict("That contact is already verified on this account.")
 
         if channel == "EMAIL":
-            if account.email_verified_at is not None:
+            if account.email_verified_at is not None and not replace:
                 raise Conflict("A verified email address is already linked to this account.")
-            owner = session.scalar(
-                select(UserAccount.id).where(UserAccount.verified_email == normalized).limit(1)
-            )
-            if owner is not None:
-                raise Conflict("This email address is already associated with an account.")
-        else:
-            if account.mobile_verified_at is not None:
-                raise Conflict("A verified mobile number is already linked to this account.")
-            owner = session.scalar(
-                select(UserAccount.id).where(UserAccount.verified_mobile == normalized).limit(1)
-            )
-            if owner is not None:
-                raise Conflict("This mobile number is already associated with an account.")
+        elif account.mobile_verified_at is not None and not replace:
+            raise Conflict("A verified mobile number is already linked to this account.")
 
         prior = list(
             session.scalars(
@@ -2311,8 +2298,14 @@ def verify_contact_link(
     channel: str,
     target: str,
     otp_code: str,
+    replace: bool = False,
+    notices: list[SecurityNotice] | None = None,
 ) -> UserAccount:
-    """Verify contact-link OTP and atomically activate verified email or mobile on ``UserAccount``."""
+    """Verify contact-link OTP and atomically activate verified email or mobile on ``UserAccount``.
+
+    Replacing a verified contact also ends, in the same transaction, everything the old
+    contact could still be used for and every other session of the account (AUTH-022).
+    """
     if channel not in ("EMAIL", "SMS"):
         raise InvalidInput("channel must be EMAIL or SMS.")
     normalized = (
@@ -2335,6 +2328,13 @@ def verify_contact_link(
         )
         if account is None:
             raise AccessDenied("User account is inactive, suspended, or missing.")
+        require_fresh_reauth(
+            session,
+            auth_session,
+            now=now,
+            message="Fresh reauthentication is required before verifying a contact.",
+        )
+        previous = account.verified_email if channel == "EMAIL" else account.verified_mobile
 
         challenge = session.scalar(
             select(ContactLinkChallenge)
@@ -2369,37 +2369,50 @@ def verify_contact_link(
                 challenge.status = "LOCKED"
             failure_reason = "INVALID_OTP"
         else:
-            if channel == "EMAIL":
-                if account.email_verified_at is not None:
-                    raise Conflict("A verified email address is already linked to this account.")
-                owner = session.scalar(
-                    select(UserAccount.id).where(UserAccount.verified_email == normalized).limit(1)
-                )
-                if owner is not None:
-                    raise Conflict("This email address is already associated with an account.")
-                account.login_email = normalized
-                account.email_verified_at = now
-            else:
-                if account.mobile_verified_at is not None:
-                    raise Conflict("A verified mobile number is already linked to this account.")
-                owner = session.scalar(
-                    select(UserAccount.id).where(UserAccount.verified_mobile == normalized).limit(1)
-                )
-                if owner is not None:
-                    raise Conflict("This mobile number is already associated with an account.")
-                account.mobile_number = normalized
-                account.mobile_verified_at = now
-
+            contact = UserAccount.verified_email if channel == "EMAIL" else UserAccount.verified_mobile
+            verified_at = account.email_verified_at if channel == "EMAIL" else account.mobile_verified_at
+            if verified_at is not None and not replace:
+                name = "email address" if channel == "EMAIL" else "mobile number"
+                raise Conflict(f"A verified {name} is already linked to this account.")
             challenge.status = "CONSUMED"
             challenge.consumed_at = now
-            updated_account = account
-            platform_event(
-                session,
-                None,
-                f"user_account.{channel.lower()}_linked",
-                account,
-                changes={"user_id": account.id, "channel": channel},
-            )
+            if session.scalar(select(UserAccount.id).where(contact == normalized).limit(1)) is not None:
+                # Control is proved, so a conflict may be reported; the code is spent.
+                failure_reason = "CONTACT_CONFLICT"
+            else:
+                if channel == "EMAIL":
+                    account.login_email = normalized
+                    account.email_verified_at = now
+                else:
+                    account.mobile_number = normalized
+                    account.mobile_verified_at = now
+                session.flush()
+                session.refresh(account)
+                updated_account = account
+                changes: dict[str, Any] = {"user_id": account.id, "channel": channel}
+                if previous is not None:
+                    changes.update(
+                        _invalidate_after_contact_change(
+                            session, auth_session, channel=channel, previous=previous, now=now
+                        )
+                    )
+                platform_event(
+                    session,
+                    None,
+                    f"user_account.{channel.lower()}_"
+                    + ("linked" if previous is None else "replaced"),
+                    account,
+                    changes=changes,
+                )
+                former = [] if previous is None else [(channel, previous)]
+                queue_notices(
+                    session,
+                    account,
+                    f"{'EMAIL' if channel == 'EMAIL' else 'MOBILE'}_"
+                    + ("ADDED" if previous is None else "CHANGED"),
+                    former + verified_destinations(account),
+                    notices,
+                )
 
     if failure_reason is not None or updated_account is None:
         record_auth_security_event(
@@ -2411,14 +2424,122 @@ def verify_contact_link(
             actor_id=auth_session.user_id,
             category="CONTACT_LINK",
         )
+        if failure_reason == "CONTACT_CONFLICT":
+            raise Conflict(CONTACT_CONFLICT)
         raise AccessDenied("Invalid or expired verification code.", reason="INVALID_OTP")
     return updated_account
+
+
+def _invalidate_after_contact_change(
+    session: Session,
+    auth_session: AuthSession,
+    *,
+    channel: str,
+    previous: str,
+    now: datetime,
+) -> dict[str, int]:
+    """AUTH-022 AC-06, inside the change's own transaction."""
+    supersede_contact_challenges(
+        session, user_id=auth_session.user_id, channel=channel, target=previous
+    )
+    return {
+        "recovery_tokens_superseded": supersede_recovery_tokens(
+            session, user_id=auth_session.user_id
+        ),
+        "other_sessions_revoked": end_sessions(
+            session,
+            user_id=auth_session.user_id,
+            reason="CONTACT_CHANGED",
+            now=now,
+            keep_session_id=auth_session.id,
+        ),
+    }
+
+
+@authority_operation
+def remove_verified_contact(
+    session: Session,
+    *,
+    auth_session: AuthSession,
+    channel: str,
+    notices: list[SecurityNotice] | None = None,
+) -> UserAccount:
+    """Remove a verified email or mobile, keeping the account able to sign in (AUTH-022/023)."""
+    if channel not in ("EMAIL", "SMS"):
+        raise InvalidInput("channel must be EMAIL or SMS.")
+    with service_transaction(session):
+        now = session.scalar(select(UTC_NOW))
+        account = _require_active_non_suspended_user(session, auth_session.user_id)
+        require_fresh_reauth(
+            session,
+            auth_session,
+            now=now,
+            message="Fresh reauthentication is required before removing a contact.",
+        )
+        previous = account.verified_email if channel == "EMAIL" else account.verified_mobile
+        if previous is None:
+            raise Conflict("There is no verified contact of that kind to remove.")
+        if channel == "EMAIL" and session.scalar(
+            select(PlatformOperator.id).where(PlatformOperator.user_id == account.id).limit(1)
+        ) is not None:
+            raise CodedConflict(
+                "A platform operator must keep a verified email address.",
+                reason="OPERATOR_EMAIL_REQUIRED",
+            )
+        other = account.verified_mobile if channel == "EMAIL" else account.verified_email
+        username_login = account.username is not None and session.scalar(
+            select(PasswordCredential.id).where(PasswordCredential.user_id == account.id).limit(1)
+        ) is not None
+        external = session.scalar(
+            select(ExternalIdentity.id)
+            .where(ExternalIdentity.user_id == account.id, ExternalIdentity.status == ACTIVE)
+            .limit(1)
+        )
+        if other is None and not username_login and external is None:
+            raise CodedConflict(
+                "Removing this contact would leave no way to sign in. Add and verify another "
+                "contact, or set up a username and password, first.",
+                reason="CONTACT_REMOVAL_WOULD_LOCK_OUT",
+            )
+        if channel == "EMAIL":
+            account.login_email = None
+            account.email_verified_at = None
+        else:
+            account.mobile_number = None
+            account.mobile_verified_at = None
+        session.flush()
+        session.refresh(account)
+        changes: dict[str, Any] = {"user_id": account.id, "channel": channel}
+        changes.update(
+            _invalidate_after_contact_change(
+                session, auth_session, channel=channel, previous=previous, now=now
+            )
+        )
+        platform_event(
+            session,
+            None,
+            f"user_account.{channel.lower()}_removed",
+            account,
+            changes=changes,
+        )
+        queue_notices(
+            session,
+            account,
+            "EMAIL_REMOVED" if channel == "EMAIL" else "MOBILE_REMOVED",
+            [(channel, previous)] + verified_destinations(account),
+            notices,
+        )
+    return account
 
 
 def get_contact_link_status(session: Session, *, auth_session: AuthSession) -> dict[str, Any]:
     """Return masked verified contact status for ``auth_session.user_id``."""
     account = get_user_account(session, auth_session.user_id)
+    has_password = session.scalar(
+        select(PasswordCredential.id).where(PasswordCredential.user_id == account.id).limit(1)
+    )
     return {
+        "has_password": has_password is not None,
         "has_verified_email": account.email_verified_at is not None,
         "masked_email": (
             mask_email_address(account.login_email)
@@ -2451,33 +2572,29 @@ def _require_active_non_suspended_user(session: Session, user_id: int) -> UserAc
     return account
 
 
-@authority_operation
-def issue_reauth_otp(
+def _issue_session_code(
     session: Session,
     *,
     auth_session: AuthSession,
     channel: str,
+    purpose: str,
 ) -> tuple[dict[str, Any], PendingOtpDelivery]:
-    """Send a one-time code to the account's own *verified* email or mobile for reauthentication.
+    """A code for one session and one purpose, sent to the account's own verified contact.
 
-    For accounts that cannot use a password (OTP-only accounts). The destination is never
-    taken from the client. Returns the public body and the delivery to run after the response.
+    The destination is never taken from the client.
     """
     if channel not in ("EMAIL", "SMS"):
         raise InvalidInput("channel must be EMAIL or SMS.")
     with service_transaction(session):
         account = _require_active_non_suspended_user(session, auth_session.user_id)
         now = session.scalar(select(UTC_NOW))
-        live = session.scalar(
-            select(AuthSession.id).where(
-                AuthSession.id == auth_session.id,
-                AuthSession.status == ACTIVE,
-                AuthSession.expires_at > now,
-            )
-        )
-        if live is None:
-            raise AccessDenied("Session is not active.", reason="SESSION_INACTIVE")
+        live = require_live_session(session, auth_session, now=now)
         if channel == "SMS":
+            if has_independent_credential(session, account):
+                raise AccessDenied(
+                    "Confirm with your password or a code sent to your verified email.",
+                    reason="STRONGER_PROOF_REQUIRED",
+                )
             target = account.verified_mobile
             masked = mask_mobile_number(target) if target else None
         else:
@@ -2490,11 +2607,19 @@ def issue_reauth_otp(
             )
         if channel == "SMS":
             challenge, code = begin_mobile_challenge(
-                session, purpose="LOGIN", mobile_number=target, user_id=account.id
+                session,
+                purpose=purpose,
+                mobile_number=target,
+                user_id=account.id,
+                session_id=live.id,
             )
         else:
             challenge, code = begin_email_challenge(
-                session, purpose="LOGIN", email=target, user_id=account.id
+                session,
+                purpose=purpose,
+                email=target,
+                user_id=account.id,
+                session_id=live.id,
             )
         pending = PendingOtpDelivery(
             channel=channel,
@@ -2502,6 +2627,7 @@ def issue_reauth_otp(
             account_id=account.id,
             target=target,
             otp_code=code,
+            purpose=purpose,
         )
         body = {
             "status": "OTP_REQUESTED",
@@ -2511,6 +2637,67 @@ def issue_reauth_otp(
             "resend_available_at": challenge.resend_available_at,
         }
     return body, pending
+
+
+@authority_operation
+def issue_reauth_otp(
+    session: Session,
+    *,
+    auth_session: AuthSession,
+    channel: str,
+) -> tuple[dict[str, Any], PendingOtpDelivery]:
+    """Send a reauthentication code; returns the public body and the pending delivery."""
+    return _issue_session_code(
+        session, auth_session=auth_session, channel=channel, purpose="REAUTH"
+    )
+
+
+@authority_operation
+def issue_password_change_otp(
+    session: Session,
+    *,
+    auth_session: AuthSession,
+    channel: str,
+) -> tuple[dict[str, Any], PendingOtpDelivery]:
+    """Send a code that can authorize one password change from this session."""
+    with service_transaction(session):
+        configured = session.scalar(
+            select(PasswordCredential.id)
+            .where(PasswordCredential.user_id == auth_session.user_id)
+            .limit(1)
+        )
+    if configured is None:
+        raise Conflict("This account does not have a password credential configured.")
+    return _issue_session_code(
+        session, auth_session=auth_session, channel=channel, purpose="PASSWORD_CHANGE"
+    )
+
+
+def _consume_session_code(
+    session: Session,
+    *,
+    account: UserAccount,
+    session_id: int,
+    channel: str,
+    purpose: str,
+    otp_code: str,
+) -> str | None:
+    """Consume a session-bound code inside the caller tx; returns a failure reason or None."""
+    target = account.verified_mobile if channel == "SMS" else account.verified_email
+    if not target:
+        return "REAUTH_CONTACT_UNAVAILABLE"
+    if channel == "SMS" and has_independent_credential(session, account):
+        return "STRONGER_PROOF_REQUIRED"
+    bound = {"purpose": purpose, "user_id": account.id, "session_id": session_id}
+    if channel == "SMS":
+        matched, _ = attempt_challenge_verification(
+            session, mobile_number=target, otp_code=otp_code.strip(), **bound
+        )
+    else:
+        matched, _ = attempt_email_challenge_verification(
+            session, email=target, otp_code=otp_code.strip(), **bound
+        )
+    return None if matched else "INVALID_OTP"
 
 
 @authority_operation
@@ -2551,27 +2738,18 @@ def reauthenticate_session(
             raise AccessDenied("Session is not active.", reason="SESSION_INACTIVE")
 
         if use_otp:
-            assert otp_code is not None
-            if otp_channel == "SMS":
-                target = account.verified_mobile
-            else:
-                target = account.verified_email
-            if not target:
-                failed_reason = "REAUTH_CONTACT_UNAVAILABLE"
-            else:
-                if otp_channel == "SMS":
-                    matched, challenge = attempt_challenge_verification(
-                        session, purpose="LOGIN", mobile_number=target, otp_code=otp_code.strip()
-                    )
-                else:
-                    matched, challenge = attempt_email_challenge_verification(
-                        session, purpose="LOGIN", email=target, otp_code=otp_code.strip()
-                    )
-                if matched and challenge is not None and challenge.user_id == account.id:
-                    sess.last_reauthenticated_at = now
-                    updated_session = sess
-                else:
-                    failed_reason = "INVALID_OTP"
+            assert otp_code is not None and otp_channel is not None
+            failed_reason = _consume_session_code(
+                session,
+                account=account,
+                session_id=sess.id,
+                channel=otp_channel,
+                purpose="REAUTH",
+                otp_code=otp_code,
+            )
+            if failed_reason is None:
+                sess.last_reauthenticated_at = now
+                updated_session = sess
         else:
             assert password is not None
             cred = session.scalar(
@@ -2625,16 +2803,26 @@ def change_authenticated_password(
     session: Session,
     *,
     auth_session: AuthSession,
-    current_password: str,
     new_password: str,
+    current_password: str | None = None,
+    otp_channel: str | None = None,
+    otp_code: str | None = None,
+    notices: list[SecurityNotice] | None = None,
 ) -> None:
-    """Change password for an authenticated user after verifying ``current_password``."""
+    """Change the password, proved by the current password or a ``PASSWORD_CHANGE`` code."""
     from app.authn.passwords import hash_password, validate_password, verify_password
+
+    use_otp = bool(otp_code) or bool(otp_channel)
+    if bool(current_password) == use_otp:
+        raise InvalidInput("Provide either current_password or an otp_channel with otp_code.")
+    if use_otp and (otp_channel not in ("EMAIL", "SMS") or not otp_code):
+        raise InvalidInput("otp_channel (EMAIL or SMS) and otp_code are both required.")
 
     failed_reason: str | None = None
     with service_transaction(session):
         now = session.scalar(select(UTC_NOW))
         account = _require_active_non_suspended_user(session, auth_session.user_id)
+        live = require_live_session(session, auth_session, now=now)
         cred = session.scalar(
             select(PasswordCredential)
             .where(PasswordCredential.user_id == account.id)
@@ -2642,54 +2830,43 @@ def change_authenticated_password(
         )
         if cred is None:
             raise Conflict("This account does not have a password credential configured.")
-        if not verify_password(cred.password_hash, current_password):
-            failed_reason = "INVALID_CURRENT_PASSWORD"
+        if use_otp:
+            assert otp_code is not None and otp_channel is not None
+            failed_reason = _consume_session_code(
+                session,
+                account=account,
+                session_id=live.id,
+                channel=otp_channel,
+                purpose="PASSWORD_CHANGE",
+                otp_code=otp_code,
+            )
         else:
+            assert current_password is not None
+            if not verify_password(cred.password_hash, current_password):
+                failed_reason = "INVALID_CURRENT_PASSWORD"
+        if failed_reason is None:
+            # A rejected new password rolls the whole transaction back, code included.
             validate_password(
                 new_password,
                 username=account.username,
                 first_name=account.first_name,
                 last_name=account.last_name,
                 email=account.login_email,
+                mobile_number=account.mobile_number,
             )
             cred.password_hash = hash_password(new_password)
-            sess = session.scalar(
-                select(AuthSession)
-                .where(AuthSession.id == auth_session.id, AuthSession.status == ACTIVE)
-                .with_for_update()
-            )
-            if sess is not None:
-                sess.last_reauthenticated_at = now
+            cred.algorithm = "argon2id"
+            cred.password_updated_at = now
+            live.last_reauthenticated_at = now
 
-            pending_tokens = list(
-                session.scalars(
-                    select(PasswordRecoveryToken)
-                    .where(
-                        PasswordRecoveryToken.user_id == account.id,
-                        PasswordRecoveryToken.status == "PENDING",
-                    )
-                    .with_for_update()
-                )
+            superseded = supersede_recovery_tokens(session, user_id=account.id)
+            revoked = end_sessions(
+                session,
+                user_id=account.id,
+                reason="PASSWORD_CHANGED",
+                now=now,
+                keep_session_id=live.id,
             )
-            for token_row in pending_tokens:
-                token_row.status = "SUPERSEDED"
-
-            others = list(
-                session.scalars(
-                    select(AuthSession)
-                    .where(
-                        AuthSession.user_id == account.id,
-                        AuthSession.status == ACTIVE,
-                        AuthSession.id != auth_session.id,
-                    )
-                    .with_for_update()
-                )
-            )
-            for other in others:
-                other.status = REVOKED
-                other.revoked_at = now
-                other.revocation_reason = "PASSWORD_CHANGED"
-
             platform_event(
                 session,
                 None,
@@ -2697,8 +2874,8 @@ def change_authenticated_password(
                 account,
                 changes={
                     "user_id": account.id,
-                    "other_sessions_revoked": len(others),
-                    "recovery_tokens_superseded": len(pending_tokens),
+                    "other_sessions_revoked": revoked,
+                    "recovery_tokens_superseded": superseded,
                 },
             )
             record_auth_security_event(
@@ -2709,6 +2886,9 @@ def change_authenticated_password(
                 actor_type="USER",
                 actor_id=account.id,
                 category="AUTH",
+            )
+            queue_notices(
+                session, account, "PASSWORD_CHANGED", verified_destinations(account), notices
             )
 
     if failed_reason is not None:
@@ -2721,7 +2901,12 @@ def change_authenticated_password(
             actor_id=auth_session.user_id,
             category="AUTH",
         )
-        raise AccessDenied("Current password is incorrect.", reason=failed_reason)
+        raise AccessDenied(
+            "Current password is incorrect."
+            if failed_reason == "INVALID_CURRENT_PASSWORD"
+            else "Invalid or expired verification code.",
+            reason=failed_reason,
+        )
 
 
 def list_user_sessions(
@@ -2784,8 +2969,19 @@ def revoke_user_session(
         )
         if target is None:
             raise NotFound("Session not found.")
+        if target.id != auth_session.id:
+            # AUTH-023: ending another session needs recent credential proof.
+            require_fresh_reauth(
+                session,
+                auth_session,
+                now=now,
+                message="Fresh reauthentication is required to end another session.",
+            )
+        else:
+            require_live_session(session, auth_session, now=now)
         if target.status != ACTIVE:
             return target, True
+        revoke_session_workspace_contexts(session, session_id=target.id)
         target.status = REVOKED
         target.revoked_at = now
         target.revocation_reason = "USER_REVOKED"

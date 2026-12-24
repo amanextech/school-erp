@@ -586,8 +586,8 @@ class GoverningPrincipalAppointIn(BaseModel):
 class AuthCallbackIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    credential: str = Field(min_length=1)
-    next: str | None = None
+    credential: str = Field(min_length=1, max_length=16384)
+    next: str | None = Field(default=None, max_length=2048)
 
 
 class UsernameLoginIn(BaseModel):
@@ -595,7 +595,7 @@ class UsernameLoginIn(BaseModel):
 
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=128)
-    next: str | None = None
+    next: str | None = Field(default=None, max_length=2048)
 
 
 class PasswordLoginIn(BaseModel):
@@ -611,7 +611,7 @@ class PasswordLoginIn(BaseModel):
     identifier_type: Literal["username", "email", "mobile"]
     identifier: str = Field(min_length=1, max_length=254)
     password: str = Field(min_length=1, max_length=128)
-    next: str | None = None
+    next: str | None = Field(default=None, max_length=2048)
 
 
 class AuthSessionOut(BaseModel):
@@ -687,7 +687,7 @@ class LogoutOut(BaseModel):
 class InvitationTokenIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    token: str = Field(min_length=1)
+    token: str = Field(min_length=1, max_length=512)
 
 
 class InvitationCheckOut(BaseModel):
@@ -830,7 +830,7 @@ class MobileLoginVerifyIn(BaseModel):
 
     mobile_number: str = Field(min_length=4, max_length=32)
     otp_code: str = Field(min_length=4, max_length=12)
-    next: str | None = None
+    next: str | None = Field(default=None, max_length=2048)
 
 
 class OtpChallengeOut(BaseModel):
@@ -915,7 +915,7 @@ class EmailLoginVerifyIn(BaseModel):
 
     email: str = Field(min_length=3, max_length=254)
     otp_code: str = Field(min_length=4, max_length=12)
-    next: str | None = None
+    next: str | None = Field(default=None, max_length=2048)
 
 
 class EmailOtpChallengeOut(BaseModel):
@@ -929,6 +929,8 @@ class PasswordForgotIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     identifier: str = Field(min_length=1, max_length=254)
+    # Which verified contact should receive the recovery message; default is email first.
+    channel: Literal["EMAIL", "SMS"] | None = None
 
 
 class PasswordForgotOut(BaseModel):
@@ -978,7 +980,10 @@ class ReauthOtpOut(BaseModel):
 class PasswordChangeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    current_password: str = Field(min_length=1, max_length=256)
+    # Exactly one proof: ``current_password``, or ``otp_channel`` with ``otp_code``.
+    current_password: str | None = Field(default=None, min_length=1, max_length=256)
+    otp_channel: Literal["EMAIL", "SMS"] | None = None
+    otp_code: str | None = Field(default=None, min_length=4, max_length=12)
     new_password: str = Field(min_length=1, max_length=256)
     new_password_confirmation: str = Field(min_length=1, max_length=256)
 
@@ -1015,12 +1020,16 @@ class ContactLinkEmailIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: str = Field(min_length=3, max_length=254)
+    # True to replace the already verified contact of this kind.
+    replace: bool = False
 
 
 class ContactLinkMobileIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mobile_number: str = Field(min_length=4, max_length=32)
+    # True to replace the already verified contact of this kind.
+    replace: bool = False
 
 
 class ContactLinkEmailVerifyIn(BaseModel):
@@ -1028,6 +1037,8 @@ class ContactLinkEmailVerifyIn(BaseModel):
 
     email: str = Field(min_length=3, max_length=254)
     otp_code: str = Field(min_length=4, max_length=12)
+    # True to replace the already verified contact of this kind.
+    replace: bool = False
 
 
 class ContactLinkMobileVerifyIn(BaseModel):
@@ -1035,6 +1046,8 @@ class ContactLinkMobileVerifyIn(BaseModel):
 
     mobile_number: str = Field(min_length=4, max_length=32)
     otp_code: str = Field(min_length=4, max_length=12)
+    # True to replace the already verified contact of this kind.
+    replace: bool = False
 
 
 class ContactLinkOtpOut(BaseModel):
@@ -1045,6 +1058,7 @@ class ContactLinkOtpOut(BaseModel):
 
 
 class ContactStatusOut(BaseModel):
+    has_password: bool = False
     has_verified_email: bool
     masked_email: str | None = None
     has_verified_mobile: bool

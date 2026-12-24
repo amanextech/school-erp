@@ -88,7 +88,19 @@
 
 - **`GROUP-B-LEGAL-AND-UX-001` (2026-12-11, Claude, focused):** Vitest `auth-journeys` and related **`119/119`** in total (new: confirmation once with the marker removed by `history.replaceState` and no router navigation; `next` kept; no notice on an ordinary visit; no password-next text). Production build against the synthetic mock API: institutional sign-out → `/` with the notice, reload without it; Platform sign-out → `/platform` with the notice, address cleaned, reload and fresh visit without it. Turnstile configuration untouched. Playwright `group-b` blocked (see [PLATFORM-ADMINISTRATION.md](PLATFORM-ADMINISTRATION.md) §I).
 
+## H1. `AUTH-BATCH-001` — `AUTH-022` to `AUTH-025` security controls (24 December 2026, developer-verified, not accepted)
+
+Database and Backend only; migration `0052` is **not** activated on `school_erp_dev` (still `0051`). Code in this state must not run against `0051`.
+
+- **`AUTH-022`:** verified contacts can be replaced (`replace: true`) or removed; either retires the old contact's codes and recovery tokens, revokes other sessions and workspace tokens, audits and queues security notices. Recovery accepts a chosen channel. Superseded codes and tokens are never sent.
+- **`AUTH-023`:** reauthentication and password-change codes have their own purposes, bound to account and session (`0052`). Ending another session and operator recovery reset need proof at most 15 minutes old.
+- **`AUTH-024`:** one session-cookie writer; `/callback` revokes a presented session; reset and revocation also end workspace tokens; a sign-in that races a password or contact change is refused.
+- **`AUTH-025`:** endpoint inventory with a coverage test, 16 KiB JSON-only auth bodies, cross-site refusal, rate limit on invitation checks, registration no longer reveals existing contacts.
+- **`AUTH-BATCH-001-R1` (approved corrections):** suspension ends sessions for good; step-up to lift a suspension and for recovery cases; SMS off in strict environments and never step-up or recovery proof over a stronger credential; contact conflicts reported only after proof of control. Administrator-assisted recovery is **not** implemented: the design is approved for `AUTH-034` (`DEC-AUTH-034-ASSISTED-RECOVERY`), and `AUTH-022` AC-07 stays outstanding until then. Report: `D:\\School-ERP\\Reports\\Authentication\\AUTH-BATCH-001-R1-REPORT.md`.
+- Matrix and inventory: [AUTHENTICATION-API-SECURITY.md](../AUTHENTICATION-API-SECURITY.md). Evidence and open decisions: `D:\School-ERP\Reports\Authentication\AUTH-BATCH-001-IMPLEMENTATION-REPORT.md`.
+
 ## I. Outstanding Gaps and Limitations
+- **`AUTH-BATCH-001` open items:** no recovery path for an account with no verified contact (`RISK-AUTH-002`); SMS limits to close before it is enabled (`RISK-AUTH-001`); Frontend has no replace/remove controls or reauthentication prompt on the sessions and operator pages; security notices have no live provider and no durable queue.
 - **DEFERRED — production email and SMS provider selection** (Product Owner, 10 December 2026): not selected or approved; production/staging OTP and recovery remain `503` by design until then.
 - **External identity providers:** no provider is configured and no IdP contract for trusting a provider-asserted verified email is approved; such a claim confers nothing (platform operators must verify the email in the app).
 - **Synthetic `.test` addresses:** `email_validator` rejects the reserved `.test` TLD, so contact verification and sign-in refuse `@….test` emails (bootstrap's email check accepts them). Synthetic data uses `@synthetic.example`. A product decision is needed only if `.test` addresses must be supported.

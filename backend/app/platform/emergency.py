@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.audit.denials import REFUSALS, guarded
 from app.audit.events import platform_event, security_change, tenant_event
+from app.authn.account_security import end_sessions, supersede_recovery_tokens
 from app.authz.access import lock_organization, resolve
 from app.authz.delegation_lapse import ending_lapsed
 from app.authz.context import AuthContext, PlatformContext
@@ -146,6 +147,11 @@ def _tell_organizations(
     )
 
 
+def _void_credentials(session: Session, user_id: int, reason: str, now) -> None:
+    end_sessions(session, user_id=user_id, reason=reason, now=now)
+    supersede_recovery_tokens(session, user_id=user_id)
+
+
 @authority_operation
 @guarded("emergency_suspension.create", errors=_RECORDED)
 def suspend(
@@ -197,6 +203,7 @@ def suspend(
         with ending_lapsed(session, context, expected):
             session.add(suspension)
             session.flush()
+        _void_credentials(session, user_id, "EMERGENCY_SUSPENSION", now)
         _tell_organizations(
             session,
             context,
@@ -282,6 +289,8 @@ def review(
             suspension.review_note = reason
             suspension.release_review_id = decision.id
             session.flush()
+            # Lifting restores eligibility to sign in, never an earlier session or link.
+            _void_credentials(session, user_id, "EMERGENCY_RELEASE", now)
         _tell_organizations(
             session,
             context,

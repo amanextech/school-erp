@@ -223,14 +223,19 @@ class MobileOtpChallenge(Tracked, Base):
             "status IN ('PENDING', 'CONSUMED', 'EXPIRED', 'SUPERSEDED', 'LOCKED')",
             name="status",
         ),
-        CheckConstraint("purpose IN ('REGISTRATION', 'LOGIN')", name="purpose"),
+        CheckConstraint(
+            "purpose IN ('REGISTRATION', 'LOGIN', 'REAUTH', 'PASSWORD_CHANGE')", name="purpose"
+        ),
         CheckConstraint("(status = 'CONSUMED') = (consumed_at IS NOT NULL)", name="consumed"),
         CheckConstraint("expires_at > created_at", name="period"),
         CheckConstraint("max_attempts BETWEEN 1 AND 10", name="max_attempts"),
         CheckConstraint("attempts_used <= max_attempts", name="attempts_bound"),
         CheckConstraint(
-            "(purpose = 'REGISTRATION' AND registration_intent_id IS NOT NULL AND user_id IS NULL)"
-            " OR (purpose = 'LOGIN' AND registration_intent_id IS NULL)",
+            "(purpose = 'REGISTRATION' AND registration_intent_id IS NOT NULL AND user_id IS NULL"
+            " AND session_id IS NULL)"
+            " OR (purpose = 'LOGIN' AND registration_intent_id IS NULL AND session_id IS NULL)"
+            " OR (purpose IN ('REAUTH', 'PASSWORD_CHANGE') AND registration_intent_id IS NULL"
+            " AND user_id IS NOT NULL AND session_id IS NOT NULL)",
             name="purpose_binding",
         ),
         CheckConstraint(
@@ -249,6 +254,8 @@ class MobileOtpChallenge(Tracked, Base):
     registration_intent_id: Mapped[int | None] = mapped_column(
         ID, ForeignKey("mobile_registration_intent.id")
     )
+    # Set only for REAUTH and PASSWORD_CHANGE codes: usable by that session alone.
+    session_id: Mapped[int | None] = mapped_column(ID, ForeignKey("auth_session.id"))
     otp_salt: Mapped[str] = mapped_column(String(64))
     otp_hmac: Mapped[bytes] = mapped_column(TOKEN_HASH)
     status: Mapped[str] = mapped_column(STATUS, default="PENDING")
@@ -312,14 +319,19 @@ class EmailOtpChallenge(Tracked, Base):
             "status IN ('PENDING', 'CONSUMED', 'EXPIRED', 'SUPERSEDED', 'LOCKED')",
             name="status",
         ),
-        CheckConstraint("purpose IN ('REGISTRATION', 'LOGIN')", name="purpose"),
+        CheckConstraint(
+            "purpose IN ('REGISTRATION', 'LOGIN', 'REAUTH', 'PASSWORD_CHANGE')", name="purpose"
+        ),
         CheckConstraint("(status = 'CONSUMED') = (consumed_at IS NOT NULL)", name="consumed"),
         CheckConstraint("expires_at > created_at", name="period"),
         CheckConstraint("max_attempts BETWEEN 1 AND 10", name="max_attempts"),
         CheckConstraint("attempts_used <= max_attempts", name="attempts_bound"),
         CheckConstraint(
-            "(purpose = 'REGISTRATION' AND registration_intent_id IS NOT NULL AND user_id IS NULL)"
-            " OR (purpose = 'LOGIN' AND registration_intent_id IS NULL)",
+            "(purpose = 'REGISTRATION' AND registration_intent_id IS NOT NULL AND user_id IS NULL"
+            " AND session_id IS NULL)"
+            " OR (purpose = 'LOGIN' AND registration_intent_id IS NULL AND session_id IS NULL)"
+            " OR (purpose IN ('REAUTH', 'PASSWORD_CHANGE') AND registration_intent_id IS NULL"
+            " AND user_id IS NOT NULL AND session_id IS NOT NULL)",
             name="purpose_binding",
         ),
         CheckConstraint(
@@ -338,6 +350,8 @@ class EmailOtpChallenge(Tracked, Base):
     registration_intent_id: Mapped[int | None] = mapped_column(
         ID, ForeignKey("email_registration_intent.id")
     )
+    # Set only for REAUTH and PASSWORD_CHANGE codes: usable by that session alone.
+    session_id: Mapped[int | None] = mapped_column(ID, ForeignKey("auth_session.id"))
     otp_salt: Mapped[str] = mapped_column(String(64))
     otp_hmac: Mapped[bytes] = mapped_column(TOKEN_HASH)
     status: Mapped[str] = mapped_column(STATUS, default="PENDING")
