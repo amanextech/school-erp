@@ -394,7 +394,10 @@ async function send<T>(
   const message =
     code === "CSRF_INVALID"
       ? "The security check failed, so nothing was changed. Reload the page and try again."
-      : (messageForCode(code) ??
+      : ((code === "CONFLICT" && kind === "conflict"
+          ? serverMessage(body)
+          : null) ??
+        messageForCode(code) ??
         (kind === "conflict" || kind === "invalid" ? serverMessage(body) : null) ??
         DEFAULT_MESSAGES[kind]);
   return {

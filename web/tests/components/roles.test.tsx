@@ -64,7 +64,7 @@ describe("Roles and permissions", () => {
     api.data.roles[1].row_version = 99;
     await userEvent.type(screen.getByLabelText("Role name"), " II");
     await userEvent.click(screen.getByRole("button", { name: "Save role" }));
-    expect(await screen.findByText(/conflicts with the current record/i)).toBeTruthy();
+    expect(await screen.findByText(/The record was changed by someone else/i)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Load the latest version" }));
     await vi.waitFor(() =>
       expect(screen.getByLabelText("Role name")).toHaveProperty("value", "Office Clerk"),
