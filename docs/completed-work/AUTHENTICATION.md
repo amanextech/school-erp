@@ -163,6 +163,10 @@ Database and Backend only. Candidate migration `0053`, not activated. Not commit
 
 **Deferred recommendations (not mandatory):** a cancelled recovery case stays on the person's page until discarded or expired; a signed-out operator invitation link loses its token at sign-in; no confirmation after accepting a mobile invitation; school-only staff see "No Trusts to show"; "Member N" labels; staff table scrolls sideways at 768px; keyboard and screen-reader audit.
 
+## H9. `MIG-AUTH-001` — `0052` and `0053` activated on `school_erp_dev` (25 December 2026)
+
+Activated after a verified backup, a restore check and a rehearsal on the restored copy. `school_erp_dev` is at `0053`; earlier sections saying it stays at `0051` describe their own date. 11 grant statements (39 privileges, `school_erp_authority` only, no `DELETE`) were added from `grant-definitions.ps1`. The only data change is the `account_recovery.manage` permission, held by the two protected system roles. Live email, SMS and assisted recovery remain unconfigured. Evidence: `D:\School-ERP\Reports\Authentication\MIG-AUTH-001-ACTIVATION-REPORT.md`.
+
 ## I. Outstanding Gaps and Limitations
 - **`AUTH-BATCH-001` open items:** no recovery path for an account with no verified contact (`RISK-AUTH-002`); SMS limits to close before it is enabled (`RISK-AUTH-001`); security notices have no live provider and no durable queue.
 - **DEFERRED — production email and SMS provider selection** (Product Owner, 10 December 2026): not selected or approved; production/staging OTP and recovery remain `503` by design until then.

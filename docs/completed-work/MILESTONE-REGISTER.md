@@ -524,3 +524,8 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 
 - Migration test cleanup (`L-1`), pnpm `12.30.1`, separate seeded account for the second browser spec. No application behaviour, migration or dependency change.
 - Evidence: `D:\School-ERP\Reports\Authentication\AUTH-FINAL-R1-REMEDIATION-REPORT.md`.
+
+## `MIG-AUTH-001` — Authentication migrations activated (25 December 2026)
+
+- `0052` and `0053` with their grants activated and verified on `school_erp_dev`; backups before and after, both restore-checked. No source or migration change.
+- Evidence: `D:\School-ERP\Reports\Authentication\MIG-AUTH-001-ACTIVATION-REPORT.md`.
