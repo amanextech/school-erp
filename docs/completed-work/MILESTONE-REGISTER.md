@@ -466,3 +466,10 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 - Developer verification: full Vitest `1,157/1,157` (also in UTC), `tsc`, ESLint, production build, API contract, browser `32/32`.
 - Backend (unchanged source), local run of the CI shards on disposable databases: partial. Four of six shards passed (2,324 tests, 0 failed); `application-4` was stopped part-way with no failure seen and `application-5` was not run, on the Product Owner's instruction to leave the database shards to GitHub. It is not a complete backend run.
 - Full CI and Recovery CI on the pushed commit are the remaining engineering gates.
+
+### `CI-REMEDIATION-001` and `SCH-014` acceptance (24 December 2026, Claude Code)
+
+- Full CI #6 (run `51568539805`, commit `3221484`) failed on attempt 1: one of 3,034 Backend database tests. The assertion that a refusal does not name the other student also read the random correlation ID, which happened to contain that student's number. Recovery CI #2 passed on the same commit.
+- Test-only correction (`fb962a4`): the correlation ID's format is checked separately and the rest of the response must be exactly the generic refusal. Reproduced before and verified after with a forced ID; file `16/16`.
+- Full CI #7 (run `51575368088`: 3,034 Backend database tests and 1,157 Frontend tests passed) and Recovery CI #3 (run `51575373296`) both succeeded on attempt 1 on commit `fb962a4`.
+- **The Product Owner accepted `SCH-014` as Completed; `RISK-SF-010` closed.** Evidence: Reports\School-Foundation\CI-REMEDIATION-001-REPORT.md.
