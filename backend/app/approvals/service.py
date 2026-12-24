@@ -313,6 +313,183 @@ def resolve_governing_rule(
     return RuleResolution(None, None, on, considered, evaluated_metrics=metrics)
 
 
+def rule_applies_on(rule: ApprovalPolicyRule, on: date) -> bool:
+    return rule.effective_from <= on and (rule.effective_to is None or rule.effective_to > on)
+
+
+def rule_is_displaced(
+    session: Session, rule: ApprovalPolicyRule, school_id: int | None, on: date
+) -> bool:
+    """True if a stronger rule with no threshold always governs instead of ``rule`` at this School
+    (``None``: Trust requests). Value-dependent displacement is judged per request."""
+    pinned = (rule.target_kind.upper(), rule.action_code.upper()) in PINNED_APPROVE_PERMISSIONS
+    peers = session.scalars(
+        select(ApprovalPolicyRule).where(
+            ApprovalPolicyRule.organization_id == rule.organization_id,
+            ApprovalPolicyRule.target_kind == rule.target_kind,
+            ApprovalPolicyRule.action_code == rule.action_code,
+            ApprovalPolicyRule.status == "ACTIVE",
+            *([] if pinned else [ApprovalPolicyRule.rule_code == rule.rule_code]),
+            or_(
+                ApprovalPolicyRule.scope_type == ScopeType.TENANT.value,
+                ApprovalPolicyRule.school_id == school_id,
+            ),
+        )
+    ).all()
+    return any(
+        peer.threshold_json is None
+        and rule_applies_on(peer, on)
+        and _TIER_RANK[rule_tier(peer)] < _TIER_RANK[rule_tier(rule)]
+        for peer in peers
+    )
+
+
+def rule_still_governs(session: Session, req: ApprovalRequest, *, lock: bool = False) -> bool:
+    """True if the request's own rule is still the one that governs it today."""
+    if req.policy_rule_id is None:
+        return False
+    pinned = (req.target_kind.upper(), req.requested_action.upper()) in PINNED_APPROVE_PERMISSIONS
+    metrics = None
+    if req.target_kind == "CAPACITY_PLAN" and req.target_id is not None:
+        from app.academics.planning_models import AcademicCapacityPlan
+
+        planned = session.scalar(
+            select(AcademicCapacityPlan.planned_capacity).where(
+                AcademicCapacityPlan.organization_id == req.organization_id,
+                AcademicCapacityPlan.school_id == req.school_id,
+                AcademicCapacityPlan.id == req.target_id,
+            )
+        )
+        if planned is not None:
+            metrics = {"planned_capacity": planned}
+    try:
+        governing = resolve_governing_rule(
+            session,
+            req.organization_id,
+            rule_code=None if pinned else req.request_type,
+            target_kind=req.target_kind,
+            action_code=req.requested_action,
+            scope=ScopeType(req.scope_type),
+            school_id=req.school_id,
+            metrics=metrics,
+        ).rule
+    except Conflict:  # ambiguous or unevaluable rules: nothing can be said to govern
+        return False
+    if governing is None or governing.id != req.policy_rule_id:
+        return False
+    if not lock:
+        return True
+    # A shared lock orders this decision against a concurrent retirement of the rule.
+    status = session.scalar(
+        select(ApprovalPolicyRule.status)
+        .where(ApprovalPolicyRule.id == req.policy_rule_id)
+        .with_for_update(read=True)
+    )
+    return status == ACTIVE
+
+
+def delegated_authority(session: Session, context: AuthContext, req: ApprovalRequest) -> int | None:
+    """The approval delegation under which the actor may act on ``req``, or ``None``.
+
+    Whether the rule still governs is asked separately (``rule_still_governs``).
+    """
+    if req.policy_rule_id is None or req.requested_by_user_id == context.actor_user_id:
+        return None
+    rule = session.get(ApprovalPolicyRule, req.policy_rule_id, populate_existing=True)
+    if rule is None or rule.status != ACTIVE or not rule.allow_delegation:
+        return None
+    from app.authz.delegations import find_valid_approval_delegation
+
+    return find_valid_approval_delegation(
+        session,
+        req.organization_id,
+        context.actor_user_id,
+        rule=rule,
+        school_id=req.school_id,
+        requester_user_id=req.requested_by_user_id,
+    )
+
+
+def _covered_by_delegation(session: Session, context: AuthContext, req: ApprovalRequest) -> bool:
+    """May the actor read ``req`` because a delegation lets them act on it (or did)?"""
+    if delegated_authority(session, context, req) is None:
+        return False
+    actionable = req.status == PENDING or (req.status == APPROVED and req.executed_at is None)
+    if actionable:
+        return rule_still_governs(session, req)
+    return req.decided_by_user_id == context.actor_user_id
+
+
+def _delegated_request_ids(session: Session, context: AuthContext, now: datetime) -> list[int]:
+    from app.authz.models import OrganizationMembership, PermissionDelegation
+
+    rule_ids = session.scalars(
+        select(PermissionDelegation.approval_policy_rule_id)
+        .join(
+            OrganizationMembership,
+            and_(
+                OrganizationMembership.organization_id == PermissionDelegation.organization_id,
+                OrganizationMembership.id == PermissionDelegation.recipient_membership_id,
+            ),
+        )
+        .where(
+            OrganizationMembership.organization_id == context.organization_id,
+            OrganizationMembership.user_id == context.actor_user_id,
+            PermissionDelegation.delegation_kind == "APPROVAL_AUTHORITY",
+            PermissionDelegation.status == ACTIVE,
+        )
+    ).all()
+    if not rule_ids:
+        return []
+    unexpired = or_(ApprovalRequest.expires_at.is_(None), ApprovalRequest.expires_at > now)
+    rows = session.scalars(
+        select(ApprovalRequest).where(
+            ApprovalRequest.organization_id == context.organization_id,
+            ApprovalRequest.policy_rule_id.in_(sorted(set(rule_ids))),
+            or_(
+                and_(ApprovalRequest.status == PENDING, unexpired),
+                and_(
+                    ApprovalRequest.status == APPROVED,
+                    ApprovalRequest.executed_at.is_(None),
+                    unexpired,
+                ),
+                ApprovalRequest.decided_by_user_id == context.actor_user_id,
+            ),
+        )
+    ).all()
+    return [
+        r.id
+        for r in rows
+        if _in_context_scope(r, context) and _covered_by_delegation(session, context, r)
+    ]
+
+
+def _may_decide(
+    session: Session,
+    context: AuthContext,
+    access,
+    req: ApprovalRequest,
+    now: datetime,
+    organization_active: bool,
+) -> bool:
+    """What ``decide_approval_request`` would allow now. A hint for screens; it authorizes nothing."""
+    if (
+        not organization_active
+        or effective_status(req, now) != PENDING
+        or req.requested_by_user_id == context.actor_user_id
+    ):
+        return False
+    if access.independent_allows(req.required_permission, req.school_id):
+        return True
+    return delegated_authority(session, context, req) is not None and rule_still_governs(session, req)
+
+
+def _organization_active(session: Session, organization_id: int) -> bool:
+    from app.organizations.models import Organization
+
+    return session.scalar(select(Organization.status).where(Organization.id == organization_id)) == ACTIVE
+
+
 @guarded("approval.request.create")
 def create_approval_request(
     session: Session,
@@ -616,19 +793,7 @@ def decide_approval_request(
             )
         delegation_id: int | None = None
         if not access.independent_allows(req.required_permission, req.school_id):
-            if req.policy_rule_id is not None:
-                from app.authz.delegations import find_valid_approval_delegation
-
-                rule = session.get(ApprovalPolicyRule, req.policy_rule_id, populate_existing=True)
-                if rule is not None and rule.status == "ACTIVE" and rule.allow_delegation:
-                    delegation_id = find_valid_approval_delegation(
-                        session,
-                        req.organization_id,
-                        context.actor_user_id,
-                        rule=rule,
-                        school_id=req.school_id,
-                        requester_user_id=req.requested_by_user_id,
-                    )
+            delegation_id = delegated_authority(session, context, req)
             if delegation_id is None:
                 access.independent_require(req.required_permission, req.school_id)
         if req.status != PENDING:
@@ -639,6 +804,8 @@ def decide_approval_request(
             _expire(session, context, req)
             expired_conflict = True
         else:
+            if delegation_id is not None and not rule_still_governs(session, req, lock=True):
+                raise Conflict("Governing approval policy changed; delegated approval is no longer valid.")
             req.status = decision
             req.decided_at = now
             req.decided_by_user_id = context.actor_user_id
@@ -808,7 +975,7 @@ def _in_context_scope(req: ApprovalRequest, context: AuthContext) -> bool:
     return True
 
 
-def _visible_to(access, context: AuthContext):
+def _visible_to(access, context: AuthContext, delegated_ids: list[int]):
     """SQL for "the caller may see this": their own requests (in active context), or ones they may approve."""
     if context.scope is ScopeType.SCHOOL:
         own_cond = and_(
@@ -823,6 +990,8 @@ def _visible_to(access, context: AuthContext):
     else:
         own_cond = ApprovalRequest.requested_by_user_id == context.actor_user_id
     conditions = [own_cond]
+    if delegated_ids:
+        conditions.append(ApprovalRequest.id.in_(delegated_ids))
     if access.tenant:
         conditions.append(ApprovalRequest.required_permission.in_(sorted(access.tenant)))
     for school, held in access.schools.items():
@@ -868,7 +1037,7 @@ def list_approval_requests(
     )
     where = [
         ApprovalRequest.organization_id == context.organization_id,
-        _visible_to(access, context),
+        _visible_to(access, context, _delegated_request_ids(session, context, now)),
     ]
     if status == PENDING:
         where.append(ApprovalRequest.status == PENDING)
@@ -890,8 +1059,10 @@ def list_approval_requests(
             .offset(offset)
         )
     )
+    active = _organization_active(session, context.organization_id)
     for row in rows:
         row.effective_status = effective_status(row, now)
+        row.may_decide = _may_decide(session, context, access, row, now, active)
     return rows, total
 
 
@@ -916,11 +1087,21 @@ def get_approval_request(
     req = session.scalar(query)
     if req is None or not _in_context_scope(req, context):
         raise NotFound("Approval request not found.")
-    if req.requested_by_user_id != context.actor_user_id and not access.allows(
-        req.required_permission, req.school_id
+    if (
+        req.requested_by_user_id != context.actor_user_id
+        and not access.allows(req.required_permission, req.school_id)
+        and not _covered_by_delegation(session, context, req)
     ):
         raise AccessDenied("Not permitted.")
-    req.effective_status = effective_status(req, session.scalar(select(UTC_NOW)))
+    now = session.scalar(select(UTC_NOW))
+    req.effective_status = effective_status(req, now)
+    req.may_decide = _may_decide(
+        session, context, access, req, now, _organization_active(session, req.organization_id)
+    )
+    if req.target_kind == "CAPACITY_PLAN":
+        from app.academics.planning_service import capacity_plan_decision
+
+        req.capacity_plan = capacity_plan_decision(session, context, req)
     history = list(
         session.scalars(
             select(ApprovalDecision)

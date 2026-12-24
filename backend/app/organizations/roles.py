@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.approvals.models import ApprovalPolicyRule
@@ -132,6 +132,16 @@ def list_permissions_for_user(
                 select(ApprovalPolicyRule.approve_permission).where(
                     ApprovalPolicyRule.organization_id == organization_id,
                     ApprovalPolicyRule.status == ACTIVE,
+                    *(
+                        []
+                        if school_id is None
+                        else [
+                            or_(
+                                ApprovalPolicyRule.scope_type == ScopeType.TENANT.value,
+                                ApprovalPolicyRule.school_id == school_id,
+                            )
+                        ]
+                    ),
                 )
             )
         )

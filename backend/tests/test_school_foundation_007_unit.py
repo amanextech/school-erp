@@ -134,7 +134,6 @@ APPROVED_PRINCIPAL_0044 = frozenset(
 
 EXCLUDED_FROM_PRINCIPAL = frozenset(
     {
-        "approval_policy.manage",
         "membership.manage",
         "school_lifecycle.manage",
         "student_consent.configure",
@@ -165,7 +164,8 @@ def test_permission_catalogue_and_principal_defaults_unchanged() -> None:
     # includes these. That supersedes this milestone's earlier "not in the Principal set".
     assert expected_new <= DEFAULT_PRINCIPAL_PERMISSIONS
     # Exact composition, not a count: any addition or removal needs an approved decision.
-    assert DEFAULT_PRINCIPAL_PERMISSIONS == APPROVED_PRINCIPAL_0044
+    # 0051 (SCH-014, Product Owner): the Principal also administers the School's approval rules.
+    assert DEFAULT_PRINCIPAL_PERMISSIONS == APPROVED_PRINCIPAL_0044 | {"approval_policy.manage"}
     assert DEFAULT_PRINCIPAL_PERMISSIONS.isdisjoint(EXCLUDED_FROM_PRINCIPAL)
 
     # Support-grantable permissions must never allow reading document bytes or mutating records.

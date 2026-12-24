@@ -28,11 +28,11 @@ DEFAULT_ROLE_TEMPLATES: tuple[RoleTemplateSpec, ...] = (
         display_name="School Principal",
         description=(
             "Comprehensive ordinary School and Student operational authority plus School-local "
-            "role and staff administration. Excludes Trust-only governance, approval policy "
-            "administration, unmasked government ID reveal, and consequential privacy approvals."
+            "role and staff administration, including the School's own approval rules. Excludes "
+            "Trust-only governance, unmasked government ID reveal, and consequential privacy approvals."
         ),
         scope_type="SCHOOL",
-        version=1,
+        version=2,
         permissions=DEFAULT_PRINCIPAL_PERMISSIONS,
     ),
     RoleTemplateSpec(

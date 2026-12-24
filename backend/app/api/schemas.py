@@ -361,6 +361,8 @@ class MemberOut(BaseModel):
     organization_id: int
     user_id: int
     login_email: str | None = None
+    first_name: str | None = None
+    last_name: str | None = None
     membership_status: str
     account_status: str
     joined_at: datetime | None = None
@@ -1134,6 +1136,14 @@ class ApprovalDecisionOut(BaseModel):
     created_at: datetime
 
 
+class CapacityPlanDecisionOut(BaseModel):
+    id: int
+    status: str
+    row_version: int
+    may_approve: bool
+    may_reject: bool
+
+
 class ApprovalRequestOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -1161,6 +1171,9 @@ class ApprovalRequestOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     row_version: int
+    # Server-calculated hints; null where not calculated. The decision is re-checked on submit.
+    may_decide: bool | None = None
+    capacity_plan: CapacityPlanDecisionOut | None = None
 
 
 class ApprovalRequestDetailOut(BaseModel):

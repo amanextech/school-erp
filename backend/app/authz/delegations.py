@@ -275,7 +275,28 @@ def _ineffective_reason(
         rule = session.get(ApprovalPolicyRule, row.approval_policy_rule_id)
         if rule is None or rule.status != ACTIVE or not rule.allow_delegation:
             return "APPROVAL_RULE_UNAVAILABLE"
+        # A School's rule is delegable only at that School, and only while it is in force.
+        if rule.scope_type == ScopeType.SCHOOL.value and school_id != rule.school_id:
+            return "APPROVAL_RULE_UNAVAILABLE"
+        if not _rule_in_force(session, rule, school_id or rule.school_id):
+            return "APPROVAL_RULE_UNAVAILABLE"
     return None
+
+
+def _rule_in_force(session: Session, rule: ApprovalPolicyRule, school_id: int | None) -> bool:
+    from app.approvals.service import rule_applies_on
+    from app.policies.service import _resolve_local_today
+
+    return rule_applies_on(rule, _resolve_local_today(session, rule.organization_id, school_id))
+
+
+def _rule_displaced_at(session: Session, rule_id: int, school_id: int | None) -> bool:
+    from app.approvals.service import rule_is_displaced
+    from app.policies.service import _resolve_local_today
+
+    rule = session.get(ApprovalPolicyRule, rule_id)
+    on = _resolve_local_today(session, rule.organization_id, school_id)
+    return rule_is_displaced(session, rule, school_id, on)
 
 
 def _independent_source_assignment(
@@ -354,7 +375,11 @@ def _recipient_denied(session: Session, row: PermissionDelegation, perm_code: st
 
 
 def _serialize(
-    session: Session, row: PermissionDelegation, perm_code: str, marks: Marks
+    session: Session,
+    row: PermissionDelegation,
+    perm_code: str,
+    marks: Marks,
+    viewing_school_id: int | None = None,
 ) -> dict[str, Any]:
     state = _lifecycle_state(row, marks)
     ineffective = None
@@ -362,6 +387,14 @@ def _serialize(
         ineffective = _ineffective_reason(session, row, perm_code, marks) or (
             "RECIPIENT_RESTRICTED" if _recipient_denied(session, row, perm_code) else None
         )
+        if (
+            ineffective is None
+            and row.delegation_kind == APPROVAL_AUTHORITY
+            and _rule_displaced_at(
+                session, row.approval_policy_rule_id, row.school_id or viewing_school_id
+            )
+        ):
+            ineffective = "APPROVAL_RULE_UNAVAILABLE"
         if ineffective is not None:
             state = "INEFFECTIVE"
     return {
@@ -548,7 +581,7 @@ def find_valid_approval_delegation(
 
 
 def _is_governed_approval_permission(
-    session: Session, organization_id: int, permission_code: str
+    session: Session, organization_id: int, permission_code: str, school_id: int | None = None
 ) -> bool:
     """True if ``permission_code`` is a governed approval/decision permission.
 
@@ -564,6 +597,17 @@ def _is_governed_approval_permission(
             ApprovalPolicyRule.organization_id == organization_id,
             ApprovalPolicyRule.status == ACTIVE,
             ApprovalPolicyRule.approve_permission == permission_code,
+            # One School's own rule never restricts delegation at another School.
+            *(
+                []
+                if school_id is None
+                else [
+                    or_(
+                        ApprovalPolicyRule.scope_type == ScopeType.TENANT.value,
+                        ApprovalPolicyRule.school_id == school_id,
+                    )
+                ]
+            ),
         )
         .limit(1)
     )
@@ -637,7 +681,7 @@ def grant_delegation(
 
         # Protected governance, approval-authority separation & permission-admin guards
         if delegation_kind in (GENERAL_PERMISSION, ACTING_AUTHORITY) and _is_governed_approval_permission(
-            session, org.id, permission_code
+            session, org.id, permission_code, target_school
         ):
             raise AccessDenied(
                 "Approval-governed permissions cannot be delegated via GENERAL_PERMISSION or "
@@ -694,6 +738,16 @@ def grant_delegation(
                 raise Conflict("Approval policy rule is not ACTIVE.")
             if not rule.allow_delegation:
                 raise Conflict("The governing approval policy rule does not permit delegation.")
+            if rule.scope_type == ScopeType.SCHOOL.value and (
+                scope_type != ScopeType.SCHOOL.value or target_school != rule.school_id
+            ):
+                raise Conflict("A School approval rule can only be delegated at its own School.")
+            from app.policies.service import _resolve_local_today
+
+            if rule.effective_to is not None and rule.effective_to <= _resolve_local_today(
+                session, org.id, target_school
+            ):
+                raise Conflict("Approval policy rule is no longer in force.")
             if rule.approve_permission != permission_code:
                 raise InvalidInput(
                     f"permission_code must match the rule's approve_permission ({rule.approve_permission!r})."
@@ -910,11 +964,30 @@ def list_delegations(
     if recipient_membership_id is not None:
         stmt = stmt.where(PermissionDelegation.recipient_membership_id == recipient_membership_id)
     if school_id is not None:
-        stmt = stmt.where(PermissionDelegation.school_id == school_id)
+        at_school = PermissionDelegation.school_id == school_id
+        if delegation_kind == APPROVAL_AUTHORITY:
+            # Unrevoked Trust-wide approval delegations reach this School too (filtered below).
+            at_school = or_(
+                at_school,
+                and_(
+                    PermissionDelegation.scope_type == ScopeType.TENANT.value,
+                    PermissionDelegation.status == ACTIVE,
+                ),
+            )
+        stmt = stmt.where(at_school)
     if not include_revoked:
         stmt = stmt.where(PermissionDelegation.status == ACTIVE)
     rows = session.execute(stmt.order_by(PermissionDelegation.id.desc())).all()
-    return [_serialize(session, r, code, marks) for r, code in rows]
+    out = []
+    for r, code in rows:
+        item = _serialize(session, r, code, marks, viewing_school_id=school_id)
+        if school_id is not None and r.school_id is None:
+            rule = session.get(ApprovalPolicyRule, r.approval_policy_rule_id)
+            applies = rule is not None and rule.scope_type == ScopeType.TENANT.value
+            if not applies or item["effective_state"] not in ("ACTIVE", "SCHEDULED"):
+                continue
+        out.append(item)
+    return out
 
 
 def list_authorization_audit(

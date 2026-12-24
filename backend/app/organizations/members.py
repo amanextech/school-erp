@@ -43,6 +43,8 @@ def _member_row(membership: OrganizationMembership, user: UserAccount) -> dict[s
         "organization_id": membership.organization_id,
         "user_id": user.id,
         "login_email": user.login_email,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
         "membership_status": membership.membership_status,
         "account_status": user.account_status,
         "joined_at": membership.joined_at,

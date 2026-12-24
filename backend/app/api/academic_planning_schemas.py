@@ -187,6 +187,9 @@ class AcademicCapacityPlanOut(BaseModel):
     approved_by_user_id: int | None = None
     approved_at: datetime | None = None
     row_version: int
+    # Server-calculated on the list only; the decision is re-checked on submit.
+    may_approve: bool | None = None
+    may_reject: bool | None = None
 
 
 class AcademicCapacityPlanListOut(BaseModel):

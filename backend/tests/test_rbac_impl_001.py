@@ -41,7 +41,7 @@ def test_0044_templates_seeded_and_valid(sessions: Sessions):
         for row in rows:
             assert row.is_product_template is True
             assert row.status == "ACTIVE"
-            assert row.version == 1
+            assert row.version == (2 if row.template_code == "SCHOOL_PRINCIPAL" else 1)
             perm_codes = set(
                 s.scalars(
                     select(Permission.code)
@@ -62,14 +62,15 @@ def test_0044_templates_seeded_and_valid(sessions: Sessions):
 def test_principal_template_matches_approved_deferred_decisions():
     perms = TEMPLATES_BY_CODE["SCHOOL_PRINCIPAL"].permissions
     assert perms == DEFAULT_PRINCIPAL_PERMISSIONS
-    assert len(perms) == 97
+    assert len(perms) == 98
     assert "academic_capacity.approve" in perms
     assert "role.manage" in perms
     assert "role.assign" in perms
     assert "school.administer" in perms
     assert "membership.remove_school" in perms
     assert "student_sensitive.view" in perms
-    assert "approval_policy.manage" not in perms
+    # SCH-014 (Product Owner, 24 December 2026): own-School approval rules.
+    assert "approval_policy.manage" in perms
     assert "student_government_id.reveal" not in perms
     assert "student_privacy.approve" not in perms
     assert "membership.manage" not in perms
@@ -167,7 +168,7 @@ def test_copy_from_template_and_existing_role_with_provenance(sessions: Sessions
         school_id=school_a.id,
     )
     assert copied.template_code == "SCHOOL_PRINCIPAL"
-    assert copied.source_template_version == 1
+    assert copied.source_template_version == 2
     assert copied.source_role_id is None
     assert copied.scope_type == "SCHOOL"
     assert copied.school_id == school_a.id

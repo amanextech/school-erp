@@ -224,16 +224,16 @@ Using a grant (verified in the browser acceptance run, FOUNDATION-CLOSURE-002): 
 
 ### 7. Approvals (F-02, F-03, F-05)
 
-The server decides who may create and approve each request type. **The production registry currently has no approved types**, so `GET /organizations/{id}/approvals/types` returns `{items: [], total: 0}` and creating a request returns `422` until the Product Owner approves types (Admissions/Student/Fees policies are not invented here). Build the UI against the types endpoint, not hard-coded type names.
+The server decides who may create and approve each request type. **The production registry currently has no approved types**, so `GET /organizations/{id}/approvals/types` returns `{items: [], total: 0}` (Admissions/Student/Fees policies are not invented here). `POST .../approvals` also accepts, as `request_type`, the `rule_code` of an active configured approval rule that governs the request; any other value returns `422`. Capacity plans raise their own request when submitted.
 
 | Method / path | Notes |
 |---|---|
 | `GET .../approvals/types` | `{request_type, description, target_kinds, actions, scopes, default_validity_seconds?...}` per registered type. |
 | `POST .../approvals` | Body `{request_type, target_kind, target_id?, requested_action, reason, scope_type, school_id?, payload?, expires_at?}`. **`required_permission` is no longer accepted** (`422`); the approver permission comes from the registry and is returned in the response. Requires the type's create permission. `expires_at` defaults to the policy default and is capped. |
-| `GET .../approvals` | `?status=PENDING\|APPROVED\|REJECTED\|CANCELLED\|EXPIRED&school_id=&limit=&offset=`. Visible to the requester, holders of the approving permission (organization-wide or for that school). A caller with no authority gets `403`. |
+| `GET .../approvals` | `?status=PENDING\|APPROVED\|REJECTED\|CANCELLED\|EXPIRED&school_id=&limit=&offset=`. Visible to the requester, holders of the approving permission (organization-wide or for that school), and the recipient of an approval delegation that covers the request. A caller with no authority gets `403`. |
 | `GET .../approvals/{id}` | Request plus append-only `history`. |
-| `POST .../approvals/{id}/approve`, `/reject` | `{remarks?}`. Requester cannot decide own request. Needs the approving permission at the request's scope. |
-| `POST .../approvals/{id}/cancel` | Requester only. |
+| `POST .../approvals/{id}/approve`, `/reject` | `{remarks?}`. Requester cannot decide own request (`403 SELF_APPROVAL_FORBIDDEN`). Needs the approving permission at the request's scope, or an approval delegation under the request's rule; `409` when that rule no longer governs a delegated decision. |
+| `POST .../approvals/{id}/cancel` | The requester, or a holder of the approving permission (not a delegate). `PENDING` only. This is how a requester withdraws: a linked capacity plan returns to `DRAFT`. |
 
 Lifecycle: `PENDING -> APPROVED \| REJECTED \| CANCELLED \| EXPIRED`; an approved request may be marked executed exactly once by the owning module (backend-internal, not an HTTP route). A `PENDING` request past `expires_at` is **reported as `EXPIRED`** and cannot be decided, cancelled or executed; an expired approval cannot be executed. Decisions, cancellation and execution are refused (`409`) while the organization is inactive. Concurrent decisions: exactly one wins, the rest get `409`.
 
@@ -424,6 +424,15 @@ Pending Frontend work (not implemented in Backend-only passes): Campus managemen
 - `GET /api/v1/organizations/{organization_id}/approval-policy-rules`, `POST .../approval-policy-rules`, `POST .../approval-policy-rules/{rule_id}/activate`, `POST .../approval-policy-rules/{rule_id}/retire` (`policy.view` / `approval_policy.manage`)
   - **`0036` candidate (`SCH-014`, decision `004-D-04`).** Create accepts `is_mandatory` (default `false`; **Trust (`TENANT`) rules only**, otherwise `422`); responses carry `is_mandatory`. The designation is set at creation and cannot be edited. A mandatory Trust rule governs over every School rule with the same `rule_code`: a School rule that overlaps an active mandatory rule is refused at creation and activation (`409`), and one activated before the mandatory rule is displaced, not changed, while it is in force. Precedence, strongest first: mandatory Trust rule, School rule, ordinary Trust rule; then later `effective_from`, then higher id. A School administrator cannot create, activate or retire Trust rules (`403`).
   - `GET .../approval-policy-rules/resolve?rule_code=&target_kind=&action_code=&school_id=&as_of=` (`policy.view`; School workspaces see only their own School): read-only preview returning `governing_tier`, `governing_rule` and every `considered` rule, strongest first. `as_of` defaults to the School's local date.
+  - **`SCH-014` delegated journey (24 December 2026).**
+    - The School Principal template (version 2) holds `approval_policy.manage` for its own School. Migration `0051` (candidate) adds it to roles copied from the template; a role assigned Trust-wide is left unchanged.
+    - `GET .../approvals` and `.../approvals/{id}` return `may_decide`. `.../approvals/{id}` returns `capacity_plan` `{id, status, row_version, may_approve, may_reject}` for a capacity plan request, so a delegate needs no academic read access. `GET S/capacity-plans` returns `may_approve` and `may_reject`. All are `null` where not calculated, and are hints: every decision is checked again.
+    - Deciding a capacity request and finalizing the plan remain two steps: `POST .../approvals/{id}/approve`, then `POST S/capacity-plans/{plan_id}/approve`. `reject` on the plan is one step and is refused to the requester (`403 SELF_APPROVAL_FORBIDDEN`).
+    - A delegated decide, finalize or plan `reject` rechecks that the request's rule still governs, and is ordered against retirement of that rule (`409`). Recovery: reload the request; `may_approve` and `may_reject` say what is still possible. An approval that expired before finalizing cannot be finalized or cancelled: another approver rejects the plan, and it is planned again.
+    - A delegation of a School rule must be `SCHOOL` scope at that School (`409`), and an ended rule cannot be delegated (`409`). It reports `INEFFECTIVE` / `APPROVAL_RULE_UNAVAILABLE` while its rule is retired, not yet in force, ended, or always displaced by a stronger rule. Displacement by a threshold rule depends on the plan and is refused per request.
+    - `GET .../approval-delegations?school_id=` also returns unrevoked Trust-wide delegations of Trust rules that are scheduled or active at that School.
+    - A School's own rule treats its `approve_permission` as governed for general and acting delegation at that School only (Trust-wide delegation still considers every rule).
+    - `GET .../members` items carry `first_name` and `last_name` (nullable).
   - Approval requests (`ApprovalRequestOut`) carry `policy_rule_id`, the configured rule that governed the request when it was made (`null` for requests made before `0036` or under a registered server policy). A request keeps the permission and rule it was made with; later configuration never re-decides it.
 
 ---

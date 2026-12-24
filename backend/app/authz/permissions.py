@@ -222,7 +222,7 @@ def describe_permission(code: str, governed_by_rule: frozenset[str] = frozenset(
 
 # Single authoritative default operational permission bundle for the SCHOOL_PRINCIPAL template
 # (RBAC-006 / RBAC-007, reconciled under RBAC-IMPL-001-R2). Excludes Trust-only permissions,
-# approval_policy.manage, membership.manage, school_lifecycle.manage, student_government_id.reveal,
+# membership.manage, school_lifecycle.manage, student_government_id.reveal,
 # student_privacy.approve, student_sensitive.manage, student_consent.configure,
 # student_retention.approve, and student_exchange.use. Retains student_sensitive.view.
 DEFAULT_PRINCIPAL_PERMISSIONS: frozenset[str] = frozenset(
@@ -241,6 +241,8 @@ DEFAULT_PRINCIPAL_PERMISSIONS: frozenset[str] = frozenset(
         "academic_capacity.approve",
         "policy.view",
         "policy.manage",
+        # Own-School approval rules only: a School grant never reaches Trust rules (SCH-014).
+        "approval_policy.manage",
         "membership.view",
         "membership.invite_school",
         "membership.remove_school",

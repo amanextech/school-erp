@@ -1007,6 +1007,28 @@
       "title": "Id",
       "type": "integer"
      },
+     "may_approve": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "May Approve"
+     },
+     "may_reject": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "May Reject"
+     },
      "organization_id": {
       "title": "Organization Id",
       "type": "integer"
@@ -6494,6 +6516,16 @@
    },
    "ApprovalRequestOut": {
     "properties": {
+     "capacity_plan": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/CapacityPlanDecisionOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "correlation_id": {
       "title": "Correlation Id",
       "type": "string"
@@ -6575,6 +6607,17 @@
      "id": {
       "title": "Id",
       "type": "integer"
+     },
+     "may_decide": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "May Decide"
      },
      "organization_id": {
       "title": "Organization Id",
@@ -9995,6 +10038,39 @@
      "policy"
     ],
     "title": "CapacityOut",
+    "type": "object"
+   },
+   "CapacityPlanDecisionOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "may_approve": {
+      "title": "May Approve",
+      "type": "boolean"
+     },
+     "may_reject": {
+      "title": "May Reject",
+      "type": "boolean"
+     },
+     "row_version": {
+      "title": "Row Version",
+      "type": "integer"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "status",
+     "row_version",
+     "may_approve",
+     "may_reject"
+    ],
+    "title": "CapacityPlanDecisionOut",
     "type": "object"
    },
    "CapacityResolutionOut": {
@@ -42205,6 +42281,17 @@
       "title": "Created At",
       "type": "string"
      },
+     "first_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "First Name"
+     },
      "joined_at": {
       "anyOf": [
        {
@@ -42216,6 +42303,17 @@
        }
       ],
       "title": "Joined At"
+     },
+     "last_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Name"
      },
      "login_email": {
       "anyOf": [

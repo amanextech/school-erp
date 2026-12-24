@@ -24,9 +24,8 @@ def test_new_permissions_and_principal_defaults() -> None:
     }
     assert expected.issubset(PERMISSIONS)
     assert len(PERMISSIONS) >= 29
-    # RBAC-IMPL-001-R2 (activated at 0044): approval policy administration is not a Principal default.
-    assert expected - {"approval_policy.manage"} <= DEFAULT_PRINCIPAL_PERMISSIONS
-    assert "approval_policy.manage" not in DEFAULT_PRINCIPAL_PERMISSIONS
+    # SCH-014 (Product Owner, 24 December 2026): a Principal administers own-School approval rules.
+    assert expected <= DEFAULT_PRINCIPAL_PERMISSIONS
     assert "policy.view" in SUPPORT_GRANTABLE
 
 

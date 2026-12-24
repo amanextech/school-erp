@@ -42,6 +42,7 @@ from app.approvals.service import (
     effective_status,
     record_execution,
     resolve_governing_rule,
+    rule_still_governs,
 )
 from app.audit.events import tenant_event
 from app.authz.access import lock_organization, resolve
@@ -1168,7 +1169,99 @@ def list_capacity_plans(
         stmt = stmt.where(AcademicCapacityPlan.academic_year_id.not_in(_hidden))
     if not include_history:
         stmt = stmt.where(AcademicCapacityPlan.status.in_((DRAFT, PENDING_APPROVAL, APPROVED)))
-    return list(session.scalars(stmt.order_by(AcademicCapacityPlan.id)).all())
+    rows = list(session.scalars(stmt.order_by(AcademicCapacityPlan.id)).all())
+    for row in rows:
+        row.may_approve, row.may_reject = capacity_plan_capabilities(session, ctx, row)
+    return rows
+
+
+def capacity_plan_capabilities(
+    session: Session, ctx: AuthContext, row: AcademicCapacityPlan
+) -> tuple[bool, bool]:
+    """(may_approve, may_reject) as ``approve_/reject_capacity_plan`` would judge them now.
+
+    A hint for screens; both operations check everything again.
+    """
+    from app.approvals.service import delegated_authority
+
+    if row.status not in (DRAFT, PENDING_APPROVAL):
+        return False, False
+    school = _require_school(session, row.organization_id, row.school_id, require_active=False)
+    if school.status != ACTIVE:
+        return False, False
+    independent = resolve(session, ctx).independent_allows("academic_capacity.approve", row.school_id)
+    req = None
+    if row.approval_request_id is not None:
+        req = session.scalar(
+            select(ApprovalRequest).where(
+                ApprovalRequest.organization_id == row.organization_id,
+                ApprovalRequest.school_id == row.school_id,
+                ApprovalRequest.id == row.approval_request_id,
+            )
+        )
+    delegated = (
+        not independent and req is not None and delegated_authority(session, ctx, req) is not None
+    )
+    if not (independent or delegated):
+        return False, False
+
+    org = session.get(Organization, row.organization_id)
+    today = local_date_for_timezone(school.timezone or (org.timezone if org is not None else "Asia/Kolkata"))
+    rule, usable = None, True
+    try:
+        rule = _active_capacity_approval_rule(
+            session, row.organization_id, row.school_id, today, planned_capacity=row.planned_capacity
+        )
+        if rule is not None:
+            assert_rule_supported(rule)
+    except Conflict:
+        usable = False
+    current = not delegated or (usable and (rule is None or req.policy_rule_id == rule.id))
+    own = req is not None and req.requested_by_user_id == ctx.actor_user_id
+
+    if not usable:
+        may_approve = False
+    elif rule is None and row.approval_request_id is None:
+        may_approve = independent
+    else:
+        now = session.scalar(select(UTC_NOW))
+        may_approve = (
+            req is not None
+            and current
+            and not own
+            and req.status == APPROVED
+            and req.executed_at is None
+            and (req.expires_at is None or req.expires_at > now)
+            and req.target_id == row.id
+            and isinstance(req.payload_json, dict)
+            and req.payload_json.get("revision_number") == row.revision_number
+        )
+    may_reject = row.status == PENDING_APPROVAL and current and not own
+    return may_approve, may_reject
+
+
+def capacity_plan_decision(
+    session: Session, ctx: AuthContext, req: ApprovalRequest
+) -> dict[str, Any] | None:
+    """What a reader of ``req`` needs to finalize or reject its plan without academic read access."""
+    row = session.scalar(
+        select(AcademicCapacityPlan).where(
+            AcademicCapacityPlan.organization_id == req.organization_id,
+            AcademicCapacityPlan.school_id == req.school_id,
+            AcademicCapacityPlan.id == req.target_id,
+            AcademicCapacityPlan.approval_request_id == req.id,
+        )
+    )
+    if row is None:
+        return None
+    may_approve, may_reject = capacity_plan_capabilities(session, ctx, row)
+    return {
+        "id": row.id,
+        "status": row.status,
+        "row_version": row.row_version,
+        "may_approve": may_approve,
+        "may_reject": may_reject,
+    }
 
 
 def create_capacity_plan(
@@ -1580,10 +1673,13 @@ def approve_capacity_plan(
         if req.expires_at is not None and req.expires_at <= now:
             raise Conflict("Linked ApprovalRequest approval has expired and can no longer be executed.")
         if req.requested_by_user_id == ctx.actor_user_id:
-            raise AccessDenied("Requester cannot finalize their own policy-governed capacity plan approval.")
+            raise AccessDenied(
+                "Requester cannot finalize their own policy-governed capacity plan approval.",
+                reason="SELF_APPROVAL_FORBIDDEN",
+            )
         if delegation_id is None:
             access.independent_require(req.required_permission, school_id)
-        elif rule is not None and req.policy_rule_id != rule.id:
+        elif not rule_still_governs(session, req, lock=True):
             raise Conflict("Governing approval policy changed; delegated approval is no longer valid.")
         record_execution(session, ctx, req, now)
         row.approved_by_user_id = req.decided_by_user_id or ctx.actor_user_id
@@ -1718,19 +1814,16 @@ def reject_capacity_plan(
             .with_for_update()
         )
         if req is not None:
-            if delegation_id is not None:
-                school = _require_school(session, organization_id, school_id, require_active=True)
-                org = session.get(Organization, organization_id)
-                today = local_date_for_timezone(
-                    school.timezone or (org.timezone if org is not None else "Asia/Kolkata")
+            if req.requested_by_user_id == ctx.actor_user_id:
+                # Withdrawing one's own request is the approval-request cancel operation.
+                raise AccessDenied(
+                    "Requester cannot approve or reject their own request.",
+                    reason="SELF_APPROVAL_FORBIDDEN",
                 )
-                active_rule = _active_capacity_approval_rule(
-                    session, organization_id, school_id, today, planned_capacity=row.planned_capacity
+            if delegation_id is not None and not rule_still_governs(session, req, lock=True):
+                raise Conflict(
+                    "Governing approval policy changed; delegated rejection is no longer valid."
                 )
-                if active_rule is not None and req.policy_rule_id != active_rule.id:
-                    raise Conflict(
-                        "Governing approval policy changed; delegated rejection is no longer valid."
-                    )
             close_linked_request(
                 session,
                 ctx,
