@@ -41,7 +41,7 @@ Git: `d30d033` (committed and pushed, 16 December) contains this work. The `Migr
 | SCH-011 | Academic years and calendars | C | C | P | 0028; draft-year calendar entries: decision open | None |
 | SCH-012 | Academic levels, classes, sections and streams | C | C | P | 0028 | None |
 | SCH-013 | Class progression and promotion rules | C | C | P | Candidate 0029 | None |
-| SCH-014 | School-specific approval policies and settings | C | P | P | Candidates 0029, 0036; L-3 closed (mandatory Trust rules, 004-D-04); `SCHOOL-REGRESSION-001` (20 Dec 2026): typed `planned_capacity` thresholds (`GT`/`GTE`/`LT`/`LTE`/`BETWEEN`), overlap refusal, preview metric, and audit evidence verified (`1,370/1,370` BE `8b1cabb6`, `1,106/1,106` Vitest, `6/6` E2E `7d057e77`) | **Remain `Pending`**: delegation grant lifecycle (`allow_delegation = true`) depends on future comprehensive RBAC (`RISK-SF-010`) |
+| SCH-014 | School-specific approval policies and settings | C | C | P | Candidates 0029, 0036; L-3 closed (mandatory Trust rules, 004-D-04); `SCHOOL-REGRESSION-001` (20 Dec 2026): typed `planned_capacity` thresholds (`GT`/`GTE`/`LT`/`LTE`/`BETWEEN`), overlap refusal, preview metric, and audit evidence verified (`1,370/1,370` BE `8b1cabb6`, `1,106/1,106` Vitest, `6/6` E2E `7d057e77`) | Database/Backend accepted and `0051` activated (24 Dec 2026); Frontend independently assessed `PASS`, later corrections developer-verified (`SCH-014-FINAL-ACCEPTANCE-001`). **Remains `Pending`** until Full CI, Recovery CI and Product Owner acceptance (`RISK-SF-010`) |
 | SCH-015 | School data access & administrative workflows | C | C | P | Boundary remediation verified (SCH-015/F-33); acceptance of that pass pending | None |
 | SCH-016 | Historic school–campus assignment lifecycle | C | C | P (`SCH-FE-008-009-016` implemented and verified 18 Dec 2026; PO acceptance and tracker update pending) | 0026–0028 | None |
 | SCH-017 | School departments, streams and editable academic units | C | C | P | 0028; hierarchy guards added (SCH-024/F-31) | None |
@@ -627,3 +627,14 @@ Implemented by Antigravity on `main` (`15d16aa` + existing working tree; uncommi
 - No Examination, Attendance or Behaviour module exists. S7 is a contract with tests only.
 - The fifteen operations are temporary entries in `web/tests/contract/uncovered-operations.json` (Product Owner, 23 December 2026), owed by `RBAC-014-R2-S8`. Contract test: 480 passed.
 - Pending: independent acceptance, activation, frontend (`S8`).
+
+## SCH-014-FE-IMPL-001 - School approval rules and delegation (24 December 2026, developer-verified)
+
+- **School Settings, Approval rules:** School rules are created, activated and retired; capacity rules send the fixed permissions `academic.manage` and `academic_capacity.approve`; "Allow delegation" is offered for capacity rules; a mandatory Trust rule is explained and Trust rules are read-only.
+- **School Settings, Approval delegation:** new tab. Dated, School-scoped grants to a named colleague, status with reasons, early revocation; Trust-wide delegations are read-only. Shared pieces are in `web/src/components/delegations/` for reuse by `RBAC-016` and `RBAC-029`.
+- **Approval detail:** decision buttons follow the server's `may_decide`, `may_approve` and `may_reject`; one Approve performs both stages; an interrupted completion shows "Approved, not yet completed".
+- **Browser journey:** `web/e2e/approval-delegation.spec.ts` with `seed-approval-delegation.py`.
+- **Supported operation:** seat capacity approval is the only approval a School can create or preview. Rules of other kinds recorded earlier are still listed and can be managed.
+- **Independent assessment:** `SCH-014-INDEPENDENT-ASSESSMENT-001` passed AC-01 to AC-10 on the candidate before the corrections; the corrections are developer-verified only.
+- **Accepted limitations:** approval history and requester show user numbers; a Trust-wide grantor outside the School's staff shows as a member number; an expired approved request must be rejected before it can be submitted again; no existing role on `school_erp_dev` holds the permission added by `0051`; scheduled and unverifiable delegation states, the conflict reload and the self-approval wording are covered by component tests only.
+- **Remaining gates:** Full CI and Recovery CI on the committed revision.

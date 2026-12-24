@@ -4,7 +4,8 @@
  *
  * Configuration, resolution preview, and operational enforcement are distinct capabilities:
  * - Approval policy rules: Capacity Approval (CAPACITY_PLAN / APPROVE) is the active operational
- *   consumer. Multi-step workflows, delegation, and threshold routing are not supported in this release.
+ *   consumer, with planned_capacity thresholds and time-bound approval delegation (lib/api/rbac.ts).
+ *   Multi-step workflows are not supported.
  * - Institutional policies & School settings: stored and resolved via preview APIs; no operational
  *   module automatically enforces them unless explicitly integrated.
  */
@@ -114,10 +115,10 @@ export const THRESHOLD_OPERATOR_LABELS: Record<ThresholdOperator, string> = {
 
 export function formatThreshold(threshold: Record<string, unknown> | null | undefined): string {
   if (!threshold || !threshold.metric || !threshold.operator) return "Any (fallback)";
-  const metric = String(threshold.metric);
+  const metric = threshold.metric === "planned_capacity" ? "planned seats" : String(threshold.metric);
   const op = String(threshold.operator);
   const val = String(threshold.value ?? "");
-  if (op === "BETWEEN") return `${metric} in [${val}, ${String(threshold.upper_value ?? "")}]`;
+  if (op === "BETWEEN") return `${metric} ${val} to ${String(threshold.upper_value ?? "")}`;
   const sym = op === "GT" ? ">" : op === "GTE" ? ">=" : op === "LT" ? "<" : op === "LTE" ? "<=" : op;
   return `${metric} ${sym} ${val}`;
 }
@@ -235,12 +236,29 @@ export const PRECEDENCE_TIER_LABELS: Record<string, string> = {
   TRUST_DEFAULT: "Trust default",
   SYSTEM_DEFAULT: "System default",
   SCHOOL_RULE: "Applicable School rule",
+  // Approval policy rules (SCH-014)
+  MANDATORY_TRUST: "Mandatory Trust rule",
+  SCHOOL: "School rule",
+  TRUST: "Trust rule",
 };
 
 export function formatPrecedenceTier(tier: string | null | undefined): string {
   if (!tier) return "None in effect";
   return PRECEDENCE_TIER_LABELS[tier] ?? tier.replaceAll("_", " ");
 }
+
+/** Capacity approval: the one workflow approval rules govern today, and the only one that can be delegated. */
+export const isCapacityApproval = (targetKind: string, actionCode: string) =>
+  targetKind.trim().toUpperCase() === "CAPACITY_PLAN" && actionCode.trim().toUpperCase() === "APPROVE";
+
+const PERMISSION_LABELS: Record<string, string> = {
+  "academic.manage": "Academic setup managers",
+  "academic_capacity.approve": "Seat capacity approvers",
+};
+
+/** Who a rule's permission refers to, in words. Unknown ones are shown readably rather than guessed. */
+export const formatApprovalPermission = (code: string) =>
+  PERMISSION_LABELS[code] ?? `People with ${code.replaceAll("_", " ").replaceAll(".", ": ")} access`;
 
 export function formatTypedValue(payload: Record<string, unknown> | null | undefined): string {
   if (!payload || !("value" in payload)) return "—";

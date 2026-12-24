@@ -9,23 +9,61 @@ export type Column<T> = {
   nowrap?: boolean;
 };
 
-/** A table on wider screens; one labelled card per row on phones. */
+// Whole class names, so the styles for both breakpoints are generated.
+const LAYOUT = {
+  md: {
+    frame: "md:rounded-card md:border md:border-line md:bg-surface md:shadow-soft",
+    table: "md:table",
+    head: "md:not-sr-only md:table-header-group",
+    headRow: "md:border-b md:border-line md:bg-surface-muted",
+    body: "md:table-row-group md:space-y-0",
+    row: "md:table-row md:rounded-none md:border-0 md:border-b md:border-line md:p-0 md:shadow-none md:last:border-0 md:hover:bg-surface-muted",
+    cell: "md:table-cell md:px-4 md:py-2.5 md:align-middle",
+    alignRight: "md:whitespace-nowrap md:text-right",
+    noWrap: "md:whitespace-nowrap",
+    label: "md:hidden",
+    value: "md:block",
+    valueRight: "md:[&>button]:-mr-4",
+    valueLeft: "md:text-left",
+  },
+  xl: {
+    frame: "xl:rounded-card xl:border xl:border-line xl:bg-surface xl:shadow-soft",
+    table: "xl:table",
+    head: "xl:not-sr-only xl:table-header-group",
+    headRow: "xl:border-b xl:border-line xl:bg-surface-muted",
+    body: "xl:table-row-group xl:space-y-0",
+    row: "xl:table-row xl:rounded-none xl:border-0 xl:border-b xl:border-line xl:p-0 xl:shadow-none xl:last:border-0 xl:hover:bg-surface-muted",
+    cell: "xl:table-cell xl:px-4 xl:py-2.5 xl:align-middle",
+    alignRight: "xl:whitespace-nowrap xl:text-right",
+    noWrap: "xl:whitespace-nowrap",
+    label: "xl:hidden",
+    value: "xl:block",
+    valueRight: "xl:[&>button]:-mr-4",
+    valueLeft: "xl:text-left",
+  },
+};
+
+/** A table on wider screens; one labelled card per row on narrower ones. */
 export function DataTable<T>({
   label,
   rows,
   rowKey,
   columns,
+  cardsBelow = "md",
 }: {
   label: string;
   rows: T[];
   rowKey: (row: T) => number | string;
   columns: Column<T>[];
+  /** Keep cards up to this width: "xl" suits a table too wide to sit beside the menu on a tablet. */
+  cardsBelow?: keyof typeof LAYOUT;
 }) {
+  const at = LAYOUT[cardsBelow];
   return (
-    <div className="on-surface overflow-x-auto md:rounded-card md:border md:border-line md:bg-surface md:shadow-soft">
-      <table aria-label={label} className="block w-full text-sm md:table">
-        <thead className="sr-only md:not-sr-only md:table-header-group">
-          <tr className="md:border-b md:border-line md:bg-surface-muted">
+    <div className={`on-surface overflow-x-auto ${at.frame}`}>
+      <table aria-label={label} className={`block w-full text-sm ${at.table}`}>
+        <thead className={`sr-only ${at.head}`}>
+          <tr className={at.headRow}>
             {columns.map((column) => (
               <th
                 key={column.header}
@@ -37,26 +75,26 @@ export function DataTable<T>({
             ))}
           </tr>
         </thead>
-        <tbody className="block space-y-2 md:table-row-group md:space-y-0">
+        <tbody className={`block space-y-2 ${at.body}`}>
           {rows.map((row) => (
             <tr
               key={rowKey(row)}
-              className="block rounded-card border border-line bg-surface p-3 shadow-soft md:table-row md:rounded-none md:border-0 md:border-b md:border-line md:p-0 md:shadow-none md:last:border-0 md:hover:bg-surface-muted"
+              className={`block rounded-card border border-line bg-surface p-3 shadow-soft ${at.row}`}
             >
               {columns.map((column) => (
                 <td
                   key={column.header}
-                  className={`flex items-center justify-between gap-3 py-1 md:table-cell md:px-4 md:py-2.5 md:align-middle ${
-                    column.align === "right" ? "md:whitespace-nowrap md:text-right" : ""
-                  } ${column.nowrap ? "md:whitespace-nowrap" : ""}`}
+                  className={`flex items-center justify-between gap-3 py-1 ${at.cell} ${
+                    column.align === "right" ? at.alignRight : ""
+                  } ${column.nowrap ? at.noWrap : ""}`}
                 >
-                  <span aria-hidden="true" className="text-xs text-secondary md:hidden">
+                  <span aria-hidden="true" className={`text-xs text-secondary ${at.label}`}>
                     {column.header}
                   </span>
                   <span
-                    className={`min-w-0 break-words text-right md:block ${
+                    className={`min-w-0 break-words text-right ${at.value} ${
                       // A text button's padding is pulled out so it lines up with the header.
-                      column.align === "right" ? "md:[&>button]:-mr-4" : "md:text-left"
+                      column.align === "right" ? at.valueRight : at.valueLeft
                     }`}
                   >
                     {column.cell(row)}

@@ -444,3 +444,25 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 - Reconciled the Principal-composition and SCH-014 delegation test expectations with `0044` and `0046`; added lifecycle, HTTP entitlement, conditional-authority and platform-route tests; refined the permission-to-API mapping.
 - Corrections: conditional `CampusAdministrator` authority listed completely; `entitlement.requires_partner_school` added. No migration, permission or template change.
 - Independent acceptance pending. Evidence: Reports\RBAC (`R1`).
+
+### `SCH-014-DB-BE-R1` and `MIG-SCH-014-001` - Database and Backend accepted and activated (24 December 2026, Claude Code)
+
+- Backend corrections for `SCH-014` with migration `0051` (commit `53fe141`). Product Owner accepted the regression evidence **as segmented**: 53 of 154 backend files, 1,783 tests. Part 1: 1,551 passed (11m53s). Part 2: 231 passed, 1 failed (33m34s); the failure was an outdated assertion, corrected, and that file rerun with 7 passed. No single clean run exists.
+- `0051` activated and verified on `school_erp_dev`. No existing role received the new permission. Evidence: Reports\School-Foundation.
+
+### `SCH-014-FE-IMPL-001` - School approval rules and delegation Frontend (24 December 2026, Claude Code)
+
+- Approval rule management, delegation grant, status and revocation, one-action approval with recoverable completion, and clear refusals. No Backend, migration or API contract change.
+- Developer verification: `tsc` and ESLint clean; focused Vitest and contract tests `563/563`; browser `32/32` (delegation 10, School Settings 6, facilities and capacity planning 16) on disposable MariaDB; production build succeeded.
+- `SCH-014` stays `Pending`; independent verification, Product Owner acceptance and commit pending. Evidence: Reports\School-Foundation\SCH-014-FE-IMPL-001-REPORT.md.
+
+### `SCH-014-INDEPENDENT-ASSESSMENT-001` - Independent assessment (24 December 2026, Antigravity)
+
+- `PASS` with non-blocking observations: AC-01 to AC-10, no Critical or High defect; Vitest `515/515` selected tests, browser `10/10`, TypeScript, ESLint and production build; migration `0051` checksum verified. It assessed the candidate before the corrections below. Evidence: Reports\School-Foundation.
+
+### `SCH-014-FINAL-ACCEPTANCE-001` - Corrections and release checks (24 December 2026, Claude Code)
+
+- Frontend only: the approval rules table keeps cards below 1280 px (F-01); seat capacity approval is the one operation offered to create and preview (F-02, O-04); duplicate "(optional)" removed (F-03); empty approval history has a message (F-04); the earlier report's file count corrected (F-05). Not reviewed by Antigravity.
+- Developer verification: full Vitest `1,157/1,157` (also in UTC), `tsc`, ESLint, production build, API contract, browser `32/32`.
+- Backend (unchanged source), local run of the CI shards on disposable databases: partial. Four of six shards passed (2,324 tests, 0 failed); `application-4` was stopped part-way with no failure seen and `application-5` was not run, on the Product Owner's instruction to leave the database shards to GitHub. It is not a complete backend run.
+- Full CI and Recovery CI on the pushed commit are the remaining engineering gates.

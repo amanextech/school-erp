@@ -61,6 +61,7 @@ Import from `@/design-system` only.
 - `Badge tone`: `green`, `grey`, `amber`, `red`, `blue`.
 - `Notice tone`: `info`, `success`, `warning`, `error`.
 - `DataTable` column: `align: "right"` for actions, `nowrap` for dates and short values.
+- `DataTable` `cardsBelow="xl"`: keep cards up to 1280 px for a table too wide to sit beside the menu on a tablet (approval rules).
 
 ## What does not belong here
 

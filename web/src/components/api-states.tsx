@@ -6,6 +6,7 @@ import { useRef, useState, type ReactNode } from "react";
 
 import { Button, ConfirmationDialog, ErrorState, LoadingState, Notice } from "@/design-system";
 import type { ApiFailure, ApiResult } from "@/lib/api/client";
+import { messageForCode } from "@/lib/api/messages";
 import type { Resource } from "@/lib/use-resource";
 
 const FAILURE_TITLES: Record<ApiFailure["kind"], string> = {
@@ -95,7 +96,8 @@ export function ActionError({
   if (!failure) return null;
   return (
     <Notice tone="error">
-      {failure.kind === "forbidden" && forbidden && !SECURITY_CODES.includes(failure.code ?? "")
+      {/* A refusal with wording of its own says more than the screen's general one. */}
+      {failure.kind === "forbidden" && forbidden && !SECURITY_CODES.includes(failure.code ?? "") && !messageForCode(failure.code)
         ? forbidden
         : failure.message}
       {failure.correlationId && (

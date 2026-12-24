@@ -45,6 +45,8 @@ const MESSAGES: Record<string, string> = {
   LEGAL_PUBLICATION_PENDING:
     "Registration is temporarily unavailable while required legal documents are pending publication.",
   SELF_HANDLING: "You cannot handle your own privacy request.",
+  SELF_APPROVAL_FORBIDDEN:
+    "You cannot approve or reject a request that you submitted. Another authorised person must decide it.",
   // RBAC-FE-001: authorization, governance, delegation and entitlement codes.
   ACCESS_ADMIN_APPOINTMENT_REQUIRED:
     "This action changes protected permission-administration authority and requires an authorized Trust administrator holding access administration rights.",

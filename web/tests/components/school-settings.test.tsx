@@ -1,4 +1,5 @@
 // SCH-014 approval policy rules; SCH-020 institutional policies and precedence; School settings.
+import * as policies from "@/lib/api/policies";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,7 +50,7 @@ const trustRule: ApprovalPolicyRule = {
   rule_code: "CAPACITY_PLAN_APPROVAL",
   target_kind: "CAPACITY_PLAN",
   action_code: "APPROVE",
-  create_permission: "academic_capacity.manage",
+  create_permission: "academic.manage",
   approve_permission: "academic_capacity.approve",
   required_steps: 1,
   allow_delegation: false,
@@ -260,9 +261,9 @@ beforeEach(() => {
   settingsList = [schoolSettingRow];
   ruleResolution = {
     as_of: "2026-12-20",
-    governing_tier: "TRUST_MANDATORY",
+    governing_tier: "MANDATORY_TRUST",
     governing_rule: trustRule,
-    considered: [{ tier: "TRUST_MANDATORY", rule: trustRule }],
+    considered: [{ tier: "MANDATORY_TRUST", rule: trustRule }],
   };
   effectivePolicy = {
     policy_code: "calendar.default_week_start_day",
@@ -329,22 +330,66 @@ describe("School Settings navigation (AC-S07)", () => {
 });
 
 describe("SCH-014 Approval rules tab", () => {
-  it("shows inherited mandatory Trust rules as read-only and discloses unsupported features", async () => {
+  it("shows inherited mandatory Trust rules as read-only and explains precedence", async () => {
     mount(VIEW_ONLY);
     expect(await screen.findByText("CAPACITY_PLAN_APPROVAL")).toBeTruthy();
     expect(screen.getByText("Mandatory Trust")).toBeTruthy();
     expect(screen.getByText("Inherited (read-only)")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "New School rule" })).toBeNull();
-    expect(
-      screen.getByText(/Multi-step workflows and delegation remain unsupported/i),
-    ).toBeTruthy();
+    expect(screen.getByText(/mandatory Trust rule always comes first/i)).toBeTruthy();
+    expect(screen.getByText(/A mandatory Trust rule is in force/i)).toBeTruthy();
+    expect(screen.queryByText(/unsupported/i)).toBeNull();
+  });
+
+  it("filters by scope from the server's answer, which carries both scopes", async () => {
+    const user = userEvent.setup();
+    mount(MANAGE);
+    await screen.findByText("CUSTOM_SCHOOL_RULE");
+    await user.selectOptions(screen.getByLabelText("Scope"), "SCHOOL");
+    expect(screen.queryByText("CAPACITY_PLAN_APPROVAL")).toBeNull();
+    expect(screen.getByText("CUSTOM_SCHOOL_RULE")).toBeTruthy();
+  });
+
+  it("creates a delegable capacity rule with supported permissions, and sends nothing while invalid", async () => {
+    const user = userEvent.setup();
+    mount(MANAGE);
+    await screen.findByText("CUSTOM_SCHOOL_RULE");
+    await user.click(screen.getByRole("button", { name: "New School rule" }));
+    const dialog = within(screen.getByRole("dialog"));
+    // Seat capacity approval is the one supported operation: no request type or permission to type.
+    expect(dialog.getByText("Seat capacity approval")).toBeTruthy();
+    expect(dialog.queryByLabelText(/Target kind|Action code|[Pp]ermission/)).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Create draft rule" }));
+    expect(dialog.getByText("Choose the first day of the rule.")).toBeTruthy();
+    expect(writes).toHaveLength(0);
+    await user.type(dialog.getByLabelText(/Rule code/i), "SEATS");
+    await user.type(dialog.getByLabelText(/Effective from/i), "2099-01-01");
+    await user.type(dialog.getByLabelText(/Change reason/i), "Cover");
+    await user.click(dialog.getByRole("checkbox", { name: /Allow delegation/ }));
+    await user.click(dialog.getByRole("button", { name: "Create draft rule" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].body).toMatchObject({
+      target_kind: "CAPACITY_PLAN",
+      action_code: "APPROVE",
+      create_permission: "academic.manage",
+      approve_permission: "academic_capacity.approve",
+      allow_delegation: true,
+      required_steps: 1,
+    });
   });
 
   it("resolves governing rule and displays source and candidates", async () => {
     const user = userEvent.setup();
     mount(MANAGE);
     await screen.findByText("CAPACITY_PLAN_APPROVAL");
+    const resolve = vi.spyOn(policies, "resolveApprovalPolicyRule");
+    expect(screen.queryByLabelText(/Rule code|Target kind|Action code/)).toBeNull();
+    expect(screen.queryByText(/\(optional\)\s*\(optional\)/)).toBeNull();
+    await user.type(screen.getByLabelText(/Planned capacity/), "65");
     await user.click(screen.getByRole("button", { name: "Resolve rule" }));
+    expect(resolve.mock.calls[0][1]).toMatchObject({
+      ruleCode: "*", targetKind: "CAPACITY_PLAN", actionCode: "APPROVE", plannedCapacity: 65,
+    });
     expect((await screen.findAllByText("Mandatory Trust rule")).length).toBeGreaterThan(0);
     expect(screen.getByRole("table", { name: "Considered candidate rules" })).toBeTruthy();
   });

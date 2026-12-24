@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 
 import { ActionError, ResourceView, useAction } from "@/components/api-states";
 import {
+  Badge,
   Button,
   Checkbox,
   DataTable,
@@ -16,12 +17,13 @@ import {
   Notice,
   Section,
   Select,
-  StatusBadge,
   Textarea,
   linkClass,
 } from "@/design-system";
 import {
   THRESHOLD_OPERATOR_LABELS,
+  formatApprovalPermission,
+  isCapacityApproval,
   activateApprovalPolicyRule,
   createApprovalPolicyRule,
   formatPrecedenceTier,
@@ -37,6 +39,18 @@ import { formatDate } from "@/lib/format";
 import { useResource } from "@/lib/use-resource";
 
 const STATUS_OPTIONS = ["", "DRAFT", "ACTIVE", "RETIRED", "CANCELLED"] as const;
+const STATUS_OPTION_LABELS: Record<string, string> = {
+  DRAFT: "Draft",
+  ACTIVE: "Active",
+  RETIRED: "Retired",
+  CANCELLED: "Cancelled",
+};
+function RuleStatus({ status }: { status: string }) {
+  const tone = status === "ACTIVE" ? "green" : status === "DRAFT" ? "amber" : "grey";
+  return <Badge tone={tone}>{STATUS_OPTION_LABELS[status] ?? status}</Badge>;
+}
+// The one approval a School can set up and preview today.
+const CAPACITY_APPROVAL = { targetKind: "CAPACITY_PLAN", actionCode: "APPROVE" } as const;
 const SCOPE_OPTIONS = [
   { value: "", label: "All applicable scopes" },
   { value: "SCHOOL", label: "School rules" },
@@ -59,20 +73,15 @@ export function ApprovalRulesTab({
   const [feedback, setFeedback] = useState<string | null>(null);
   const action = useAction();
 
+  // The server answers a School with its own and inherited Trust rules whatever scope is asked
+  // for, so the scope filter is applied to that answer here.
   const rules = useResource(
-    () =>
-      listApprovalPolicyRules(orgId, {
-        schoolId,
-        scopeType: scopeFilter || undefined,
-        status: statusFilter || undefined,
-      }),
-    `approval-rules-${orgId}-${schoolId}-${scopeFilter}-${statusFilter}`,
+    () => listApprovalPolicyRules(orgId, { schoolId, status: statusFilter || undefined }),
+    `approval-rules-${orgId}-${schoolId}-${statusFilter}`,
   );
+  const inScope = (rule: ApprovalPolicyRule) => !scopeFilter || rule.scope_type === scopeFilter;
 
   // Resolver state
-  const [resolveCode, setResolveCode] = useState("*");
-  const [resolveTarget, setResolveTarget] = useState("CAPACITY_PLAN");
-  const [resolveAction, setResolveAction] = useState("APPROVE");
   const [resolveAsOf, setResolveAsOf] = useState("");
   const [resolveCapacity, setResolveCapacity] = useState("");
   const [resolution, setResolution] = useState<ApprovalRuleResolution | null>(null);
@@ -84,9 +93,9 @@ export function ApprovalRulesTab({
     const parsedCap = resolveCapacity.trim() !== "" ? Number(resolveCapacity) : undefined;
     const result = await resolveCall.run(() =>
       resolveApprovalPolicyRule(orgId, {
-        ruleCode: resolveCode.trim(),
-        targetKind: resolveTarget.trim(),
-        actionCode: resolveAction.trim(),
+        // Every rule for this kind of request is considered, whatever its code.
+        ruleCode: "*",
+        ...CAPACITY_APPROVAL,
         schoolId,
         asOf: resolveAsOf || undefined,
         plannedCapacity: parsedCap !== undefined && Number.isInteger(parsedCap) ? parsedCap : undefined,
@@ -109,13 +118,10 @@ export function ApprovalRulesTab({
   return (
     <div className="space-y-4">
       <Notice>
-        <strong>Operational enforcement &amp; precedence:</strong> Capacity approval (
-        <code>CAPACITY_PLAN</code> / <code>APPROVE</code>) is the active operational consumer of
-        approval rules and supports typed <code>planned_capacity</code> thresholds. Precedence is:
-        mandatory Trust rule → applicable School rule → ordinary Trust rule; within a tier, a
-        matching threshold beats an unconditioned fallback. Multi-step workflows and delegation
-        remain unsupported in this release (delegation depends on the RBAC initiative). To review or
-        decide submitted requests, open{" "}
+        <strong>Which rule applies:</strong> a mandatory Trust rule always comes first, and a School
+        rule cannot replace it. Where there is none, a School rule applies before an ordinary Trust
+        rule. Within each, a rule whose seat threshold matches applies before one without a
+        threshold. Each request needs one approval. To review or decide submitted requests, open{" "}
         <Link href={`/trusts/${orgId}/approvals`} className={linkClass}>
           Approval Requests
         </Link>
@@ -127,7 +133,7 @@ export function ApprovalRulesTab({
 
       <Section
         title="Approval policy rules"
-        description="Applicable School and inherited Trust approval rules for this School. Dates use IST (Asia/Kolkata)."
+        description="This School’s rules and the Trust rules it inherits. Dates use IST (Asia/Kolkata)."
         actions={
           canManage ? (
             <Button variant="primary" onClick={() => setCreating(true)}>
@@ -161,7 +167,7 @@ export function ApprovalRulesTab({
               >
                 {STATUS_OPTIONS.map((s) => (
                   <option key={s || "all"} value={s}>
-                    {s ? s : "All statuses"}
+                    {s ? STATUS_OPTION_LABELS[s] : "All statuses"}
                   </option>
                 ))}
               </Select>
@@ -170,17 +176,29 @@ export function ApprovalRulesTab({
         </div>
 
         <ResourceView resource={rules.resource} onRetry={rules.retry} label="Loading approval rules">
-          {(data) =>
-            data.items.length === 0 ? (
+          {(data) => {
+            const items = data.items.filter(inScope);
+            const mandatory = data.items.some(
+              (r) => r.scope_type === "TENANT" && r.is_mandatory && r.status === "ACTIVE",
+            );
+            return items.length === 0 ? (
               <EmptyState title="No approval rules found">
                 {scopeFilter || statusFilter
                   ? "No rules match the current filters."
                   : "No Trust or School approval rules have been recorded yet."}
               </EmptyState>
             ) : (
+              <div className="space-y-3">
+              {mandatory && (
+                <Notice tone="warning">
+                  A mandatory Trust rule is in force. It takes precedence over any School rule for the
+                  same kind of request and can only be changed by the Trust.
+                </Notice>
+              )}
               <DataTable
                 label="Approval policy rules"
-                rows={data.items}
+                cardsBelow="xl"
+                rows={items}
                 rowKey={(row) => row.id}
                 columns={[
                   {
@@ -189,7 +207,14 @@ export function ApprovalRulesTab({
                       <div>
                         <div className="font-medium text-heading">{row.rule_code}</div>
                         <div className="text-xs text-secondary">
-                          {row.target_kind} · {row.action_code}
+                          {isCapacityApproval(row.target_kind, row.action_code)
+                            ? "Seat capacity approval"
+                            : `${row.target_kind} · ${row.action_code}`}
+                        </div>
+                        <div className="mt-1 text-xs text-secondary">
+                          <div>Asks: {formatApprovalPermission(row.create_permission)}</div>
+                          <div>Decides: {formatApprovalPermission(row.approve_permission)}</div>
+                          <div>{row.allow_delegation ? "Delegation allowed" : "Delegation not allowed"}</div>
                         </div>
                       </div>
                     ),
@@ -208,15 +233,6 @@ export function ApprovalRulesTab({
                         {row.scope_type === "TENANT" && row.is_mandatory && (
                           <div className="text-xs text-secondary">Cannot be overridden</div>
                         )}
-                      </div>
-                    ),
-                  },
-                  {
-                    header: "Permissions",
-                    cell: (row) => (
-                      <div className="text-xs text-secondary">
-                        <div>Create: {row.create_permission}</div>
-                        <div>Approve: {row.approve_permission}</div>
                       </div>
                     ),
                   },
@@ -246,12 +262,7 @@ export function ApprovalRulesTab({
                   },
                   {
                     header: "Status",
-                    cell: (row) => <StatusBadge status={row.status} />,
-                    nowrap: true,
-                  },
-                  {
-                    header: "Version",
-                    cell: (row) => `v${row.row_version}`,
+                    cell: (row) => <RuleStatus status={row.status} />,
                     nowrap: true,
                   },
                   {
@@ -291,46 +302,17 @@ export function ApprovalRulesTab({
                   },
                 ]}
               />
-            )
-          }
+              </div>
+            );
+          }}
         </ResourceView>
       </Section>
 
       <Section
-        title="Resolve governing approval rule"
-        description="Preview which configured rule governs a request type for this School on a given date."
+        title="Preview which rule applies"
+        description="See which approval rule applies to a seat capacity request for this School on a given date."
       >
-        <form onSubmit={onResolve} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <FormField label="Rule code">
-            {(props) => (
-              <Input
-                {...props}
-                value={resolveCode}
-                onChange={(e) => setResolveCode(e.target.value)}
-                placeholder="e.g. CAPACITY_PLAN_APPROVAL"
-              />
-            )}
-          </FormField>
-          <FormField label="Target kind">
-            {(props) => (
-              <Input
-                {...props}
-                value={resolveTarget}
-                onChange={(e) => setResolveTarget(e.target.value)}
-                placeholder="e.g. CAPACITY_PLAN"
-              />
-            )}
-          </FormField>
-          <FormField label="Action code">
-            {(props) => (
-              <Input
-                {...props}
-                value={resolveAction}
-                onChange={(e) => setResolveAction(e.target.value)}
-                placeholder="e.g. APPROVE"
-              />
-            )}
-          </FormField>
+        <form onSubmit={onResolve} className="grid gap-3 sm:grid-cols-2">
           <FormField label="As of date (IST)">
             {(props) => (
               <Input
@@ -341,7 +323,7 @@ export function ApprovalRulesTab({
               />
             )}
           </FormField>
-          <FormField label="Planned capacity (optional)" optional>
+          <FormField label="Planned capacity" optional>
             {(props) => (
               <Input
                 {...props}
@@ -353,7 +335,7 @@ export function ApprovalRulesTab({
               />
             )}
           </FormField>
-          <div className="sm:col-span-2 lg:col-span-4">
+          <div className="sm:col-span-2">
             <Button type="submit" variant="primary" disabled={resolveCall.pending}>
               Resolve rule
             </Button>
@@ -371,7 +353,7 @@ export function ApprovalRulesTab({
                 [
                   "Governing rule",
                   resolution.governing_rule
-                    ? `${resolution.governing_rule.rule_code} (#${resolution.governing_rule.id}, approve: ${resolution.governing_rule.approve_permission})`
+                    ? `${resolution.governing_rule.rule_code} (decided by: ${formatApprovalPermission(resolution.governing_rule.approve_permission).toLowerCase()})`
                     : "None in effect",
                 ],
                 [
@@ -381,9 +363,9 @@ export function ApprovalRulesTab({
                     : "—",
                 ],
                 [
-                  "Evaluated metric",
+                  "Seats checked",
                   resolution.evaluated_metrics?.planned_capacity !== undefined
-                    ? `planned_capacity = ${resolution.evaluated_metrics.planned_capacity}`
+                    ? `${resolution.evaluated_metrics.planned_capacity} planned seats`
                     : "None supplied",
                 ],
                 [
@@ -416,7 +398,7 @@ export function ApprovalRulesTab({
                         item.rule.effective_to ? ` → ${formatDate(item.rule.effective_to)}` : " onward"
                       }`,
                   },
-                  { header: "Status", cell: (item) => <StatusBadge status={item.rule.status} /> },
+                  { header: "Status", cell: (item) => <RuleStatus status={item.rule.status} /> },
                 ]}
               />
             )}
@@ -466,10 +448,8 @@ function CreateRuleDialog({
   onCreated: (rule: ApprovalPolicyRule) => void;
 }) {
   const [ruleCode, setRuleCode] = useState("");
-  const [targetKind, setTargetKind] = useState("CAPACITY_PLAN");
-  const [actionCode, setActionCode] = useState("APPROVE");
-  const [createPermission, setCreatePermission] = useState("academic_capacity.manage");
-  const [approvePermission, setApprovePermission] = useState("academic_capacity.approve");
+  const [allowDelegation, setAllowDelegation] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [validityHours, setValidityHours] = useState("72");
   const [effectiveFrom, setEffectiveFrom] = useState("");
   const [effectiveTo, setEffectiveTo] = useState("");
@@ -480,14 +460,33 @@ function CreateRuleDialog({
   const [thresholdUpper, setThresholdUpper] = useState("100");
   const action = useAction();
 
-  const isCapacityWorkflow =
-    targetKind.trim().toUpperCase() === "CAPACITY_PLAN" &&
-    actionCode.trim().toUpperCase() === "APPROVE";
+  function problems(): Record<string, string> {
+    const found: Record<string, string> = {};
+    const whole = (value: string) => /^\d+$/.test(value.trim());
+    if (!ruleCode.trim()) found.ruleCode = "Enter a short code for this rule.";
+    if (!whole(validityHours) || Number(validityHours) < 1 || Number(validityHours) > 720) {
+      found.validityHours = "Enter whole hours from 1 to 720.";
+    }
+    if (!effectiveFrom) found.effectiveFrom = "Choose the first day of the rule.";
+    if (effectiveTo && effectiveFrom && effectiveTo <= effectiveFrom) {
+      found.effectiveTo = "The end date must be after the first day.";
+    }
+    if (useThreshold) {
+      if (!whole(thresholdVal)) found.thresholdVal = "Enter a whole number of seats.";
+      if (thresholdOp === "BETWEEN" && (!whole(thresholdUpper) || Number(thresholdUpper) < Number(thresholdVal))) {
+        found.thresholdUpper = "Enter a whole number no lower than the threshold value.";
+      }
+    }
+    if (!changeReason.trim()) found.changeReason = "Say why this rule is needed.";
+    return found;
+  }
 
   async function onSubmit() {
-    const hours = Number(validityHours);
+    const found = problems();
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
     const thresholdPayload =
-      isCapacityWorkflow && useThreshold
+      useThreshold
         ? {
             metric: "planned_capacity",
             operator: thresholdOp,
@@ -500,14 +499,14 @@ function CreateRuleDialog({
         scope_type: "SCHOOL",
         school_id: schoolId,
         rule_code: ruleCode.trim(),
-        target_kind: targetKind.trim(),
-        action_code: actionCode.trim(),
-        create_permission: createPermission.trim(),
-        approve_permission: approvePermission.trim(),
+        target_kind: CAPACITY_APPROVAL.targetKind,
+        action_code: CAPACITY_APPROVAL.actionCode,
+        create_permission: "academic.manage",
+        approve_permission: "academic_capacity.approve",
         required_steps: 1,
-        allow_delegation: false,
+        allow_delegation: allowDelegation,
         threshold_json: thresholdPayload,
-        validity_hours: Number.isFinite(hours) ? hours : 72,
+        validity_hours: Number(validityHours),
         effective_from: effectiveFrom,
         effective_to: effectiveTo || null,
         change_reason: changeReason.trim(),
@@ -526,13 +525,11 @@ function CreateRuleDialog({
       pending={action.pending}
     >
       <p className="text-sm text-secondary">
-        School rules are created as drafts. They cannot weaken or override a mandatory Trust rule
-        for the same period. Typed <code>planned_capacity</code> thresholds are supported for{" "}
-        <code>CAPACITY_PLAN</code> / <code>APPROVE</code>; multi-step approvals and delegation
-        remain unsupported in this release.
+        School rules are created as drafts; activate the rule to start using it. They cannot replace
+        or weaken a mandatory Trust rule for the same period.
       </p>
       <ActionError failure={action.failure} />
-      <FormField label="Rule code">
+      <FormField label="Rule code" error={errors.ruleCode}>
         {(props) => (
           <Input
             {...props}
@@ -543,56 +540,16 @@ function CreateRuleDialog({
           />
         )}
       </FormField>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <FormField label="Target kind">
-          {(props) => (
-            <Input
-              {...props}
-              value={targetKind}
-              onChange={(e) => setTargetKind(e.target.value)}
-              maxLength={64}
-              required
-            />
-          )}
-        </FormField>
-        <FormField label="Action code">
-          {(props) => (
-            <Input
-              {...props}
-              value={actionCode}
-              onChange={(e) => setActionCode(e.target.value)}
-              maxLength={64}
-              required
-            />
-          )}
-        </FormField>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <FormField label="Create permission">
-          {(props) => (
-            <Input
-              {...props}
-              value={createPermission}
-              onChange={(e) => setCreatePermission(e.target.value)}
-              maxLength={64}
-              required
-            />
-          )}
-        </FormField>
-        <FormField label="Approve permission">
-          {(props) => (
-            <Input
-              {...props}
-              value={approvePermission}
-              onChange={(e) => setApprovePermission(e.target.value)}
-              maxLength={64}
-              required
-            />
-          )}
-        </FormField>
+      <div className="rounded-control border border-line p-3">
+        <div className="text-xs text-secondary">Approval type</div>
+        <div className="text-sm font-medium text-heading">Seat capacity approval</div>
+        <p className="mt-1 text-sm text-secondary">
+          Staff who manage academic setup make these requests, and people who can approve seat
+          capacity decide them.
+        </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
-        <FormField label="Validity (hours)">
+        <FormField label="Validity (hours)" error={errors.validityHours}>
           {(props) => (
             <Input
               {...props}
@@ -605,7 +562,7 @@ function CreateRuleDialog({
             />
           )}
         </FormField>
-        <FormField label="Effective from (IST)">
+        <FormField label="Effective from (IST)" error={errors.effectiveFrom}>
           {(props) => (
             <Input
               {...props}
@@ -616,7 +573,7 @@ function CreateRuleDialog({
             />
           )}
         </FormField>
-        <FormField label="Effective to (IST)">
+        <FormField label="Effective to (IST)" error={errors.effectiveTo}>
           {(props) => (
             <Input
               {...props}
@@ -627,62 +584,67 @@ function CreateRuleDialog({
           )}
         </FormField>
       </div>
-      {isCapacityWorkflow && (
-        <div className="space-y-3 rounded-control border border-line p-3">
-          <Checkbox
-            checked={useThreshold}
-            onChange={(e) => setUseThreshold(e.target.checked)}
-          >
-            Apply planned_capacity threshold
-          </Checkbox>
-          {useThreshold && (
-            <div className="grid gap-3 sm:grid-cols-3">
-              <FormField label="Threshold operator">
-                {(props) => (
-                  <Select
-                    {...props}
-                    value={thresholdOp}
-                    onChange={(e) => setThresholdOp(e.target.value as ThresholdOperator)}
-                  >
-                    {(Object.keys(THRESHOLD_OPERATOR_LABELS) as ThresholdOperator[]).map((op) => (
-                      <option key={op} value={op}>
-                        {THRESHOLD_OPERATOR_LABELS[op]}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </FormField>
-              <FormField label="Threshold value">
+      <div className="space-y-3 rounded-control border border-line p-3">
+        <Checkbox
+          checked={useThreshold}
+          onChange={(e) => setUseThreshold(e.target.checked)}
+        >
+          Apply a seat threshold
+        </Checkbox>
+        <Checkbox
+          checked={allowDelegation}
+          onChange={(e) => setAllowDelegation(e.target.checked)}
+          hint="Lets an authorised approver pass approval duty to a colleague for a limited time."
+        >
+          Allow delegation
+        </Checkbox>
+        {useThreshold && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <FormField label="Threshold operator">
+              {(props) => (
+                <Select
+                  {...props}
+                  value={thresholdOp}
+                  onChange={(e) => setThresholdOp(e.target.value as ThresholdOperator)}
+                >
+                  {(Object.keys(THRESHOLD_OPERATOR_LABELS) as ThresholdOperator[]).map((op) => (
+                    <option key={op} value={op}>
+                      {THRESHOLD_OPERATOR_LABELS[op]}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </FormField>
+            <FormField label="Threshold value" error={errors.thresholdVal}>
+              {(props) => (
+                <Input
+                  {...props}
+                  type="number"
+                  min={0}
+                  value={thresholdVal}
+                  onChange={(e) => setThresholdVal(e.target.value)}
+                  required
+                />
+              )}
+            </FormField>
+            {thresholdOp === "BETWEEN" && (
+              <FormField label="Upper value (inclusive)" error={errors.thresholdUpper}>
                 {(props) => (
                   <Input
                     {...props}
                     type="number"
                     min={0}
-                    value={thresholdVal}
-                    onChange={(e) => setThresholdVal(e.target.value)}
+                    value={thresholdUpper}
+                    onChange={(e) => setThresholdUpper(e.target.value)}
                     required
                   />
                 )}
               </FormField>
-              {thresholdOp === "BETWEEN" && (
-                <FormField label="Upper value (inclusive)">
-                  {(props) => (
-                    <Input
-                      {...props}
-                      type="number"
-                      min={0}
-                      value={thresholdUpper}
-                      onChange={(e) => setThresholdUpper(e.target.value)}
-                      required
-                    />
-                  )}
-                </FormField>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-      <FormField label="Change reason">
+            )}
+          </div>
+        )}
+      </div>
+      <FormField label="Change reason" error={errors.changeReason}>
         {(props) => (
           <Textarea
             {...props}
@@ -731,8 +693,8 @@ function RetireRuleDialog({
       pending={action.pending}
     >
       <p className="text-sm text-secondary">
-        Retiring preserves historical references. Draft rules or rules that have not yet started are
-        withdrawn (CANCELLED).
+        The rule stops applying to requests and stays in the history as Retired. Delegations made
+        under it stop taking effect.
       </p>
       <ActionError failure={action.failure} />
       <FormField label="Reason for retiring">

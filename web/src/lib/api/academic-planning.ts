@@ -132,6 +132,9 @@ export interface CapacityPlan {
   approved_by_user_id: number | null;
   approved_at: string | null;
   row_version: number;
+  /** Set on the list read only; null on mutation responses. */
+  may_approve?: boolean | null;
+  may_reject?: boolean | null;
 }
 
 export interface CapacityPlanFields {

@@ -107,17 +107,12 @@ test.describe.serial("SCH-FE-014-020 School Settings", () => {
     await expect(page.getByText("Inherited (read-only)").first()).toBeVisible();
 
     // Governing rule resolver
-    await page.getByLabel(/Rule code/i).fill("MANDATORY_CAP_RULE");
     await page.getByRole("button", { name: "Resolve rule" }).click();
     await expect(page.getByText("Mandatory Trust rule").first()).toBeVisible();
 
     // Attempt prohibited School override of mandatory Trust rule (AC-014-05)
     await page.getByRole("button", { name: "New School rule" }).click();
     await dialog(page).getByLabel(/Rule code/i).fill("LOCAL_OVERRIDE_TRY");
-    await dialog(page).getByLabel(/Target kind/i).fill("CAPACITY_PLAN");
-    await dialog(page).getByLabel(/Action code/i).fill("APPROVE");
-    await dialog(page).getByLabel(/Create permission/i).fill("academic.manage");
-    await dialog(page).getByLabel(/Approve permission/i).fill("academic_capacity.approve");
     await dialog(page).getByLabel(/Effective from/i).fill(istDate(1));
     await dialog(page).getByLabel(/Change reason/i).fill("Attempt weakening");
     await dialog(page).getByRole("button", { name: "Create draft rule" }).click();
@@ -126,16 +121,25 @@ test.describe.serial("SCH-FE-014-020 School Settings", () => {
     await expect(dialog(page).getByLabel(/Rule code/i)).toHaveValue("LOCAL_OVERRIDE_TRY");
     await dialog(page).getByRole("button", { name: "Cancel" }).click();
 
-    // Create, activate and retire a valid non-conflicting School draft rule
+    // A rule for another kind of record can no longer be typed in. One recorded through the API
+    // is still listed, and can be activated and retired here.
     await page.getByRole("button", { name: "New School rule" }).click();
-    await dialog(page).getByLabel(/Rule code/i).fill("SCHOOL_CUSTOM_OK");
-    await dialog(page).getByLabel(/Target kind/i).fill("CUSTOM_RECORD");
-    await dialog(page).getByLabel(/Action code/i).fill("APPROVE");
-    await dialog(page).getByLabel(/Create permission/i).fill("school.view");
-    await dialog(page).getByLabel(/Approve permission/i).fill("policy.manage");
-    await dialog(page).getByLabel(/Effective from/i).fill(istDate(1));
-    await dialog(page).getByLabel(/Change reason/i).fill("Valid School rule");
-    await dialog(page).getByRole("button", { name: "Create draft rule" }).click();
+    await expect(dialog(page).getByText("Seat capacity approval")).toBeVisible();
+    await expect(dialog(page).getByLabel(/Target kind|Action code|Permission needed/i)).toHaveCount(0);
+    await dialog(page).getByRole("button", { name: "Cancel" }).click();
+    const custom = await apiFromPage(page, "POST", orgApi(ids.A.org, "approval-policy-rules"), {
+      scope_type: "SCHOOL",
+      school_id: ids.A.school,
+      rule_code: "SCHOOL_CUSTOM_OK",
+      target_kind: "CUSTOM_RECORD",
+      action_code: "APPROVE",
+      create_permission: "school.view",
+      approve_permission: "policy.manage",
+      effective_from: istDate(1),
+      change_reason: "Valid School rule",
+    });
+    expect(custom.status).toBe(201);
+    await page.reload();
     await expect(page.getByText("SCHOOL_CUSTOM_OK", { exact: true })).toBeVisible();
 
     const row = page.locator("tr", { hasText: "SCHOOL_CUSTOM_OK" });
@@ -260,13 +264,9 @@ test.describe.serial("SCH-FE-014-020 School Settings", () => {
     await page.goto(settingsUrl(ids.A));
     await page.getByRole("button", { name: "New School rule" }).click();
     await dialog(page).getByLabel(/Rule code/i).fill("BLOCKED_CAP_GT60");
-    await dialog(page).getByLabel(/Target kind/i).fill("CAPACITY_PLAN");
-    await dialog(page).getByLabel(/Action code/i).fill("APPROVE");
-    await dialog(page).getByLabel(/Create permission/i).fill("academic.manage");
-    await dialog(page).getByLabel(/Approve permission/i).fill("academic_capacity.approve");
     await dialog(page).getByLabel(/Effective from/i).fill(istDate(0));
     await dialog(page).getByLabel(/Change reason/i).fill("Attempt threshold override");
-    await dialog(page).getByLabel(/Apply planned_capacity threshold/i).check();
+    await dialog(page).getByLabel(/Apply a seat threshold/i).check();
     await dialog(page).getByLabel(/Threshold operator/i).selectOption("GT");
     await dialog(page).getByLabel(/Threshold value/i).fill("60");
     await dialog(page).getByRole("button", { name: "Create draft rule" }).click();
@@ -313,37 +313,30 @@ test.describe.serial("SCH-FE-014-020 School Settings", () => {
     await page.goto(settingsUrl(ids.A));
     await page.getByRole("button", { name: "New School rule" }).click();
     await dialog(page).getByLabel(/Rule code/i).fill("SCHOOL_CAP_GT60");
-    await dialog(page).getByLabel(/Target kind/i).fill("CAPACITY_PLAN");
-    await dialog(page).getByLabel(/Action code/i).fill("APPROVE");
-    await dialog(page).getByLabel(/Create permission/i).fill("academic.manage");
-    await dialog(page).getByLabel(/Approve permission/i).fill("academic_capacity.approve");
     await dialog(page).getByLabel(/Effective from/i).fill(istDate(0));
     await dialog(page).getByLabel(/Change reason/i).fill("High capacity threshold");
-    await dialog(page).getByLabel(/Apply planned_capacity threshold/i).check();
+    await dialog(page).getByLabel(/Apply a seat threshold/i).check();
     await dialog(page).getByLabel(/Threshold operator/i).selectOption("GT");
     await dialog(page).getByLabel(/Threshold value/i).fill("60");
     await dialog(page).getByRole("button", { name: "Create draft rule" }).click();
     await expect(page.getByText("SCHOOL_CAP_GT60", { exact: true })).toBeVisible();
 
     const tRow = page.locator("tr", { hasText: "SCHOOL_CAP_GT60" });
-    await expect(tRow.getByText(/planned_capacity > 60/)).toBeVisible();
+    await expect(tRow.getByText(/planned seats > 60/)).toBeVisible();
     await tRow.getByRole("button", { name: "Activate" }).click();
     await expect(page.getByText(/now active/i)).toBeVisible();
 
     // 4. Preview governing rule with planned_capacity = 65 (matches threshold rule)
-    await page.getByLabel(/Rule code/i).fill("*");
-    await page.getByLabel(/Target kind/i).fill("CAPACITY_PLAN");
-    await page.getByLabel(/Action code/i).fill("APPROVE");
     await page.getByLabel(/As of date/i).fill(istDate(0));
     await page.getByLabel(/Planned capacity/i).fill("65");
     await page.getByRole("button", { name: "Resolve rule" }).click();
-    await expect(page.getByText(/SCHOOL_CAP_GT60 \(#/)).toBeVisible();
-    await expect(page.getByText("planned_capacity = 65")).toBeVisible();
+    await expect(page.getByText(/SCHOOL_CAP_GT60 \(decided by/)).toBeVisible();
+    await expect(page.getByText("65 planned seats")).toBeVisible();
 
     // 5. Preview exact boundary planned_capacity = 60 (falls back to Trust rule because GT is strict)
     await page.getByLabel(/Planned capacity/i).fill("60");
     await page.getByRole("button", { name: "Resolve rule" }).click();
-    await expect(page.getByText(/TRUST_CAP_FALLBACK \(#/)).toBeVisible();
-    await expect(page.getByText("planned_capacity = 60")).toBeVisible();
+    await expect(page.getByText(/TRUST_CAP_FALLBACK \(decided by/)).toBeVisible();
+    await expect(page.getByText("60 planned seats")).toBeVisible();
   });
 });

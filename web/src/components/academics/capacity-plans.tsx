@@ -174,14 +174,16 @@ function YearPlans({ organizationId, schoolId, year, canManage, canApprove }: Pr
                         )}
                         {p.status === "PENDING_APPROVAL" && p.approval_request_id !== null && (
                           <Link href={`/trusts/${organizationId}/approvals/${p.approval_request_id}`} className={linkClass} aria-label={`View the approval request for ${name(p)}`}>
-                            View request
+                            Review request
                           </Link>
                         )}
-                        {canApprove && p.status === "PENDING_APPROVAL" && (
-                          <>
-                            <Button variant="primary" onClick={() => setDialog({ kind: "approve", row: p })} aria-label={`Approve capacity plan for ${name(p)}`}>Approve</Button>
-                            <Button onClick={() => setDialog({ kind: "reject", row: p })} aria-label={`Reject capacity plan for ${name(p)}`}>Reject</Button>
-                          </>
+                        {p.status === "PENDING_APPROVAL" && p.may_approve && (
+                          <Button variant="primary" onClick={() => setDialog({ kind: "approve", row: p })} aria-label={p.approval_request_id === null ? `Approve capacity plan for ${name(p)}` : `Complete approval of capacity plan for ${name(p)}`}>
+                            {p.approval_request_id === null ? "Approve" : "Complete approval"}
+                          </Button>
+                        )}
+                        {p.status === "PENDING_APPROVAL" && p.may_reject && (
+                          <Button onClick={() => setDialog({ kind: "reject", row: p })} aria-label={`Reject capacity plan for ${name(p)}`}>Reject</Button>
                         )}
                         {canManage && p.status === "APPROVED" && (!p.effective_to || p.effective_to >= today) && (
                           <Button onClick={() => setDialog({ kind: "revise", row: p })} aria-label={`Revise capacity plan for ${name(p)}`}>Revise</Button>
@@ -251,14 +253,14 @@ function DecisionDialog({ organizationId, schoolId, kind, row, onClose, onDone, 
           : rejectCapacityPlan(organizationId, schoolId, row.id, row.row_version, text),
     );
     if (result?.ok) onDone(copy.done);
-    else if (result && !result.ok && result.kind === "conflict") onConflict();
+    else if (result && !result.ok && (result.kind === "conflict" || result.kind === "forbidden")) onConflict();
   }
 
   return (
     <FormDialog title={copy.title} submitLabel={copy.button} pending={pending} danger={kind === "reject"} onSubmit={() => void submit()} onClose={onClose}>
       <p className="text-sm text-secondary">
         {kind === "submit" && "The plan stays pending until someone with the capacity approval permission decides it. An approved plan stays in force while a revision is pending."}
-        {kind === "approve" && "Where an approval rule applies, the approval request must be approved first, by someone other than the requester. Approving makes this plan the authoritative capacity."}
+        {kind === "approve" && "This makes the plan the authoritative capacity."}
         {kind === "reject" && "Rejecting keeps the plan as history and leaves any approved capacity unchanged."}
       </p>
       {copy.note && (

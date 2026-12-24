@@ -236,23 +236,25 @@ describe("SCH-026 capacity plans", () => {
     expect(await screen.findByText(/submitted for approval/)).toBeTruthy();
   });
 
-  it("offers approval and rejection of a pending plan only to someone who can approve, and links the request", async () => {
+  it("offers approval and rejection of a pending plan only as the server allows, and links the request", async () => {
     const user = userEvent.setup();
     plans = [plan({ status: "PENDING_APPROVAL", approval_request_id: 3, row_version: 2 })];
-    const view = render(<CapacityPlans organizationId={9001} schoolId={17} canManage canApprove={false} />);
+    // The buttons follow the server's answer for this person, not the permission the screen knows of.
+    const view = render(<CapacityPlans organizationId={9001} schoolId={17} canManage canApprove />);
     await screen.findAllByText("Awaiting approval");
     expect(screen.queryByRole("button", { name: /^Approve capacity plan/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Reject capacity plan/ })).toBeNull();
     expect(screen.getAllByRole("link", { name: /^View the approval request/ })[0].getAttribute("href")).toBe("/trusts/9001/approvals/3");
     view.unmount();
-    render(<CapacityPlans organizationId={9001} schoolId={17} canManage canApprove />);
+    plans = [plan({ status: "PENDING_APPROVAL", approval_request_id: 3, row_version: 2, may_approve: true, may_reject: true })];
+    render(<CapacityPlans organizationId={9001} schoolId={17} canManage canApprove={false} />);
     await user.click((await screen.findAllByRole("button", { name: /^Reject capacity plan/ }))[0]);
     await user.type(within(dialog()).getByLabelText(/^Reason for rejecting/), "Over budget");
     await user.click(within(dialog()).getByRole("button", { name: "Reject capacity plan" }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toMatchObject({ path: expect.stringMatching(/capacity-plans\/70\/reject$/), body: { expected_row_version: 2, remarks: "Over budget" } });
     writes.length = 0;
-    await user.click((await screen.findAllByRole("button", { name: /^Approve capacity plan/ }))[0]);
+    await user.click((await screen.findAllByRole("button", { name: /^Complete approval of capacity plan/ }))[0]);
     await user.click(within(dialog()).getByRole("button", { name: "Approve capacity plan" }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toMatchObject({ path: expect.stringMatching(/capacity-plans\/70\/approve$/), body: { expected_row_version: 2 } });
@@ -260,10 +262,10 @@ describe("SCH-026 capacity plans", () => {
 
   it("shows the server's refusal when an approval request is not yet decided", async () => {
     const user = userEvent.setup();
-    plans = [plan({ status: "PENDING_APPROVAL", approval_request_id: 3 })];
+    plans = [plan({ status: "PENDING_APPROVAL", approval_request_id: 3, may_approve: true, may_reject: true })];
     render(<CapacityPlans organizationId={9001} schoolId={17} canManage canApprove />);
     failNext = { status: 409, message: "Linked ApprovalRequest must be APPROVED before finalizing approval." };
-    await user.click((await screen.findAllByRole("button", { name: /^Approve capacity plan/ }))[0]);
+    await user.click((await screen.findAllByRole("button", { name: /^Complete approval of capacity plan/ }))[0]);
     await user.click(within(dialog()).getByRole("button", { name: "Approve capacity plan" }));
     expect(await within(dialog()).findByText(/must be APPROVED before finalizing/)).toBeTruthy();
   });

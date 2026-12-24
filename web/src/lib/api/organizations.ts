@@ -77,6 +77,8 @@ export interface Member {
   login_email: string | null;
   membership_status: MembershipStatus;
   account_status: "ACTIVE" | "INACTIVE";
+  first_name?: string | null;
+  last_name?: string | null;
   joined_at: string | null;
   revoked_at: string | null;
   created_at: string;
@@ -471,6 +473,19 @@ export interface ApprovalRequest {
   created_at: string;
   updated_at: string;
   row_version: number;
+  /**
+   * Hints for the screen, filled by the list and detail reads only; a mutation response carries null,
+   * so re-read before offering another action. The server checks every action again.
+   */
+  may_decide?: boolean | null;
+  /** The capacity plan this request governs, on the detail read only. */
+  capacity_plan?: {
+    id: number;
+    status: string;
+    row_version: number;
+    may_approve: boolean;
+    may_reject: boolean;
+  } | null;
 }
 
 export interface ApprovalDecision {

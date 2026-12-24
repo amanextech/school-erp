@@ -462,14 +462,13 @@ test.describe("SCH-FE-025-035-026 facilities, location associations and capacity
     expect([403, 404, 409]).toContain((await orgApi(page, "POST", ids.A.org, `approvals/${requestId}/approve?school_id=${ids.A.school}`, { remarks: "self" })).status);
     await login(page, "pln.approvera");
     await openSetup(page, "Capacity planning");
-    await visible(page.getByRole("button", { name: /^Approve capacity plan for Whole School/ })).click();
-    await dialog(page).getByRole("button", { name: "Approve capacity plan" }).click();
-    await expect(dialog(page).getByText(/must be APPROVED before finalizing/)).toBeVisible();
-    await page.keyboard.press("Escape");
+    await expect(page.getByRole("table", { name: "Capacity plans" })).toContainText("Awaiting approval");
+    // Completion is not offered while the request is undecided.
+    await expect(page.getByRole("button", { name: /^Complete approval of capacity plan for Whole School/ })).toHaveCount(0);
     const decided = await orgApi(page, "POST", ids.A.org, `approvals/${requestId}/approve?school_id=${ids.A.school}`, { remarks: "Reviewed" });
     expect(decided.status, JSON.stringify(decided.json)).toBe(200);
     await openSetup(page, "Capacity planning");
-    await visible(page.getByRole("button", { name: /^Approve capacity plan for Whole School/ })).click();
+    await visible(page.getByRole("button", { name: /^Complete approval of capacity plan for Whole School/ })).click();
     await dialog(page).getByRole("button", { name: "Approve capacity plan" }).click();
     await expect(page.getByText(/Capacity plan approved/)).toBeVisible();
     await expect(page.getByRole("table", { name: "Capacity plans" })).toContainText("500");
