@@ -18,11 +18,12 @@ from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_residual_002_governance_documents import _actor
 from tests.test_residual_003_remediation import SCHOOL_PERMS, Env, iso
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
-YESTERDAY = date.today() - timedelta(days=1)
-SOON = date.today() + timedelta(days=5)
+YESTERDAY = business_today() - timedelta(days=1)
+SOON = business_today() + timedelta(days=5)
 KIND, ACTION = "ACADEMIC_YEAR", "EXTEND_DATES"
 PERMS = SCHOOL_PERMS + ("approval_policy.manage", "school.administer")
 STRONG, WEAK = "school.administer", "school_regulatory.verify"

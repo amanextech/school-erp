@@ -7,7 +7,7 @@ and F-50 runtime and concurrency verification with real actors and barriers.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 import threading
 
 import pytest
@@ -21,6 +21,7 @@ from app.db.transaction import run_with_transient_retry
 from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_trust_api import _bind_and_issue, _client_for
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
@@ -233,7 +234,7 @@ def test_nr03_approval_case_bypass_and_nr04_nr09_nr10_settings_integrity(session
             "setting_key": "default_section_capacity",
             "value_json": {"value": 35},
             "effective_from": "2026-04-01",
-            "effective_to": (date.today() + timedelta(days=10)).isoformat(),
+            "effective_to": (business_today() + timedelta(days=10)).isoformat(),
             "change_reason": "Init",
         },
     )
@@ -249,7 +250,7 @@ def test_nr03_approval_case_bypass_and_nr04_nr09_nr10_settings_integrity(session
             "school_id": s1.id,
             "setting_key": "academic_year_lock_grace_days",
             "value_json": {"value": 5},
-            "effective_from": date.today().isoformat(),
+            "effective_from": business_today().isoformat(),
             "change_reason": "Substituted",
         },
     )
@@ -264,7 +265,7 @@ def test_nr03_approval_case_bypass_and_nr04_nr09_nr10_settings_integrity(session
             "school_id": s1.id,
             "setting_key": "default_section_capacity",
             "value_json": {"value": 99},
-            "effective_from": (date.today() + timedelta(days=10)).isoformat(),
+            "effective_from": (business_today() + timedelta(days=10)).isoformat(),
             "change_reason": "Future",
         },
     )
@@ -283,7 +284,7 @@ def test_nr03_approval_case_bypass_and_nr04_nr09_nr10_settings_integrity(session
         params={
             "school_id": s1.id,
             "setting_key": "default_section_capacity",
-            "as_of_date": (date.today() + timedelta(days=15)).isoformat(),
+            "as_of_date": (business_today() + timedelta(days=15)).isoformat(),
         },
     )
     assert res_fut.status_code == 200
@@ -298,7 +299,7 @@ def test_nr03_approval_case_bypass_and_nr04_nr09_nr10_settings_integrity(session
             "school_id": s1.id,
             "setting_key": "default_section_capacity",
             "value_json": {"value": 42},
-            "effective_from": date.today().isoformat(),
+            "effective_from": business_today().isoformat(),
             "change_reason": "Overlap",
         },
     )

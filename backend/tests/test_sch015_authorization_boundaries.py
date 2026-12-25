@@ -17,6 +17,7 @@ from functools import cache
 
 import pytest
 
+from app.authn.models import AccountRecoveryCase
 from app.authz import service as authz
 from app.authz.context import ScopeType, SupportContext
 from app.authz.permissions import CATALOGUE, SUPPORT_GRANTABLE
@@ -36,12 +37,13 @@ from tests.test_residual_002_governance_documents import (
     isolated_storage,  # noqa: F401  (fixture)
 )
 from tests.test_residual_003_remediation import SCHOOL_PERMS, Env
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
 PREFIX = "/api/v1/organizations/{organization_id}"
 MARK = "ZZSECRET"
-TODAY = date.today()
+TODAY = business_today()
 REFUSED = {401, 403, 404}
 INSTITUTIONAL_PERMS = tuple(sorted(set(SCHOOL_PERMS) | set(GOV_PERMS)))
 STUDENT_PERMS = tuple(sorted(code for code in CATALOGUE if code.startswith("student")))
@@ -83,6 +85,7 @@ TABLES = {
     "exception_id": "student_eligibility_exception",
 }
 BY_SEGMENT = {
+    ("recovery-cases", "case_number"): "account_recovery_case",  # AUTH-034
     ("academic-templates", "template_id"): "academic_template",
     ("trust-templates", "template_id"): "academic_template",
     ("approval-policy-rules", "rule_id"): "approval_policy_rule",
@@ -110,6 +113,8 @@ BY_SEGMENT = {
 PATH_LITERALS = {"template_code": "SCHOOL_PRINCIPAL", "entity_type": "ACADEMIC_DEPARTMENT", "kind": "REGISTER", "code": "student.core",
                  "version": "1", "row_number": "1", "override_id": "1", "rule_id": "1", "delegation_id": "1"}
 # Student documents share the ``document_id`` name with institutional documents.
+# Recovery cases are addressed by case number, not by row id.
+CASE_NUMBER = "AR-SWEEP001"
 STUDENT_DOCUMENT = "student_document"
 STUDENT_EXTRA = {STUDENT_DOCUMENT, "related_person"}
 ENTITY_TYPE = "ACADEMIC_DEPARTMENT"
@@ -167,6 +172,7 @@ class World:
         sup.grant_module_entitlement(sessions, self.org)
         self.failed: list[str] = []
         self._populate()
+        self._populate_recovery_case()
         self.ids = self._collect()
 
     def _post(self, path: str, body: dict, **extra) -> dict:
@@ -178,6 +184,17 @@ class World:
                 return response.json() if response.content else {}
         self.failed.append(f"POST {url.replace(env.org_url, 'ORG')}: {response.status_code} {response.text[:200]}")
         return {}
+
+    def _populate_recovery_case(self) -> None:
+        """An open case of a Trust member, so the recovery routes name a real record."""
+        person = sup.make_person(self.sessions, self.env.tenant, "a15recover")
+        with self.sessions.kw["info"]["authority"]() as session:
+            session.add(AccountRecoveryCase(
+                case_number=CASE_NUMBER, user_id=person.user_id, organization_id=self.org,
+                secret_hash=bytes(32), status="REQUESTED",
+                expires_at=datetime.now(UTC).replace(tzinfo=None) + timedelta(days=1),
+            ))
+            session.commit()
 
     def _populate(self) -> None:
         env, post = self.env, self._post
@@ -412,6 +429,7 @@ class World:
             found = sup.sql(self.sessions, f"SELECT MAX(id) FROM {table} WHERE {where}", **values)[0][0]
             if found is not None:
                 ids[table] = found
+        ids["account_recovery_case"] = CASE_NUMBER
         ids["student"] = self.first_student
         ids["certificate_student"] = sup.sql(
             self.sessions, "SELECT MAX(student_id) FROM student_certificate WHERE organization_id = :o", o=self.org
@@ -539,7 +557,9 @@ class Target:
             fields = schema.get("properties", {})
             wanted = required | (
                 set(fields)
-                & {"change_reason", "display_name", "scope_type", "school_id", "target_class_id"}
+                # An invitation names an email or a mobile; the schema requires neither on its own.
+                & {"change_reason", "display_name", "scope_type", "school_id", "target_class_id",
+                   "invited_email"}
             )
             return {k: self.value(k, v, path) for k, v in fields.items() if k in wanted}
         if "email" in name:

@@ -529,3 +529,9 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 
 - `0052` and `0053` with their grants activated and verified on `school_erp_dev`; backups before and after, both restore-checked. No source or migration change.
 - Evidence: `D:\School-ERP\Reports\Authentication\MIG-AUTH-001-ACTIVATION-REPORT.md`.
+
+## `CI-REMEDIATION-002` — Timezone and test harness corrections (25 December 2026)
+
+- Full CI #8 (run 51649718517, commit `9895498`, 19:06-19:31 UTC on 24 December) **failed**: 42 tests in the six database shards. Recovery CI #4 passed on the same commit.
+- Causes: tests took business dates from the runner's clock while the application uses the institution's timezone; the access-boundary harness lacked `invited_email` and a recovery case; one cleanup test expected a database error that is now answered as a generic 500.
+- Corrections are test-only (`backend/tests/business_date.py` and a guard test). No application or migration change. Result of the new CI runs: pending.

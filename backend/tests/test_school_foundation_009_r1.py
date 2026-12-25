@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 
 from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_trust_api import _bind_and_issue, _client_for
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
@@ -189,7 +190,7 @@ def test_ac01_ac02_approved_capacity_continuity_and_approval_integrity(sessions:
     }
     # F-19: the earlier approval keeps its past period and ends the day before the replacement.
     assert hist[p1_app["id"]]["status"] == "APPROVED"
-    assert hist[p1_app["id"]]["effective_to"] == (date.today() - timedelta(days=1)).isoformat()
+    assert hist[p1_app["id"]]["effective_to"] == (business_today() - timedelta(days=1)).isoformat()
     assert hist[p1_app["id"]]["approved_capacity"] == 120
     assert hist[p2_rej["id"]]["status"] == "REJECTED"
     assert hist[p3_app["id"]]["status"] == "APPROVED"

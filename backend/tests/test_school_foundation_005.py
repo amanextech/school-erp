@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 
 import pytest
 from sqlalchemy import select
@@ -14,6 +13,7 @@ from app.authz.workspaces import select_workspace_context
 from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_trust_api import _bind_and_issue, _client_for
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
@@ -519,7 +519,7 @@ def test_ac01_and_ac02_capacity_and_calendar_ownership(sessions: Sessions) -> No
             "scope_type": "SCHOOL",
             "school_id": s1.id,
             "value_json": {"value": 45},
-            "effective_from": date.today().isoformat(),
+            "effective_from": business_today().isoformat(),
             "change_reason": "Default prefill update",
         },
     ).status_code == 201

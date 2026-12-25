@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import select
@@ -11,12 +11,13 @@ from app.approvals.models import ApprovalRequest
 from app.audit.models import AuditEvent
 from tests.org_support import Sessions
 from tests.test_residual_003_remediation import SCHOOL_PERMS, Env, iso
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
-START = date.today() - timedelta(days=60)
-END = date.today() + timedelta(days=300)
-YESTERDAY = date.today() - timedelta(days=1)
+START = business_today() - timedelta(days=60)
+END = business_today() + timedelta(days=300)
+YESTERDAY = business_today() - timedelta(days=1)
 PERMS = SCHOOL_PERMS + ("approval_policy.manage",)
 APPROVE = "academic_capacity.approve"
 

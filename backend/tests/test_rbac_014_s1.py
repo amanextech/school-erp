@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -34,6 +34,7 @@ from app.authz.access import resolve
 from app.errors import AccessDenied, ConcurrentUpdate, Conflict, InvalidInput, NotFound
 from app.teaching import service as teaching
 from app.teaching.models import StaffTeachingAssignment
+from tests.business_date import business_today
 
 pytestmark = pytest.mark.integration
 
@@ -44,7 +45,7 @@ VIEW = "teaching_assignment.view"
 def _academics(sessions, tenant, school, tag: str, *, configured: bool = True):
     """A configured School: class with two sections, two subjects (only one offered),
     a current year, a closed past year and a year without a configuration."""
-    org, today = tenant.organization.id, date.today()
+    org, today = tenant.organization.id, business_today()
     ids = {"organization_id": org, "school_id": school.id}
     with sessions.kw["info"]["migrator"]() as s, s.begin():
         config = SchoolAcademicConfig(

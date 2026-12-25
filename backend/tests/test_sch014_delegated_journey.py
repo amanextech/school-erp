@@ -14,10 +14,11 @@ from app.organizations.models import ACTIVE
 from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_residual_002_governance_documents import _actor, _client, _ws
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
-YESTERDAY = (date.today() - timedelta(days=1)).isoformat()
+YESTERDAY = (business_today() - timedelta(days=1)).isoformat()
 APPROVE = "academic_capacity.approve"
 MAKER = ("school.view", "academic.view", "academic.manage", "academic_calendar.manage")
 
@@ -312,7 +313,7 @@ def test_unusable_delegation_opens_nothing(sessions: Sessions, cause: str) -> No
     request_id = plan["approval_request_id"]
     assert j.call(j.delegate, "GET", "/approvals", 200)["total"] == 1
 
-    today = date.today()
+    today = business_today()
     if cause == "rule_ended":
         sup.sql(
             sessions,

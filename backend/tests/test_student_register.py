@@ -5,7 +5,7 @@ guarantees. Acceptance criteria AC-01 .. AC-25 are named in the test docstrings.
 from __future__ import annotations
 
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import select
@@ -17,10 +17,11 @@ from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_students_foundation import World as _World
 from tests.test_trust_api import _bind_and_issue, _client_for
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
-TODAY = datetime.now(UTC).date()
+TODAY = business_today()
 START = (TODAY - timedelta(days=30)).isoformat()
 BASE_PERMS = ("student.view", "student.manage", "student_identifier.view", "student_identifier.allocate",
               "student_register.manage")

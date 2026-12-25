@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import date
 
 import pytest
 
 from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_trust_api import _bind_and_issue, _client_for
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
@@ -432,7 +432,7 @@ def test_ac04_ac05_ac06_patterns_shifts_calendar_conflicts_and_campus_dates(sess
             "pattern_type": "WEEKLY",
             "weekdays": ["MON", "TUE", "WED", "THU", "FRI", "SAT"],
             "campus_id": c_active["id"],
-            "effective_from": date.today().isoformat(),
+            "effective_from": business_today().isoformat(),
             "effective_to": "2027-03-31",
         },
     ).json()

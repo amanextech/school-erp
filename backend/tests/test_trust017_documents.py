@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -33,10 +33,11 @@ from tests.test_residual_002_governance_documents import (  # noqa: F401
     isolated_storage,
 )
 from tests.test_residual_003_remediation import iso
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
-TODAY = date.today()
+TODAY = business_today()
 VIEW, MANAGE, DOWNLOAD = "trust_document.view", "trust_document.manage", "trust_document.download"
 
 

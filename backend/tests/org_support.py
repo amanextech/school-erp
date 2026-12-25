@@ -23,6 +23,7 @@ from app.organizations.models import Campus, Organization, School
 from app.platform import admin, emergency
 from app.platform import service as platform_service
 from app.platform.models import SECURITY
+from tests.business_date import business_today
 
 Sessions = sessionmaker[Session]
 
@@ -342,8 +343,8 @@ def activate_as_recorded(sessions: Sessions, client, url: str, table: str, row_i
     """Activate a record whose intended effective_from lies in the past."""
     original = sql(sessions, f"SELECT effective_from FROM {table} WHERE id = :i", i=row_id)[0][0]
     move = f"UPDATE {table} SET effective_from = :d WHERE id = :i"
-    if original < date.today():
-        sql(sessions, move, d=date.today(), i=row_id)
+    if original < business_today():
+        sql(sessions, move, d=business_today(), i=row_id)
     response = client.post(url, json=json, headers=headers)
     sql(sessions, move, d=original, i=row_id)
     return response
@@ -351,7 +352,7 @@ def activate_as_recorded(sessions: Sessions, client, url: str, table: str, row_i
 
 def create_setting_as_recorded(sessions: Sessions, client, url: str, *, json, headers=None):
     """Create a setting as of today, then give it the past effective_from it is meant to have."""
-    response = client.post(url, json={**json, "effective_from": date.today().isoformat()}, headers=headers)
+    response = client.post(url, json={**json, "effective_from": business_today().isoformat()}, headers=headers)
     if response.status_code == 201:
         sql(sessions, "UPDATE school_setting SET effective_from = :d WHERE id = :i",
             d=json["effective_from"], i=response.json()["id"])

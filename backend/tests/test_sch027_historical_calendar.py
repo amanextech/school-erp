@@ -17,11 +17,11 @@ from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_residual_002_governance_documents import _actor
 from tests.test_residual_003_remediation import SCHOOL_PERMS, Env, iso
-from tests.test_sch027_history_integrity import institutional_today
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
-TODAY = institutional_today()
+TODAY = business_today()
 WEEK = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 ADMINISTER = SCHOOL_PERMS + ("school.administer",)
 

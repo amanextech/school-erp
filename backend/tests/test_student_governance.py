@@ -21,6 +21,7 @@ from app.authz.permissions import CATALOGUE, SUPPORT_GRANTABLE
 from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_students_foundation import FULL, PDF, World, _upload, storage  # noqa: F401  (fixture re-export)
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
@@ -680,7 +681,7 @@ def test_retention_policies_are_versioned_evaluated_and_never_acted_on(sessions:
     """AC-28, AC-29, AC-30, AC-31."""
     w = G(sessions)
     sid = w.create("mgr", "Om Prakash", "2008-01-01").json()["id"]
-    today = date.today()
+    today = business_today()
     body = dict(data_category="IDENTITY", retention_basis="School policy 9", retention_days=365,
                 clock_start="SCHOOL_RECORD_END", effective_from=str(today - timedelta(days=3000)))
     assert w.post("retview", "/student-retention-policies", **body).status_code == 403
@@ -805,7 +806,7 @@ def test_new_permissions_are_least_privilege_and_never_support_grantable(session
 
 # --- STU-IMPL-007-R2: corrections ---------------------------------------------------------------------------------------
 
-TODAY = date.today()
+TODAY = business_today()
 
 
 def _guardian_evidence_is_scoped(w, sid: int, other_student: int, relationship: dict, doc: dict) -> None:

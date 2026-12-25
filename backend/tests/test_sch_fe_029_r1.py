@@ -3,7 +3,7 @@ masking and responsible officer names. Disposable MariaDB only; all data is synt
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -18,11 +18,12 @@ from tests.historical_schema import build_historical, load_rows, read_records
 from tests.org_support import Sessions
 from tests.test_residual_002_governance_documents import _actor, _client, _ws
 from tests.test_db_migrations import _head_config, _reset_disposable_schema, _revisions, fresh_pools  # noqa: F401
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
 PDF = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
-TODAY = date.today()
+TODAY = business_today()
 MANAGE = (
     "document.view", "document.manage", "document.verify", "school_regulatory.view",
     "school_regulatory.manage", "document_requirement.manage",

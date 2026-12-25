@@ -175,12 +175,14 @@ def test_sch029_compensating_cleanup_on_db_failure(
 
     monkeypatch.setattr(doc_service, "InstitutionalDocumentVersion", boom)
     try:
-        with pytest.raises(IntegrityError):
-            cm.post(
-                f"/api/v1/organizations/{org_id}/schools/{s1.id}/documents",
-                data={"category": "FIRE_SAFETY", "title": "Should Cleanup"},
-                files={"file": ("noc.pdf", PDF_BYTES, "application/pdf")},
-            )
+        # AUTH-027: database errors are answered by the app, not re-raised to the client.
+        failed = cm.post(
+            f"/api/v1/organizations/{org_id}/schools/{s1.id}/documents",
+            data={"category": "FIRE_SAFETY", "title": "Should Cleanup"},
+            files={"file": ("noc.pdf", PDF_BYTES, "application/pdf")},
+        )
+        assert failed.status_code == 500 and failed.json()["code"] == "INTERNAL_ERROR", failed.text
+        assert "simulated db error" not in failed.text
     finally:
         monkeypatch.setattr(doc_service, "InstitutionalDocumentVersion", original_add)
 

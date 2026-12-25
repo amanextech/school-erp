@@ -34,6 +34,7 @@ from app.organizations.models import Campus, SchoolCampusAssignment
 from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_trust_api import _bind_and_issue, _client_for
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
@@ -542,7 +543,7 @@ def test_ac05_readiness_historical_config_and_expired_compliance_docs(sessions: 
 
     with sessions() as db:
         # Historical ACTIVE config & historical ACTIVE year (ended yesterday) + expired ACTIVE compliance doc
-        yesterday = date.today() - timedelta(days=1)
+        yesterday = business_today() - timedelta(days=1)
         old_start = yesterday - timedelta(days=365)
         cfg = SchoolAcademicConfig(
             organization_id=org_id,

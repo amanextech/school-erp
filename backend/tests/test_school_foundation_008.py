@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 
 import pytest
 
@@ -10,6 +9,7 @@ from app.organizations.models import School
 from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_trust_api import _bind_and_issue, _client_for
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
@@ -318,7 +318,7 @@ def test_sch027_working_patterns_shifts_calendar_exceptions_and_resolution(sessi
             "name": "Overlap",
             "pattern_type": "WEEKLY",
             "weekdays": ["MON", "TUE", "WED", "THU", "FRI"],
-            "effective_from": date.today().isoformat(),
+            "effective_from": business_today().isoformat(),
         },
     ).json()
     assert (

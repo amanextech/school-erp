@@ -7,7 +7,7 @@ fallback for presentation values only, isolation and authorization, audit eviden
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -19,10 +19,11 @@ from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_residual_002_governance_documents import PDF_BYTES, PNG_BYTES, _client, _ws, isolated_storage  # noqa: F401
 from tests.test_residual_003_remediation import iso
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
-TODAY = date.today()
+TODAY = business_today()
 PNG2 = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x02\x08\x02\x00\x00\x00\xfd\xd4\x9a\x73"
 PNG3 = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x03\x00\x00\x00\x03\x08\x02\x00\x00\x00\x01\x02\x03\x04"
 VIEW, MANAGE = "trust_branding.view", "trust_branding.manage"

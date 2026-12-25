@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-from datetime import date
 
 import pytest
 from org_support import Sessions, assign, run, sql
@@ -14,6 +13,7 @@ from app.authz import overrides as ov_service
 from app.errors import AccessDenied, NotFound
 from app.facilities import service as facilities
 from app.organizations import campuses
+from tests.business_date import business_today
 
 pytestmark = pytest.mark.integration
 
@@ -46,8 +46,8 @@ def _make_administrator(w, person, campus):
 def test_campus_administrator_authority_is_conditional_as_listed(sessions: Sessions):
     w = World(sessions, "R26")
     shared, lone = w.tenant.campuses[0], w.tenant.campuses[1]
-    assign(sessions, w.tenant, 0, 0, date.today().isoformat())
-    assign(sessions, w.tenant, 1, 0, date.today().isoformat())
+    assign(sessions, w.tenant, 0, 0, business_today().isoformat())
+    assign(sessions, w.tenant, 1, 0, business_today().isoformat())
     manager = w.person("manager", ("school.view", "campus.view", "campus.manage"), w.a)
     bare = w.person("bare", ("school.view",), w.a)
     assert not _may_manage(w, manager, shared), "shared campus: campus.manage alone is not enough"

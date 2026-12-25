@@ -7,17 +7,18 @@ or activation may leave one of them contradicting it or pointing at an inactive 
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 
 from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_residual_003_remediation import Env, iso
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
-FUTURE = date.today() + timedelta(days=90)
+FUTURE = business_today() + timedelta(days=90)
 
 
 class Tree:

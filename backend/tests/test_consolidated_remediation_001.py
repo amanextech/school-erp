@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 
 import pytest
 from sqlalchemy import select
@@ -16,6 +16,7 @@ from app.organizations.models import Campus, SchoolCampusAssignment
 from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_trust_api import _bind_and_issue, _client_for
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
@@ -53,7 +54,7 @@ def test_f01_cross_scope_school_setting_mutation_blocked(sessions: Sessions) -> 
             "school_id": s2.id,
             "setting_key": "default_section_capacity",
             "value_json": {"value": 35},
-            "effective_from": date.today().isoformat(),
+            "effective_from": business_today().isoformat(),
             "change_reason": "S2 initial",
         },
     )
@@ -69,7 +70,7 @@ def test_f01_cross_scope_school_setting_mutation_blocked(sessions: Sessions) -> 
             "school_id": s1.id,
             "setting_key": "default_section_capacity",
             "value_json": {"value": 99},
-            "effective_from": date.today().isoformat(),
+            "effective_from": business_today().isoformat(),
             "change_reason": "Cross-school hijack attempt",
             "setting_id": s2_setting_id,
             "expected_row_version": s2_rv,

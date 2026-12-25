@@ -25,10 +25,11 @@ from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_residual_002_governance_documents import GOV_PERMS, PDF_BYTES, _actor, _client, _row, _ws
 from tests.test_trust_api import _client_for
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
-TODAY = date.today()
+TODAY = business_today()
 PAST = TODAY - timedelta(days=60)
 FUTURE = TODAY + timedelta(days=30)
 

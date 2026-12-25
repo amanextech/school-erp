@@ -10,7 +10,6 @@ from __future__ import annotations
 import copy
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -20,10 +19,11 @@ from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_residual_002_governance_documents import _client, _ws
 from tests.test_residual_003_remediation import iso
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
-TODAY = date.today()
+TODAY = business_today()
 VIEW, MANAGE = "trust_template.view", "trust_template.manage"
 
 RICH = {

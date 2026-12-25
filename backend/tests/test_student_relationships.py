@@ -5,7 +5,7 @@ Acceptance criteria AC-01 .. AC-24 are named in the test docstrings."""
 from __future__ import annotations
 
 import threading
-from datetime import UTC, date, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -19,10 +19,11 @@ from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_students_foundation import FULL, PDF, World as _World
 from tests.test_trust_api import _bind_and_issue, _client_for
+from tests.business_date import business_today
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("clean_organizations")]
 
-TODAY = datetime.now(UTC).date()
+TODAY = business_today()
 SECRET_PHONE, SECRET_EMAIL = "+91 98765 12345", "guardian.secret@example.org"
 
 

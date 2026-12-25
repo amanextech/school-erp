@@ -24,6 +24,7 @@ from app.entitlements import service as ent_service
 from app.entitlements.catalogue import STUDENT_MANAGEMENT
 from app.errors import AccessDenied, Conflict, InvalidInput, NotFound, ServiceError
 from app.students._scope import begin
+from tests.business_date import business_today
 
 pytestmark = pytest.mark.integration
 
@@ -432,7 +433,7 @@ def test_inventory_states_rule_driven_and_conditional_authority(sessions: Sessio
 
     w = World(sessions, "B72")
     campus = w.tenant.campuses[0]
-    assign(sessions, w.tenant, 0, 0, date.today().isoformat())
+    assign(sessions, w.tenant, 0, 0, business_today().isoformat())
     rule = run(
         sessions,
         approval_service.create_approval_policy_rule,
