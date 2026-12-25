@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { ActionError, useAction } from "@/components/api-states";
-import { FormDialog, FormField, Input, Select } from "@/design-system";
+import { FormDialog, FormField, Input, Notice, Select } from "@/design-system";
 import type { ApiResult } from "@/lib/api/client";
 import {
   assignRole,
@@ -19,6 +19,8 @@ import {
   type School,
   type ScopeType,
 } from "@/lib/api/organizations";
+import { useEntitlements } from "@/lib/entitlements";
+import { institutionDayEnd, institutionDayStart, institutionZone } from "@/lib/institution-time";
 import { daysFromNow, emailError } from "@/lib/format";
 import { useCapabilities } from "@/lib/capabilities";
 import { mobileError } from "@/lib/identifier";
@@ -317,6 +319,12 @@ export function InviteDialog({
       {staff && (
         <>
           <RoleSelect roles={staff.roles} value={roleId} onChange={setRoleId} error={errors.role} />
+          <UnavailableModules
+            organizationId={organizationId}
+            schoolId={schoolId}
+            role={role}
+            permissions={staff.permissions}
+          />
           {schoolId === undefined && (
           <ScopeFields
             organizationId={organizationId}
@@ -347,6 +355,37 @@ export function InviteDialog({
         }
       />
     </FormDialog>
+  );
+}
+
+/**
+ * Permissions of the chosen role that the subscription does not currently provide (RBAC-025). This is apart
+ * from who may assign the role: the assignment is kept, and the server blocks use while the module is off.
+ */
+function UnavailableModules({
+  organizationId,
+  schoolId,
+  role,
+  permissions,
+}: {
+  organizationId: number;
+  schoolId?: number;
+  role?: Role;
+  permissions: Permission[];
+}) {
+  const { getModule } = useEntitlements(organizationId, schoolId);
+  if (!role) return null;
+  const off = permissions.filter(
+    (p) => role.permissions.includes(p.code) && getModule(p.module_code)?.write_allowed === false,
+  );
+  if (!off.length) return null;
+  const modules = [...new Set(off.map((p) => getModule(p.module_code)!.display_name || p.module_code))];
+  return (
+    <Notice tone="warning">
+      <strong>Module not available in this subscription:</strong> {modules.join(", ")}. {off.length} permission
+      {off.length > 1 ? "s" : ""} in this role cannot be used until it is. This is not about your own authority;
+      the role can still be assigned.
+    </Notice>
   );
 }
 
@@ -382,6 +421,7 @@ export function AssignRoleDialog({
     type: schoolId === undefined ? "TENANT" : "SCHOOL",
     schoolId: schoolId === undefined ? "" : String(schoolId),
   });
+  const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [errors, setErrors] = useState<{
     member?: string;
@@ -404,12 +444,18 @@ export function AssignRoleDialog({
       schoolId === undefined ? scope : { type: "SCHOOL", schoolId: String(schoolId) },
       allowed,
     );
-    const end = endDate ? new Date(`${endDate}T23:59:59`) : null;
+    const zone = await institutionZone(organizationId, target?.school_id);
+    const end = endDate ? new Date(institutionDayEnd(endDate, zone)) : null;
     const problems = {
       member: memberId ? undefined : "Choose a staff member.",
       role: role ? undefined : "Choose a role.",
       school: target ? undefined : "Choose a school.",
-      end: end && !(end.getTime() > Date.now()) ? "Choose today or a later date." : undefined,
+      end:
+        end && !(end.getTime() > Date.now())
+          ? "Choose today or a later date."
+          : startDate && endDate && endDate < startDate
+            ? "The last day must not be before the first."
+            : undefined,
     };
     setErrors(problems);
     if (problems.member || problems.role || problems.end || !target) return;
@@ -419,6 +465,7 @@ export function AssignRoleDialog({
         membership_id: Number(memberId),
         role_id: Number(roleId),
         ...target,
+        ...(startDate ? { starts_at: institutionDayStart(startDate, zone) } : {}),
         ends_at: end ? end.toISOString() : null,
       }),
     );
@@ -452,6 +499,12 @@ export function AssignRoleDialog({
         </FormField>
       )}
       <RoleSelect roles={choices} value={roleId} onChange={setRoleId} error={errors.role} />
+      <UnavailableModules
+        organizationId={organizationId}
+        schoolId={schoolId ?? (scope.type === "SCHOOL" ? Number(scope.schoolId) || undefined : undefined)}
+        role={role}
+        permissions={permissions}
+      />
       {schoolId === undefined && (
       <ScopeFields
         organizationId={organizationId}
@@ -461,6 +514,11 @@ export function AssignRoleDialog({
         error={errors.school}
       />
       )}
+      <FormField label="First day" optional hint="Leave empty to start now.">
+        {(props) => (
+          <Input {...props} type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+        )}
+      </FormField>
       <FormField label="Last day" optional error={errors.end} hint="Leave empty for no end date.">
         {(props) => (
           <Input {...props} type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />

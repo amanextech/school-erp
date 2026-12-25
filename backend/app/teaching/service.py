@@ -678,3 +678,28 @@ def end_for_departure(
         )
         closed.append(item.id)
     return closed
+
+
+def assignments_ending_on_departure(
+    session: Session, organization_id: int, membership_id: int, school_id: int | None = None
+) -> list[int]:
+    """The assignments ``end_for_departure`` would close now. Changes nothing."""
+    row = StaffTeachingAssignment
+    query = select(row).where(
+        row.organization_id == organization_id,
+        row.membership_id == membership_id,
+        row.status == ACTIVE,
+    )
+    if school_id is not None:
+        query = query.where(row.school_id == school_id)
+    today: dict[int, date] = {}
+    ending = []
+    for item in session.scalars(query.order_by(row.id)):
+        if item.school_id not in today:
+            school = session.scalar(
+                select(School).where(School.organization_id == organization_id, School.id == item.school_id)
+            )
+            today[item.school_id] = school_today(session, school)
+        if item.ends_on >= today[item.school_id]:
+            ending.append(item.id)
+    return ending

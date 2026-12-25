@@ -44,6 +44,13 @@ export function createData() {
     action: code.split(".")[1],
     description,
     school_applicable,
+    module_code: "FOUNDATION",
+    scope_applicability: school_applicable ? "SCHOOL_APPLICABLE" : "TRUST_ONLY",
+    protected_governance: false,
+    access_administration: false,
+    sensitive_data: false,
+    governed_approval: false,
+    general_delegation: "ELIGIBLE",
   });
   const role = (id, display_name, permissions, extra = {}) => ({
     id,
@@ -61,6 +68,7 @@ export function createData() {
   });
   const assignment = (id, membership_id, role_id) => ({
     id,
+    is_governing_principal: false,
     organization_id: 9001,
     membership_id,
     role_id,
@@ -112,6 +120,7 @@ export function createData() {
     approvalTypes: /** @type {any[]} */ ([]),
     approvals: /** @type {any[]} */ ([]),
     grants: /** @type {any[]} */ ([]),
+    sodRules: /** @type {any[]} */ ([]),
     interruptOnboarding: false,
     onboardingCalls: 0,
     schools: [
@@ -909,6 +918,25 @@ export function handle(data, method, url, body, headers) {
         can_apply: true,
       });
     }
+    case "GET /organizations/:id/sod-rules":
+      return list(data.sodRules ?? []);
+    case "GET /organizations/:id/authorization-audit":
+      return ok({
+        items: [
+          {
+            id: 1,
+            occurred_at: AT,
+            actor_user_id: 501,
+            action_code: "role.permissions_updated",
+            outcome: "SUCCESS",
+            school_id: null,
+            subject_type: "role",
+            subject_id: Number(query.get("role_id")),
+            changes_json: { permissions: { from: [], to: ["membership.view"] } },
+          },
+        ],
+        total: 1,
+      });
     case "GET /organizations/:id/module-entitlements":
       return list([
         {
@@ -924,8 +952,11 @@ export function handle(data, method, url, body, headers) {
       ]);
     case "GET /organizations/:id/role-assignments": {
       const member = Number(query.get("membership_id"));
+      const role = Number(query.get("role_id"));
       return page(
-        mine(data.assignments).filter((item) => !member || item.membership_id === member),
+        mine(data.assignments).filter(
+          (item) => (!member || item.membership_id === member) && (!role || item.role_id === role),
+        ),
         query,
       );
     }

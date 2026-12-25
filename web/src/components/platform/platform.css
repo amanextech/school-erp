@@ -311,6 +311,12 @@
 .pa-sidebar[data-collapsed="true"] .pa-nav-label {
   display: none;
 }
+/* A long entry wraps inside the sidebar rather than running past its edge. */
+.pa-sidebar .pa-nav-label {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .pa-nav-section {
   margin: 0 0 22px;
   padding-bottom: 16px;

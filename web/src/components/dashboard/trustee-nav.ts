@@ -64,6 +64,12 @@ export function buildTrusteeNav({ orgId, permissions, pathname, recovery }: Trus
     ...(canViewRoles
       ? [{ href: `${base}/assignments`, label: "Role Assignments", icon: "checklist" as const, tone: "indigo" as const, current: isAssignments }]
       : []),
+    ...(canViewRoles
+      ? [{ href: `${base}/delegations`, label: "Delegation", icon: "operators" as const, tone: "green" as const, current: pathname.startsWith(`${base}/delegations`) }]
+      : []),
+    ...(perms.has("audit.view")
+      ? [{ href: `${base}/access-history`, label: "Access History", icon: "audit" as const, tone: "brown" as const, current: pathname.startsWith(`${base}/access-history`) }]
+      : []),
     ...(canViewRoles && canViewStaff
       ? [{ href: `${base}/administrators`, label: "Super Admins", icon: "operators" as const, tone: "teal" as const, current: isAdmins }]
       : []),

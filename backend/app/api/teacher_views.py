@@ -431,6 +431,18 @@ def update_teacher_access_setting(
     return contacts.update_setting(session, ctx, school_id=school_id, **payload.model_dump())
 
 
+@router.get(BASE + "/teaching-staff/{membership_id}/work-contact", response_model=WorkContactOut)
+def get_staff_work_contact(
+    organization_id: int,
+    school_id: int,
+    membership_id: int,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+):
+    ctx = _ctx(session, auth_session, organization_id, "staff_work_contact.read")
+    return contacts.get_work_contact(session, ctx, school_id=school_id, membership_id=membership_id)
+
+
 @router.put(BASE + "/teaching-staff/{membership_id}/work-contact", response_model=WorkContactOut)
 def set_staff_work_contact(
     organization_id: int,

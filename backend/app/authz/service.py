@@ -465,6 +465,20 @@ def add_member(session: Session, context: AuthContext, *, login_email: str):
 
 @authority_operation
 @guarded("membership.reinstate")
+def _allow_overrides_to_end(
+    session: Session, organization_id: int, membership_id: int, school_id: int | None
+) -> list:
+    query = select(UserPermissionOverride).where(
+        UserPermissionOverride.organization_id == organization_id,
+        UserPermissionOverride.membership_id == membership_id,
+        UserPermissionOverride.effect == "ALLOW",
+        UserPermissionOverride.status == ACTIVE,
+    )
+    if school_id is not None:
+        query = query.where(UserPermissionOverride.school_id == school_id)
+    return list(session.scalars(query).all())
+
+
 def _revoke_allow_overrides(
     session: Session,
     context: AuthContext,
@@ -480,15 +494,7 @@ def _revoke_allow_overrides(
     DENY restrictions and every historical row are kept: a restriction is never lifted by a lifecycle
     event, and a REVOKED row can never be revived (status is terminal).
     """
-    query = select(UserPermissionOverride).where(
-        UserPermissionOverride.organization_id == context.organization_id,
-        UserPermissionOverride.membership_id == membership_id,
-        UserPermissionOverride.effect == "ALLOW",
-        UserPermissionOverride.status == ACTIVE,
-    )
-    if school_id is not None:
-        query = query.where(UserPermissionOverride.school_id == school_id)
-    rows = list(session.scalars(query).all())
+    rows = _allow_overrides_to_end(session, context.organization_id, membership_id, school_id)
     if not rows:
         return []
     now_utc = session.scalar(select(UTC_NOW))
@@ -777,21 +783,13 @@ def remove_school_staff(
     return assignments
 
 
-def _revoke_delegations(
-    session: Session,
-    context: AuthContext,
-    membership_id: int,
-    *,
-    school_id: int | None = None,
-    reason: str,
-) -> None:
-    """Soft-revoke active PermissionDelegation rows bound to a removed membership or School."""
-    from sqlalchemy import or_
-
+def _delegations_to_end(
+    session: Session, organization_id: int, membership_id: int, school_id: int | None
+) -> list:
     from app.authz.models import PermissionDelegation
 
     stmt = select(PermissionDelegation).where(
-        PermissionDelegation.organization_id == context.organization_id,
+        PermissionDelegation.organization_id == organization_id,
         PermissionDelegation.status == ACTIVE,
         or_(
             PermissionDelegation.recipient_membership_id == membership_id,
@@ -803,7 +801,19 @@ def _revoke_delegations(
     )
     if school_id is not None:
         stmt = stmt.where(PermissionDelegation.school_id == school_id)
-    rows = list(session.scalars(stmt).all())
+    return list(session.scalars(stmt).all())
+
+
+def _revoke_delegations(
+    session: Session,
+    context: AuthContext,
+    membership_id: int,
+    *,
+    school_id: int | None = None,
+    reason: str,
+) -> None:
+    """Soft-revoke active PermissionDelegation rows bound to a removed membership or School."""
+    rows = _delegations_to_end(session, context.organization_id, membership_id, school_id)
     if not rows:
         return
     now_utc = session.scalar(select(UTC_NOW))
@@ -1725,6 +1735,7 @@ def copy_existing_role(
     description: str | None = None,
     scope: ScopeType = ScopeType.SCHOOL,
     school_id: int | None = None,
+    override_permissions: Iterable[str] | None = None,
 ) -> Role:
     """Create an independent custom role copied from a permitted existing role."""
     _user_context(context)
@@ -1754,7 +1765,11 @@ def copy_existing_role(
         ):
             if not access.allows("role.manage"):
                 raise NotFound("Role not found.")
-        codes = frozenset(_role_codes(session, organization.id, source.id))
+        codes = (
+            _codes(override_permissions)
+            if override_permissions is not None
+            else frozenset(_role_codes(session, organization.id, source.id))
+        )
         if scope is ScopeType.SCHOOL and (codes - SCHOOL_APPLICABLE):
             raise Conflict("Source role contains organization-wide permissions invalid for SCHOOL scope.")
         _require_governing_permission_grantable(session, context, codes)
@@ -1919,4 +1934,74 @@ def preview_role_change_impact(
         "has_governing_principal_assignment": has_governing,
         "prohibited_or_protected_issues": issues,
         "can_apply": len(issues) == 0,
+    }
+
+
+def preview_membership_removal(
+    session: Session, context: AuthContext, *, membership_id: int, school_id: int | None = None
+) -> dict:
+    """Read-only: what removing a member (or removing them from one School) would end now.
+
+    Selects rows as the removal does and runs its authority checks. The last-administrator
+    safeguard is decided only when the removal is made.
+    """
+    _user_context(context)
+    access = resolve(session, context)
+    if school_id is None:
+        access.require("membership.manage")
+    else:
+        if not (
+            access.allows("membership.remove_school", school_id)
+            or access.allows("membership.manage", school_id)
+        ):
+            raise AccessDenied("Not permitted: membership.remove_school.")
+        access.require("role.assign", school_id)
+        _owned(session, School, context.organization_id, school_id)
+    organization_id = context.organization_id
+    membership = _owned(session, OrganizationMembership, organization_id, membership_id)
+    query = select(RoleAssignment).where(
+        RoleAssignment.organization_id == organization_id,
+        RoleAssignment.membership_id == membership.id,
+        RoleAssignment.status == ACTIVE,
+    )
+    if school_id is not None:
+        query = query.where(
+            RoleAssignment.scope_type == ScopeType.SCHOOL.value,
+            RoleAssignment.school_id == school_id,
+        )
+    assignments = list(session.scalars(query))
+    blockers: list[str] = []
+
+    def blocked(message: str) -> None:
+        if message not in blockers:
+            blockers.append(message)
+
+    if membership.membership_status == REVOKED:
+        blocked("This membership has already been removed.")
+    if school_id is not None and not assignments:
+        blocked("This person holds no role at this School.")
+    for item in assignments:
+        role = session.get(Role, item.role_id, populate_existing=True)
+        if school_id is None and role.is_system_role:
+            blocked("Revoke the Super Administrator role first.")
+        if item.is_governing_principal and not access.allows("school_principal.manage"):
+            blocked("Only someone who manages Principal appointments can remove a governing Principal.")
+        try:
+            _require_may_handle(session, context, access, role, item.school_id)
+        except ServiceError:
+            blocked(f"You may not withdraw the role \u201c{role.display_name}\u201d.")
+    from app.teaching.service import assignments_ending_on_departure
+
+    return {
+        "membership_id": membership.id,
+        "school_id": school_id,
+        "role_assignments": len(assignments),
+        "personal_additions": len(
+            _allow_overrides_to_end(session, organization_id, membership.id, school_id)
+        ),
+        "delegations": len(_delegations_to_end(session, organization_id, membership.id, school_id)),
+        "teaching_assignments": len(
+            assignments_ending_on_departure(session, organization_id, membership.id, school_id)
+        ),
+        "blockers": blockers,
     }

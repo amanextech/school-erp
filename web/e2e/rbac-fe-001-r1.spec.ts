@@ -3,22 +3,34 @@
  * Runs exclusively against an isolated disposable stack created by infrastructure/e2e-environment.ps1
  * with seed-rbac-fe-001.py. Never targets school_erp_dev.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import { expectSignedIn, shot, signIn, signOut } from "./support";
 
 const PW = process.env.E2E_RBAC_PASSWORD ?? "";
 
+/** The approved permission names, read from the one list the Backend tests compare the catalogue with. */
+function approvedPermissions() {
+  const source = readFileSync(join(__dirname, "../../backend/tests/approved_permissions.py"), "utf-8");
+  return [...new Set([...source.matchAll(/"([a-z_]+(?:\.[a-z_]+)+)"/g)].map((m) => m[1]))].sort();
+}
+
 async function loginAs(page: Page, username: string) {
   await signIn(page, username, PW);
   await expectSignedIn(page);
 }
 
-async function apiGet(page: Page, path: string) {
-  return page.evaluate(async (p) => {
-    const r = await fetch(`/api/v1${p}`, { credentials: "include" });
+async function apiGet(page: Page, path: string, workspace = "") {
+  return page.evaluate(async ([p, token]) => {
+    const r = await fetch(`/api/v1${p}`, {
+      credentials: "include",
+      headers: token ? { "X-Workspace-Context": token } : {},
+    });
     return { status: r.status, body: await r.json().catch(() => null) };
-  }, path);
+  }, [path, workspace] as const);
 }
 
 test.describe("RBAC-FE-001-R1 real-backend journeys", () => {
@@ -79,7 +91,7 @@ test.describe("RBAC-FE-001-R1 real-backend journeys", () => {
     await page.getByRole("tab", { name: /Role Templates/ }).click();
     const principalCard = page.locator("div").filter({ hasText: "SCHOOL_PRINCIPAL" }).filter({ has: page.getByRole("button", { name: "Copy to custom role" }) }).last();
     await principalCard.getByRole("button", { name: "Copy to custom role" }).click();
-    const dlg = page.getByRole("dialog");
+    const dlg = page.locator("form");
     await dlg.getByLabel("Custom role name").fill("Principal Custom J04");
     await dlg.getByLabel("Role code").fill("PRINCIPAL_CUSTOM_J04");
     await dlg.getByLabel("Role scope").selectOption("TENANT");
@@ -94,24 +106,40 @@ test.describe("RBAC-FE-001-R1 real-backend journeys", () => {
     await page.getByRole("link", { name: "Roles" }).first().click();
     await page.getByRole("link", { name: "Trust Audit Viewer" }).click();
     await page.getByRole("button", { name: "Copy role" }).click();
-    await page.getByLabel("New role name").fill("Trust Audit Copy J05");
+    await page.getByLabel("Custom role name").fill("Trust Audit Copy J05");
     await page.getByLabel("Role code").fill("TRUST_AUDIT_COPY_J05");
-    await page.getByRole("button", { name: "Copy role" }).last().click();
+    await page.getByRole("button", { name: "Create custom role" }).click();
     await expect(page.getByRole("heading", { name: "Trust Audit Copy J05" })).toBeVisible();
     await expect(page.getByText(/Copied from role #/)).toBeVisible();
   });
 
   test("J06 Granular Permission Configuration: search, filter & hidden selection safety", async ({ page }) => {
+    // The API expects the workspace header the application sends; the direct request repeats it.
+    let workspace = "";
+    page.on("request", (r) => {
+      workspace = r.headers()["x-workspace-context"] ?? workspace;
+    });
     await loginAs(page, "rbac.trust1");
     await page.getByRole("link", { name: "Roles" }).first().click();
-    await page.getByRole("tab", { name: /Permission Catalogue \(127\)/ }).click();
+    // Completeness is judged by name against the approved inventory the Backend tests hold.
+    await expect(page.getByRole("tab", { name: /Permission Catalogue/ })).toBeVisible();
+    const organizationId = page.url().match(/\/trusts\/(\d+)\//)![1];
+    await expect.poll(() => workspace).not.toBe("");
+    const served = await apiGet(page, `/organizations/${organizationId}/permissions`, workspace);
+    expect(served.status).toBe(200);
+    const catalogue = served.body.items as { code: string; school_applicable: boolean }[];
+    expect(catalogue.map((p) => p.code).sort()).toEqual(approvedPermissions());
+    const total = catalogue.length;
+    const school = catalogue.filter((p) => p.school_applicable).length;
+
+    await page.getByRole("tab", { name: `Permission Catalogue (${total})` }).click();
     await page.getByLabel("Search permissions").fill("academic_capacity.approve");
     await expect(page.getByText("Governed approval", { exact: true })).toBeVisible();
     await page.getByLabel("Search permissions").fill("");
     await page.getByLabel("Applicability").selectOption("TRUST");
-    await expect(page.getByText(/Showing 22 of 127/)).toBeVisible();
+    await expect(page.getByText(new RegExp(`Showing ${total - school} of ${total}`))).toBeVisible();
     await page.getByLabel("Applicability").selectOption("SCHOOL");
-    await expect(page.getByText(/Showing 105 of 127/)).toBeVisible();
+    await expect(page.getByText(new RegExp(`Showing ${school} of ${total}`))).toBeVisible();
     await shot(page, "rbac-j06-catalogue");
   });
 

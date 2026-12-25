@@ -44,6 +44,7 @@
       "tests/test_org_organization.py",
       "tests/test_platform_audit_remediation_001.py",
       "tests/test_rbac_dbbe_001_authorization.py",
+      "tests/test_rbac_fe_remediation_001.py",
       "tests/test_rbac_dbbe_001_contracts.py",
       "tests/test_rbac_dbbe_001_r1.py",
       "tests/test_rbac_dbbe_001_r1_conditional.py",

@@ -1199,9 +1199,17 @@ def effective_access_inventory(
     }
 
 
-def list_sod_rules(session: Session, context: AuthContext) -> list[dict[str, Any]]:
+def list_sod_rules(
+    session: Session, context: AuthContext, *, school_id: int | None = None
+) -> list[dict[str, Any]]:
+    """``school_id`` asks as that School's role viewer, and narrows the answer to rules with a
+    permission a School role can carry. Without it, Trust-wide ``role.view`` is required."""
     _user_context(context)
-    resolve(session, context).require("role.view")
+    resolve(session, context).require("role.view", school_id)
+    if school_id is not None and session.scalar(
+        select(School.id).where(School.organization_id == context.organization_id, School.id == school_id)
+    ) is None:
+        raise NotFound("School not found.")
     rows = list(
         session.scalars(
             select(RbacSodRule)
@@ -1223,6 +1231,9 @@ def list_sod_rules(session: Session, context: AuthContext) -> list[dict[str, Any
             "row_version": r.row_version,
         }
         for r in rows
+        if school_id is None
+        or r.permission_a_code in SCHOOL_APPLICABLE
+        or r.permission_b_code in SCHOOL_APPLICABLE
     ]
 
 

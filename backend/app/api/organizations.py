@@ -50,6 +50,8 @@ from app.api.schemas import (
     RoleAssignmentOut,
     RoleAssignmentRevokeIn,
     RoleCopyIn,
+    RoleCustomCopyIn,
+    MembershipRemovalImpactOut,
     RoleCreateIn,
     RoleImpactPreviewIn,
     RoleImpactPreviewOut,
@@ -568,6 +570,68 @@ def revoke_member(
     return MemberOut(**revoked)
 
 
+@router.post("/{organization_id}/members/{membership_id}/suspend", response_model=MemberOut)
+def suspend_member(
+    organization_id: int,
+    membership_id: int,
+    payload: MemberRevokeIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> MemberOut:
+    changed = member_service.set_member_suspension_for_user(
+        authority_session,
+        actor_user_id=auth_session.user_id,
+        organization_id=organization_id,
+        membership_id=membership_id,
+        suspend=True,
+        expected_row_version=payload.expected_row_version,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return MemberOut(**changed)
+
+
+@router.post("/{organization_id}/members/{membership_id}/restore", response_model=MemberOut)
+def restore_member(
+    organization_id: int,
+    membership_id: int,
+    payload: MemberRevokeIn,
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    authority_session: Session = Depends(get_authority_session),
+) -> MemberOut:
+    changed = member_service.set_member_suspension_for_user(
+        authority_session,
+        actor_user_id=auth_session.user_id,
+        organization_id=organization_id,
+        membership_id=membership_id,
+        suspend=False,
+        expected_row_version=payload.expected_row_version,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return MemberOut(**changed)
+
+
+@router.get(
+    "/{organization_id}/members/{membership_id}/removal-impact",
+    response_model=MembershipRemovalImpactOut,
+)
+def preview_member_removal(
+    organization_id: int,
+    membership_id: int,
+    school_id: int | None = Query(default=None, ge=1),
+    auth_session: AuthSession = Depends(require_authenticated_session),
+    session: Session = Depends(get_session),
+) -> MembershipRemovalImpactOut:
+    item = member_service.preview_member_removal_for_user(
+        session,
+        actor_user_id=auth_session.user_id,
+        organization_id=organization_id,
+        membership_id=membership_id,
+        school_id=school_id,
+        correlation_id=str(uuid.uuid4()),
+    )
+    return MembershipRemovalImpactOut(**item)
+
+
 @router.get("/{organization_id}/permissions", response_model=PermissionListOut)
 def list_permissions(
     organization_id: int,
@@ -762,7 +826,7 @@ def copy_role_from_template_endpoint(
 def copy_existing_role_endpoint(
     organization_id: int,
     role_id: int,
-    payload: RoleCopyIn,
+    payload: RoleCustomCopyIn,
     auth_session: AuthSession = Depends(require_authenticated_session),
     authority_session: Session = Depends(get_authority_session),
 ) -> RoleOut:
@@ -771,6 +835,7 @@ def copy_existing_role_endpoint(
         actor_user_id=auth_session.user_id,
         organization_id=organization_id,
         source_role_id=role_id,
+        permissions=payload.permissions,
         role_code=payload.role_code,
         display_name=payload.display_name,
         description=payload.description,

@@ -475,3 +475,99 @@ def revoke_member_for_user(
     with session.begin():
         user = session.get(UserAccount, revoked.user_id)
     return _member_row(revoked, user)
+
+
+@authority_operation
+def set_member_suspension_for_user(
+    session: Session,
+    *,
+    actor_user_id: int,
+    organization_id: int,
+    membership_id: int,
+    suspend: bool,
+    expected_row_version: int,
+    correlation_id: str | None = None,
+) -> dict[str, Any]:
+    """Suspend or restore a member through the existing status service and its safeguards."""
+    action = "member.suspend" if suspend else "member.restore"
+    ctx = _require_tenant_user(
+        session, actor_user_id, organization_id, action_code=action, correlation_id=correlation_id
+    )
+    with session.begin():
+        access = resolve(session, ctx)
+        allowed = access.allows("membership.manage")
+        target = session.scalar(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == organization_id,
+                OrganizationMembership.id == membership_id,
+            )
+        )
+        holds_super_admin = (
+            session.scalar(
+                select(RoleAssignment.id)
+                .join(
+                    Role,
+                    and_(
+                        Role.organization_id == RoleAssignment.organization_id,
+                        Role.id == RoleAssignment.role_id,
+                    ),
+                )
+                .where(
+                    RoleAssignment.organization_id == organization_id,
+                    RoleAssignment.membership_id == membership_id,
+                    RoleAssignment.status == ACTIVE,
+                    Role.is_system_role,
+                )
+                .limit(1)
+            )
+            is not None
+        )
+    if not allowed:
+        record_refusal(session, ctx, action, "NOT_PERMITTED")
+        raise AccessDenied("Not permitted.")
+    if target is None:
+        raise NotFound("Membership not found.")
+    if target.user_id == actor_user_id:
+        raise Conflict("You cannot suspend or restore your own membership.")
+    if holds_super_admin:
+        raise Conflict(
+            "Super Administrator memberships must have their Super Administrator role revoked first."
+        )
+    wanted_now = "ACTIVE" if suspend else "SUSPENDED"
+    if target.membership_status != wanted_now:
+        raise Conflict(
+            "Only an active member can be suspended." if suspend
+            else "Only a suspended member can be restored."
+        )
+    changed = authz_service.set_membership_status(
+        session,
+        ctx,
+        membership_id=membership_id,
+        status="SUSPENDED" if suspend else "ACTIVE",
+        expected_row_version=expected_row_version,
+    )
+    with session.begin():
+        user = session.get(UserAccount, changed.user_id)
+    return _member_row(changed, user)
+
+
+def preview_member_removal_for_user(
+    session: Session,
+    *,
+    actor_user_id: int,
+    organization_id: int,
+    membership_id: int,
+    school_id: int | None = None,
+    correlation_id: str | None = None,
+) -> dict[str, Any]:
+    ctx = _require_tenant_user(
+        session,
+        actor_user_id,
+        organization_id,
+        action_code="member.removal_impact",
+        correlation_id=correlation_id,
+    )
+    with session.begin():
+        return authz_service.preview_membership_removal(
+            session, ctx, membership_id=membership_id, school_id=school_id
+        )

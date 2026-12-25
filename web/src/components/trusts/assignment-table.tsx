@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/api-states";
 import { Button, DataTable, EmptyState, StatusBadge, linkClass } from "@/design-system";
 import {
+  pageSchools,
   revokeRoleAssignment,
   type Member,
   type Role,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/api/organizations";
 import { formatDate, isPast } from "@/lib/format";
 import { useAccess } from "@/lib/session";
+import { useResource } from "@/lib/use-resource";
 import { useTrust } from "./trust-shell";
 
 function assignmentState(assignment: RoleAssignment) {
@@ -40,7 +42,21 @@ export function AssignmentTable({
 }) {
   const [target, setTarget] = useState<RoleAssignment | null>(null);
   const { selectedSchool } = useTrust();
-  const { can, holds } = useAccess(trustId);
+  const { can, holds, canSomewhere } = useAccess(trustId);
+  // In the Trust workspace a School-scoped assignment is named, not numbered.
+  const needsNames = canSomewhere("school.view") && assignments.some((a) => a.school_id !== null && a.school_id !== selectedSchool?.id);
+  const schools = useResource(
+    () =>
+      needsNames
+        ? pageSchools(trustId, 100, 0)
+        : Promise.resolve({ ok: true as const, data: { items: [], total: 0, limit: 0, offset: 0 } }),
+    `assignment-schools-${trustId}-${needsNames}`,
+  );
+  const schoolName = (id: number) =>
+    selectedSchool?.id === id
+      ? selectedSchool.name
+      : (schools.resource.state === "ready" ? schools.resource.data.items.find((s) => s.id === id)?.display_name : undefined) ??
+        `School ${id}`;
   const role = (assignment: RoleAssignment) => roles.find((item) => item.id === assignment.role_id);
   const roleName = (assignment: RoleAssignment) =>
     role(assignment)?.display_name ?? `Role ${assignment.role_id}`;
@@ -79,9 +95,14 @@ export function AssignmentTable({
             cell: (item) =>
               item.scope_type !== "SCHOOL"
                 ? "Whole Trust"
-                : selectedSchool?.id === item.school_id ? selectedSchool.name : `School ${item.school_id}`,
+                : schoolName(item.school_id!),
           },
           { header: "Status", cell: (item) => <StatusBadge status={assignmentState(item)} /> },
+          {
+            header: "From",
+            nowrap: true,
+            cell: (item) => formatDate(item.starts_at),
+          },
           {
             header: "Until",
             nowrap: true,

@@ -725,3 +725,18 @@ All under `/api/v1/organizations/{organization_id}/schools/{school_id}`. Respons
 `GuardianOut` gains `contact_restriction`. A person under a record `DENY` receives `403` `RECORD_RESTRICTION_FAIL_CLOSED` from student operations that cannot be confined to permitted students (reports, exports, imports, people search and other School-wide operations).
 
 `can_edit_subject_marks` (`app/teaching/marks.py`) is a service contract for a future Examination module. It has no endpoint.
+
+## Part Z — RBAC remediation changes (`RBAC-FE-REMEDIATION-001`, no migration)
+
+`O` = `/api/v1/organizations/{organization_id}`. Schemas: `web/tests/contract/openapi.json`.
+
+| Method and path | Who | Notes |
+|---|---|---|
+| `POST O/members/{id}/suspend`, `/restore` | `membership.manage` and everything the member holds | `expected_row_version`. Not yourself or a Super Admin. Access is refused per request while suspended; sign-in sessions are not ended |
+| `GET O/members/{id}/removal-impact` | as removal | Optional `school_id`. Read-only counts and known refusals; not a prediction of the last-administrator rule |
+| `GET O/schools/{school_id}/teaching-staff/{membership_id}/work-contact` | `teaching_assignment.manage` | Recorded work email and phone |
+| `POST O/roles/{id}/copy` | unchanged | Optional `permissions`; provenance kept |
+| `GET O/sod-rules` | `role.view` | With `school_id`: that School's role viewers, School-applicable rules only |
+| `GET O/authorization-audit` | unchanged | `actor_user_id`, `from_date`, `to_date` (institution dates, inclusive; years 2000-2999) |
+
+Responses also gain: `can_revoke` (delegation lists), `effective_state` (role-assignment list), `resource_scopes` (permission list); `active_assignment_count` is now filled on role list and read.

@@ -161,7 +161,7 @@ def test_application_routes_and_administrative_authentication() -> None:
         "/api/v1/organizations/{organization_id}/schools/{school_id}/record-access": {"GET", "POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/record-access/{record_access_id}/revoke": {"POST"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/teacher-access-setting": {"GET", "PUT"},
-        "/api/v1/organizations/{organization_id}/schools/{school_id}/teaching-staff/{membership_id}/work-contact": {"PUT"},
+        "/api/v1/organizations/{organization_id}/schools/{school_id}/teaching-staff/{membership_id}/work-contact": {"GET", "PUT"},
         "/api/v1/organizations/{organization_id}/schools/{school_id}/students/{student_id}/guardians/{relationship_id}/contact-restriction": {"PUT"},
         "/api/v1/auth/me/profile": {"PATCH"},
         # AUTH-BATCH-001 (AUTH-022 contact removal, AUTH-023 password change by code)
@@ -677,6 +677,10 @@ def test_application_routes_and_administrative_authentication() -> None:
         ),
         ("/api/v1/organizations/{organization_id}/members/{membership_id}", frozenset({"GET"})),
         ("/api/v1/organizations/{organization_id}/members/{membership_id}/revoke", frozenset({"POST"})),
+        # RBAC-FE-REMEDIATION-001
+        ("/api/v1/organizations/{organization_id}/members/{membership_id}/suspend", frozenset({"POST"})),
+        ("/api/v1/organizations/{organization_id}/members/{membership_id}/restore", frozenset({"POST"})),
+        ("/api/v1/organizations/{organization_id}/members/{membership_id}/removal-impact", frozenset({"GET"})),
         ("/api/v1/organizations/{organization_id}/permissions", frozenset({"GET"})),
         ("/api/v1/organizations/{organization_id}/roles", frozenset({"GET", "POST"})),
         ("/api/v1/organizations/{organization_id}/roles/{role_id}", frozenset({"GET", "PATCH"})),

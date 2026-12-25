@@ -30,15 +30,14 @@ import {
   type Delegation,
 } from "@/lib/api/rbac";
 import { formatDateTime, todayAtInstitution } from "@/lib/format";
+import { institutionDayEnd, institutionDayStart, institutionZone } from "@/lib/institution-time";
 import { useResource } from "@/lib/use-resource";
 
 import {
   DelegationState,
   RevokeDelegationDialog,
-  endOfDayIST,
   memberName,
   memberNames,
-  startOfDayIST,
 } from "./delegation-common";
 
 const ruleLabel = (rule: ApprovalPolicyRule) =>
@@ -164,7 +163,7 @@ export function ApprovalDelegations({
                       if (row.scope_type === "TENANT") {
                         return <span className="text-xs text-secondary">Trust-wide (read-only)</span>;
                       }
-                      if (!canAssign || row.status !== "ACTIVE" || row.effective_state === "EXPIRED") {
+                      if (row.can_revoke !== true || row.effective_state === "EXPIRED") {
                         return <span className="text-xs text-secondary">—</span>;
                       }
                       return (
@@ -249,8 +248,9 @@ function GrantDialog({
     const rule = rules.find((r) => String(r.id) === ruleId);
     const colleague = colleagues.find((m) => String(m.membership_id) === recipient);
     if (Object.keys(found).length > 0 || !rule || !colleague) return;
-    const result = await action.run(() =>
-      grantApprovalDelegation(orgId, {
+    const result = await action.run(async () => {
+      const zone = await institutionZone(orgId, schoolId);
+      return grantApprovalDelegation(orgId, {
         approval_policy_rule_id: rule.id,
         recipient_membership_id: colleague.membership_id,
         permission_code: rule.approve_permission,
@@ -258,11 +258,11 @@ function GrantDialog({
         school_id: schoolId,
         reason: reason.trim(),
         // Starting today means now; a later date starts at the beginning of that day.
-        starts_at: from === today ? null : startOfDayIST(from),
-        ends_at: endOfDayIST(to),
+        starts_at: from === today ? null : institutionDayStart(from, zone),
+        ends_at: institutionDayEnd(to, zone),
         is_continuing: false,
-      }),
-    );
+      });
+    });
     if (result?.ok) onDone(memberName(colleague));
   }
 

@@ -138,3 +138,24 @@ def set_work_contact(
             school_id=school.id,
         )
         return {"membership_id": member.id, "work_email": email, "work_phone": phone}
+
+
+@guarded("staff_work_contact.read", read=True)
+def get_work_contact(
+    session: Session, context: AuthContext, *, school_id: int, membership_id: int
+) -> dict[str, Any]:
+    """What is recorded now, for the same administrators who may replace it."""
+    with school_admin_call(session, context, school_id, ASSIGN_STAFF, write=False) as (school, _):
+        found = session.execute(
+            _active_staff(session, school.organization_id, school.id).where(
+                OrganizationMembership.id == membership_id
+            )
+        ).first()
+        if found is None:
+            raise NotFound("Active staff member not found at this school.")
+        member = found[0]
+        return {
+            "membership_id": member.id,
+            "work_email": member.work_email,
+            "work_phone": member.work_phone,
+        }

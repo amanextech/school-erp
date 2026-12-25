@@ -9,15 +9,24 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.approvals.models import ApprovalPolicyRule
 from app.audit.denials import record_refusal
 from app.authz import service as authz_service
-from app.authz.access import resolve
+from app.authz.access import not_suspended, resolve
+from app.authz.clock import assignment_in_force, assignment_state, current_marks
+from app.authz.overrides import SUPPORTED_RESOURCE_PERMISSIONS
 from app.authz.context import ScopeType
-from app.authz.models import Permission, Role, RoleAssignment, RolePermission
+from app.authz.models import (
+    OrganizationMembership,
+    Permission,
+    Role,
+    RoleAssignment,
+    RolePermission,
+    UserAccount,
+)
 from app.authz.permissions import CATALOGUE, SCHOOL_APPLICABLE, describe_permission
 from app.db.transaction import authority_operation
 from app.entitlements.catalogue import module_for_permission
@@ -99,6 +108,39 @@ def _saved_role(session: Session, organization_id: int, role_id: int) -> dict[st
         return _role_payload(role, codes)
 
 
+def _active_assignment_counts(
+    session: Session, access, organization_id: int, school_id: int | None
+) -> dict[int, int]:
+    """Assignments granting something now, per role, in one query and within the caller's scope.
+
+    In force by the authorization clock and held by a working member, as the impact preview
+    counts "effective" assignments of an active role.
+    """
+    query = (
+        select(RoleAssignment.role_id, func.count(RoleAssignment.id))
+        .join(OrganizationMembership, OrganizationMembership.id == RoleAssignment.membership_id)
+        .join(UserAccount, UserAccount.id == OrganizationMembership.user_id)
+        .where(
+            RoleAssignment.organization_id == organization_id,
+            RoleAssignment.status == ACTIVE,
+            *assignment_in_force(current_marks(session)),
+            OrganizationMembership.membership_status == ACTIVE,
+            UserAccount.account_status == ACTIVE,
+            not_suspended(UserAccount.id),
+        )
+        .group_by(RoleAssignment.role_id)
+    )
+    if school_id is not None:
+        query = query.where(RoleAssignment.school_id == school_id)
+    else:
+        denied = access.denied_school_ids("role.view")
+        if denied:
+            query = query.where(
+                or_(RoleAssignment.school_id.is_(None), RoleAssignment.school_id.not_in(denied))
+            )
+    return dict(session.execute(query).all())
+
+
 def list_permissions_for_user(
     session: Session,
     user_id: int,
@@ -152,6 +194,9 @@ def list_permissions_for_user(
         rows = [p for p in rows if CATALOGUE.get(p.code, ("", False))[1]]
     return [
         {
+            "resource_scopes": sorted(
+                scope for scope, codes in SUPPORTED_RESOURCE_PERMISSIONS.items() if p.code in codes
+            ),
             "id": p.id,
             "code": p.code,
             "resource": p.resource,
@@ -223,6 +268,7 @@ def list_roles_for_user(
                     RolePermission.grant_status == ACTIVE,
                 )
             ).all()
+            counts = _active_assignment_counts(session, access, organization_id, school_id)
     if not allowed:
         record_refusal(session, ctx, "role.list", "NOT_PERMITTED")
         raise AccessDenied("Not permitted.")
@@ -237,7 +283,7 @@ def list_roles_for_user(
         ]
     total = len(roles)
     page = roles[offset : offset + limit]
-    return [_role_payload(r, by_role.get(r.id, [])) for r in page], total
+    return [_role_payload(r, by_role.get(r.id, []), counts.get(r.id, 0)) for r in page], total
 
 
 def get_role_for_user(
@@ -263,7 +309,9 @@ def get_role_for_user(
         manage = school_id is not None and access.allows("role.manage", school_id)
         role = None
         codes: list[str] = []
+        active = 0
         if allowed:
+            active = _active_assignment_counts(session, access, organization_id, school_id).get(role_id, 0)
             role = session.scalar(
                 select(Role).where(
                     Role.organization_id == organization_id,
@@ -289,7 +337,7 @@ def get_role_for_user(
         school_id is not None and not _school_role(role, codes, school_id, manage=manage)
     ):
         raise NotFound("Role not found.")
-    return _role_payload(role, codes)
+    return _role_payload(role, codes, active)
 
 
 def list_role_templates_for_user(
@@ -384,6 +432,7 @@ def copy_existing_role_for_user(
     description: str | None = None,
     scope_type: ScopeType = ScopeType.SCHOOL,
     school_id: int | None = None,
+    permissions: list[str] | None = None,
     correlation_id: str | None = None,
 ) -> dict[str, Any]:
     ctx = _require_tenant_user(
@@ -402,6 +451,7 @@ def copy_existing_role_for_user(
         description=description,
         scope=scope_type,
         school_id=school_id,
+        override_permissions=permissions,
     )
     return _saved_role(session, organization_id, created.id)
 
@@ -561,6 +611,9 @@ def list_role_assignments_for_user(
             if status is not None:
                 query = query.where(RoleAssignment.status == status)
             rows = list(session.scalars(query.order_by(RoleAssignment.id)))
+            marks = current_marks(session)
+            for row in rows:
+                row.effective_state = assignment_state(row, marks)
     if not allowed:
         record_refusal(session, ctx, "role_assignment.list", "NOT_PERMITTED")
         raise AccessDenied("Not permitted.")

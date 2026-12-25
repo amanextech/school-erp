@@ -7,6 +7,8 @@ export type Column<T> = {
   align?: "right";
   /** Keep short values such as dates on one line. */
   nowrap?: boolean;
+  /** In card layout, put the value under its label and use the full width. */
+  stack?: boolean;
 };
 
 // Whole class names, so the styles for both breakpoints are generated.
@@ -84,7 +86,9 @@ export function DataTable<T>({
               {columns.map((column) => (
                 <td
                   key={column.header}
-                  className={`flex items-center justify-between gap-3 py-1 ${at.cell} ${
+                  className={`flex gap-3 py-1 ${
+                    column.stack ? "flex-col gap-1" : "items-center justify-between"
+                  } ${at.cell} ${
                     column.align === "right" ? at.alignRight : ""
                   } ${column.nowrap ? at.noWrap : ""}`}
                 >
@@ -92,7 +96,7 @@ export function DataTable<T>({
                     {column.header}
                   </span>
                   <span
-                    className={`min-w-0 break-words text-right ${at.value} ${
+                    className={`min-w-0 break-words ${column.stack ? "" : "text-right"} ${at.value} ${
                       // A text button's padding is pulled out so it lines up with the header.
                       column.align === "right" ? at.valueRight : at.valueLeft
                     }`}

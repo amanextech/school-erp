@@ -103,6 +103,8 @@ export interface Permission {
   governed_approval: boolean;
   general_delegation: "ELIGIBLE" | "REQUIRES_ACCESS_ADMIN_MANAGE" | "PROHIBITED";
   acting_authority_eligible: boolean;
+  /** Record scopes the server enforces for this permission. */
+  resource_scopes?: ("CAMPUS" | "DEPARTMENT" | "ACADEMIC_YEAR")[];
   approval_delegation: "UNDER_APPROVAL_POLICY" | "NOT_APPLICABLE";
 }
 
@@ -133,9 +135,13 @@ export interface RoleAssignment {
   role_id: number;
   scope_type: ScopeType;
   school_id: number | null;
+  /** The protected governing Principal appointment (PO-17). */
+  is_governing_principal?: boolean;
   starts_at: string;
   ends_at: string | null;
   status: "ACTIVE" | "REVOKED";
+  /** From the server's authorization clock; lists only. */
+  effective_state?: "ACTIVE" | "SCHEDULED" | "EXPIRED" | "REVOKED" | "UNVERIFIED_TIME" | null;
   created_at: string;
   updated_at: string;
   row_version: number;
@@ -241,6 +247,37 @@ export const revokeMember = (id: number, membershipId: number, expected_row_vers
     body: { expected_row_version },
   });
 
+const changeMemberStatus = (action: "suspend" | "restore") =>
+  (id: number, membershipId: number, expected_row_version: number) =>
+    request<Member>("POST", `${org(id)}/members/${membershipId}/${action}`, { body: { expected_row_version } });
+
+export const suspendMember = changeMemberStatus("suspend");
+export const restoreMember = changeMemberStatus("restore");
+
+export interface MembershipRemovalImpact {
+  membership_id: number;
+  school_id: number | null;
+  role_assignments: number;
+  personal_additions: number;
+  delegations: number;
+  teaching_assignments: number;
+  blockers: string[];
+}
+
+/** Read-only: what a removal (from the Trust, or from one School) would end now. */
+export const previewMemberRemoval = (id: number, membershipId: number, schoolId?: number) =>
+  request<MembershipRemovalImpact>(
+    "GET",
+    `${org(id)}/members/${membershipId}/removal-impact${schoolId ? `?school_id=${schoolId}` : ""}`,
+  );
+
+export const listGoverningPrincipals = (id: number, schoolId: number) =>
+  items(request<List<RoleAssignment>>("GET", `${org(id)}/schools/${schoolId}/governing-principals`));
+
+/** Ends this person's roles and dependent access at one School only (RBAC-021). */
+export const removeSchoolStaff = (id: number, schoolId: number, membershipId: number) =>
+  request<List<RoleAssignment>>("POST", `${org(id)}/schools/${schoolId}/members/${membershipId}/remove`);
+
 // Roles, permissions and assignments
 export const listPermissions = (id: number, schoolId?: number) =>
   items(
@@ -282,10 +319,11 @@ export const updateRole = (
 
 export const listRoleAssignments = (
   id: number,
-  filter: { membershipId?: number; schoolId?: number } = {},
+  filter: { membershipId?: number; roleId?: number; schoolId?: number } = {},
 ) =>
   fetchAll<RoleAssignment>(`${org(id)}/role-assignments`, {
     ...(filter.membershipId ? { membership_id: String(filter.membershipId) } : {}),
+    ...(filter.roleId ? { role_id: String(filter.roleId) } : {}),
     ...(filter.schoolId ? { school_id: String(filter.schoolId) } : {}),
   });
 
@@ -296,6 +334,7 @@ export const assignRole = (
     role_id: number;
     scope_type: ScopeType;
     school_id: number | null;
+    starts_at?: string | null;
     ends_at: string | null;
   },
 ) => request<RoleAssignment>("POST", `${org(id)}/role-assignments`, { body });

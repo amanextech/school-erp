@@ -5,7 +5,7 @@ and authorization audit history (RBAC-016..020, RBAC-026, SCH-014).
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, status
@@ -120,6 +120,8 @@ class DelegationOut(BaseModel):
     row_version: int
     created_at: datetime
     updated_at: datetime
+    #: Whether the caller may revoke this row; set by list reads only.
+    can_revoke: bool | None = None
 
 
 class DelegationMutationOut(DelegationOut):
@@ -390,6 +392,9 @@ def list_authorization_audit_endpoint(
     subject_id: int | None = Query(default=None, ge=1),
     membership_id: int | None = Query(default=None, ge=1),
     role_id: int | None = Query(default=None, ge=1),
+    actor_user_id: int | None = Query(default=None, ge=1),
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
@@ -403,6 +408,9 @@ def list_authorization_audit_endpoint(
             subject_id=subject_id,
             membership_id=membership_id,
             role_id=role_id,
+            actor_user_id=actor_user_id,
+            from_date=from_date,
+            to_date=to_date,
             limit=limit,
             offset=offset,
         )

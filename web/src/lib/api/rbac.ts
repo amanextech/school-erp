@@ -81,6 +81,8 @@ export interface RoleCopyIn {
   description?: string | null;
   scope_type?: ScopeType;
   school_id?: number | null;
+  /** Omitted: the source role's permissions unchanged. */
+  permissions?: string[] | null;
 }
 
 export interface RoleImpactPreviewIn {
@@ -414,8 +416,8 @@ export interface SodRuleCreateIn {
   severity: "ADVISORY" | "MANDATORY";
 }
 
-export const listSodRules = (organizationId: number) =>
-  request<SodRuleList>("GET", `${org(organizationId)}/sod-rules`);
+export const listSodRules = (organizationId: number, schoolId?: number) =>
+  request<SodRuleList>("GET", withQuery(`${org(organizationId)}/sod-rules`, { school_id: schoolId }));
 
 export const createSodRule = (organizationId: number, body: SodRuleCreateIn) =>
   request<SodRule>("POST", `${org(organizationId)}/sod-rules`, { body });
@@ -461,6 +463,8 @@ export interface Delegation {
   row_version: number;
   created_at: string;
   updated_at: string;
+  /** The server's answer to whether this person may revoke it; lists only. */
+  can_revoke?: boolean | null;
 }
 
 export interface DelegationMutation extends Delegation {
@@ -623,14 +627,31 @@ export interface AuthorizationAuditList {
 
 export const listAuthorizationAudit = (
   organizationId: number,
-  filter: { schoolId?: number; subjectType?: string; limit?: number } = {},
+  filter: {
+    schoolId?: number;
+    subjectType?: string;
+    roleId?: number;
+    membershipId?: number;
+    actorUserId?: number;
+    /** Calendar dates at the institution, `YYYY-MM-DD`. */
+    fromDate?: string;
+    toDate?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
 ) =>
   request<AuthorizationAuditList>(
     "GET",
     withQuery(`${org(organizationId)}/authorization-audit`, {
       school_id: filter.schoolId,
       subject_type: filter.subjectType,
+      role_id: filter.roleId,
+      membership_id: filter.membershipId,
+      actor_user_id: filter.actorUserId,
+      from_date: filter.fromDate,
+      to_date: filter.toDate,
       limit: filter.limit,
+      offset: filter.offset,
     }),
   );
 

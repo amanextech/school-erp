@@ -50,6 +50,8 @@ const delegation = (over: Partial<Delegation>): Delegation => ({
   ends_at: "2027-01-01T00:00:00Z", reason: "Leave cover", status: "ACTIVE", effective_state: "ACTIVE",
   ineffective_reason: null, granted_by_user_id: 501, revoked_at: null, revoked_by_user_id: null,
   revocation_reason: null, row_version: 1, created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
+  // As the server answers it: only an active row can be revoked.
+  can_revoke: (over.status ?? "ACTIVE") === "ACTIVE",
   ...over,
 });
 
@@ -146,7 +148,7 @@ describe("SCH-014 approval delegation", () => {
     expect(grant.mock.calls[0][1]).toEqual({
       approval_policy_rule_id: 5, recipient_membership_id: 2, permission_code: "academic_capacity.approve",
       scope_type: "SCHOOL", school_id: 1, reason: "Leave cover", starts_at: null,
-      ends_at: "2099-01-31T23:59:59+05:30", is_continuing: false,
+      ends_at: "2099-01-31T18:29:59.000Z", is_continuing: false,
     });
     expect(await screen.findByText("Approval duty delegated to Arjun Sharma.")).toBeTruthy();
   });

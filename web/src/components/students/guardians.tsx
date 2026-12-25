@@ -30,11 +30,13 @@ import {
   type GuardianVerification,
   type RelationshipType,
 } from "@/lib/api/students";
+import { setGuardianContactRestriction } from "@/lib/api/teaching";
 import { formatDate, todayAtInstitution } from "@/lib/format";
 import { useResource } from "@/lib/use-resource";
 
 import { MaskingNotice, PERM, PersonPicker, personRequest, useStudentScope, type PersonChoice } from "./common";
 import type { SectionProps } from "./student-profile";
+import { ReasonDialog } from "../teaching/shared";
 
 const typeLabel = (code: string) => RELATIONSHIP_TYPES.find(([value]) => value === code)?.[1] ?? code;
 const VERIFICATION: Record<string, [BadgeTone, string]> = {
@@ -45,7 +47,7 @@ const VERIFICATION: Record<string, [BadgeTone, string]> = {
 
 type Dialog =
   | { kind: "add" }
-  | { kind: "edit" | "verify" | "primary" | "end"; row: Guardian }
+  | { kind: "edit" | "verify" | "primary" | "end" | "restrict"; row: Guardian }
   | null;
 
 export function Guardians({ student }: SectionProps) {
@@ -88,6 +90,7 @@ export function Guardians({ student }: SectionProps) {
               columns={[
                 {
                   header: "Person",
+                  stack: true,
                   cell: (g) => (
                     <span>
                       <span className="font-semibold text-heading">{g.person.full_name}</span>
@@ -103,6 +106,7 @@ export function Guardians({ student }: SectionProps) {
                   cell: (g) => (
                     <span className="flex flex-wrap gap-1">
                       {g.is_primary && <Badge tone="blue">Primary</Badge>}
+                      {g.contact_restriction === "WITHHOLD" && <Badge tone="amber">Contact restricted</Badge>}
                       <Badge tone={VERIFICATION[g.verification_status]?.[0] ?? "grey"}>
                         {VERIFICATION[g.verification_status]?.[1] ?? g.verification_status}
                       </Badge>
@@ -119,9 +123,15 @@ export function Guardians({ student }: SectionProps) {
                   : [
                       {
                         header: "Actions",
+                        stack: true,
                         cell: (g: Guardian) => (
                           <span className="flex flex-wrap gap-2">
                             {canManage && <Button onClick={() => setDialog({ kind: "edit", row: g })}>Edit</Button>}
+                            {canManage && (
+                              <Button onClick={() => setDialog({ kind: "restrict", row: g })}>
+                                {g.contact_restriction === "WITHHOLD" ? "Lift contact restriction" : "Restrict contact"}
+                              </Button>
+                            )}
                             {canVerify && <Button onClick={() => setDialog({ kind: "verify", row: g })}>Verify</Button>}
                             {canManage && (
                               <Button onClick={() => setDialog({ kind: "primary", row: g })}>
@@ -182,6 +192,23 @@ export function Guardians({ student }: SectionProps) {
             ? `${dialog.row.person.full_name} will no longer be the primary guardian.`
             : `${dialog.row.person.full_name} becomes the primary guardian. A student has one primary guardian, so any current primary guardian stops being primary.`}
         </ConfirmDialog>
+      )}
+      {dialog?.kind === "restrict" && (
+        <ReasonDialog
+          title={dialog.row.contact_restriction === "WITHHOLD" ? "Lift the contact restriction?" : "Restrict this contact?"}
+          confirmLabel={dialog.row.contact_restriction === "WITHHOLD" ? "Lift restriction" : "Restrict contact"}
+          action={(reason) =>
+            setGuardianContactRestriction(trust.id, schoolId, student.id, dialog.row.id, {
+              expected_row_version: dialog.row.row_version,
+              contact_restriction: dialog.row.contact_restriction === "WITHHOLD" ? "NONE" : "WITHHOLD",
+              reason,
+            })
+          }
+          onClose={close}
+          onDone={() => void done("Contact restriction saved.")}
+        >
+          A restricted contact’s phone number and email are withheld from teachers and from anyone who cannot manage guardians.
+        </ReasonDialog>
       )}
       {dialog?.kind === "end" && <EndDialog student={student} row={dialog.row} onClose={close} onDone={() => void done("Relationship ended.")} onStale={() => void reload()} />}
     </Section>

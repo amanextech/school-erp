@@ -12,8 +12,9 @@ Enforces DEC-RBAC-006 / AC-023-08: onward re-delegation from delegated authority
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, false, func, or_, select
 from sqlalchemy.orm import Session
@@ -68,7 +69,7 @@ from app.authz.service import (
 from app.db.columns import UTC_NOW
 from app.db.transaction import authority_operation, service_transaction
 from app.errors import AccessDenied, Conflict, InvalidInput, NotFound
-from app.organizations.models import ACTIVE, School
+from app.organizations.models import ACTIVE, Organization, School
 from app.validation import instant_value, text_value
 
 GENERAL_PERMISSION = "GENERAL_PERMISSION"
@@ -857,11 +858,11 @@ def grant_delegation(
         return result
 
 
-def _require_may_revoke(
-    session: Session, context: AuthContext, row: PermissionDelegation
-) -> None:
+def _revocation_rule(session: Session, context: AuthContext):
     """PO-6, PO-14, PO-19: the original grantor while still associated, or an access
-    administrator at the scope. A delegation made on Trust authority needs Trust authority."""
+    administrator at the scope. A delegation made on Trust authority needs Trust authority.
+
+    Returns ``may(row, source_scope)``, answering each distinct scope once."""
     organization_id = context.organization_id
     actor = session.scalar(
         select(OrganizationMembership.id).where(
@@ -870,28 +871,51 @@ def _require_may_revoke(
             OrganizationMembership.membership_status == ACTIVE,
         )
     )
-    if actor is None:
-        raise AccessDenied("Not permitted.")
-    source_scope = session.scalar(
-        select(RoleAssignment.scope_type).where(
-            RoleAssignment.organization_id == organization_id,
-            RoleAssignment.id == row.source_assignment_id,
+    cache: dict[tuple, bool] = {}
+
+    def decide(mine: bool, trust_level: bool, target_school: int | None) -> bool:
+        if mine:
+            if trust_level:
+                held = effective_assignments(session, organization_id, OrganizationMembership.id == actor)
+                if any(item.scope == ScopeType.TENANT.value for item in held):
+                    return True
+            elif _is_school_member(session, organization_id, target_school, actor, current_marks(session)):
+                return True
+        return resolve(session, context).allows("role.assign", target_school) and (
+            "role.assign" in _independent_codes(session, organization_id, actor, target_school)
         )
+
+    def may(row: PermissionDelegation, source_scope: str | None) -> bool:
+        if actor is None:
+            return False
+        trust_level = ScopeType.TENANT.value in (row.scope_type, source_scope)
+        key = (actor == row.grantor_membership_id, trust_level, None if trust_level else row.school_id)
+        if key not in cache:
+            cache[key] = decide(*key)
+        return cache[key]
+
+    return may
+
+
+def _source_scopes(session: Session, organization_id: int, rows) -> dict[int, str]:
+    ids = {row.source_assignment_id for row in rows if row.source_assignment_id is not None}
+    if not ids:
+        return {}
+    return dict(
+        session.execute(
+            select(RoleAssignment.id, RoleAssignment.scope_type).where(
+                RoleAssignment.organization_id == organization_id, RoleAssignment.id.in_(ids)
+            )
+        ).all()
     )
-    trust_level = ScopeType.TENANT.value in (row.scope_type, source_scope)
-    target_school = None if trust_level else row.school_id
-    if actor == row.grantor_membership_id:
-        if trust_level:
-            held = effective_assignments(session, organization_id, OrganizationMembership.id == actor)
-            if any(item.scope == ScopeType.TENANT.value for item in held):
-                return
-        elif _is_school_member(session, organization_id, target_school, actor, current_marks(session)):
-            return
-    if resolve(session, context).allows("role.assign", target_school) and (
-        "role.assign" in _independent_codes(session, organization_id, actor, target_school)
-    ):
-        return
-    raise AccessDenied("Not permitted.")
+
+
+def _require_may_revoke(
+    session: Session, context: AuthContext, row: PermissionDelegation
+) -> None:
+    scopes = _source_scopes(session, context.organization_id, [row])
+    if not _revocation_rule(session, context)(row, scopes.get(row.source_assignment_id)):
+        raise AccessDenied("Not permitted.")
 
 
 @authority_operation
@@ -978,9 +1002,12 @@ def list_delegations(
     if not include_revoked:
         stmt = stmt.where(PermissionDelegation.status == ACTIVE)
     rows = session.execute(stmt.order_by(PermissionDelegation.id.desc())).all()
+    may_revoke = _revocation_rule(session, context)
+    scopes = _source_scopes(session, context.organization_id, [r for r, _ in rows])
     out = []
     for r, code in rows:
         item = _serialize(session, r, code, marks, viewing_school_id=school_id)
+        item["can_revoke"] = r.status == ACTIVE and may_revoke(r, scopes.get(r.source_assignment_id))
         if school_id is not None and r.school_id is None:
             rule = session.get(ApprovalPolicyRule, r.approval_policy_rule_id)
             applies = rule is not None and rule.scope_type == ScopeType.TENANT.value
@@ -1013,6 +1040,9 @@ def search_authorization_audit(
     subject_id: int | None = None,
     membership_id: int | None = None,
     role_id: int | None = None,
+    actor_user_id: int | None = None,
+    from_date: date | None = None,
+    to_date: date | None = None,
     limit: int = 100,
     offset: int = 0,
 ) -> tuple[list[dict[str, Any]], int]:
@@ -1024,6 +1054,11 @@ def search_authorization_audit(
     _user_context(context)
     if subject_id is not None and subject_type is None:
         raise InvalidInput("subject_id needs subject_type.")
+    if from_date is not None and to_date is not None and to_date < from_date:
+        raise InvalidInput("to_date must not be before from_date.")
+    for value in (from_date, to_date):
+        if value is not None and not 2000 <= value.year <= 2999:
+            raise InvalidInput("Dates must be between the years 2000 and 2999.")
     access = resolve(session, context)
     if school_id is not None and not access.allows("audit.view", school_id):
         raise AccessDenied("Not permitted: audit.view.")
@@ -1066,6 +1101,29 @@ def search_authorization_audit(
         conditions.append(AuditEvent.subject_kind == subject_type)
     if subject_id is not None:
         conditions.append(AuditEvent.subject_id == subject_id)
+    if actor_user_id is not None:
+        conditions.append(AuditEvent.actor_id == actor_user_id)
+    if from_date is not None or to_date is not None:
+        # Calendar dates are the institution's; audit timestamps are UTC.
+        zone = None
+        if school_id is not None:
+            zone = session.scalar(
+                select(School.timezone).where(
+                    School.organization_id == organization_id, School.id == school_id
+                )
+            )
+        zone = ZoneInfo(
+            zone
+            or session.scalar(select(Organization.timezone).where(Organization.id == organization_id))
+        )
+
+        def starting(day: date) -> datetime:
+            return datetime.combine(day, time.min, zone).astimezone(UTC).replace(tzinfo=None)
+
+        if from_date is not None:
+            conditions.append(AuditEvent.occurred_at >= starting(from_date))
+        if to_date is not None:
+            conditions.append(AuditEvent.occurred_at < starting(to_date + timedelta(days=1)))
 
     def about(kind: str, model, *where):
         ids = select(model.id).where(model.organization_id == organization_id, *where)

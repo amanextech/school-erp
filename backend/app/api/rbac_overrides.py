@@ -384,12 +384,13 @@ def effective_access_inventory_endpoint(
 @router.get("/{organization_id}/sod-rules", response_model=SodRuleListOut)
 def list_sod_rules_endpoint(
     organization_id: int,
+    school_id: int | None = Query(default=None, ge=1),
     auth_session: AuthSession = Depends(require_authenticated_session),
     session: Session = Depends(get_session),
 ) -> dict[str, Any]:
     ctx = _ctx(session, auth_session, organization_id, "sod_rule.list")
     with session.begin():
-        items = override_service.list_sod_rules(session, ctx)
+        items = override_service.list_sod_rules(session, ctx, school_id=school_id)
     return {"items": items, "total": len(items)}
 
 

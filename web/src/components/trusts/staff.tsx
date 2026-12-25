@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { ConfirmDialog, ResourceView } from "@/components/api-states";
 import { Badge, Button, DataTable, EmptyState, FormField, Input, Notice, Section, Select, StatusBadge, linkClass } from "@/design-system";
@@ -62,11 +62,14 @@ export async function loadRoleChoices(
 
 export function RemoveMemberDialog({
   member,
+  held,
   onClose,
   onDone,
   onConflict,
 }: {
   member: Member;
+  /** What the server records for them, shown before confirming. */
+  held?: ReactNode;
   onClose: () => void;
   onDone: () => void;
   onConflict: () => void;
@@ -88,6 +91,7 @@ export function RemoveMemberDialog({
         <strong>{member.login_email}</strong> will lose access to this Trust, and all their role
         assignments here are withdrawn. Their account and history are kept.
       </p>
+      {held}
     </ConfirmDialog>
   );
 }

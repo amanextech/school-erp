@@ -114,6 +114,53 @@
 ## K. Relevant Milestone History
 See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md) (`TRUST-001`–`014`, `FOUNDATION-FIX-002`, `AUTH-JOURNEY-002`, `TRUST-ACCEPTANCE-001`, `FOUNDATION-CLOSURE-002`, `PLATFORM-AUDIT-REMEDIATION-001`, `FOUNDATION-REGRESSION-REMEDIATION-001`).
 
+### RBAC Frontend batch 1 (`RBAC-FE-BATCH-001`, 25 December 2026)
+
+`RBAC-FE-BATCH-001`: role catalogue, templates, permission configuration, copy, protected controls, affected people and history for 13 RBAC activities. Developer-verified (component tests; 6/6 browser journeys on a disposable stack); `RBAC-005` waits on a designation module and `RBAC-009` AC-02 is partial for existing roles; independent acceptance pending; uncommitted. Evidence: `D:\School-ERP\Reports\RBAC\Frontend\RBAC-FE-BATCH-001\`. Screens: `web/src/components/trusts/roles.tsx`, `role-permissions.tsx`, `role-composer.tsx`, `role-insights.tsx` (Trust and School workspaces). Open contract gaps: role copy takes no permissions; impact preview returns no names or advisory warnings; `active_assignment_count` is never filled.
+
+### RBAC Frontend batch 2 (`RBAC-FE-BATCH-002`, 25 December 2026)
+
+`RBAC-FE-BATCH-002`: individual additions and restrictions, effective access, role dates, teaching assignments, record exceptions, teacher views and guardian-contact restriction (RBAC-011 to 015, 028). Developer-verified (1281/1281 component tests; 3/3 browser journeys on a disposable stack, final source); accessibility check and some S8 cases outstanding; independent acceptance pending; uncommitted. Evidence: `D:\School-ERP\Reports\RBAC\Frontend\RBAC-FE-BATCH-002\`.
+
+### RBAC Frontend batch 3 (`RBAC-FE-BATCH-003`, 25 December 2026)
+
+`RBAC-FE-BATCH-003`: delegation (temporary, continuing, acting), revocation, School removal, subscription marks, access history and navigation (RBAC-016 to 022, 025, 026, 029, 030). Developer-verified (affected component and contract tests; 3/3 browser journeys on a disposable stack, final source); suspension, role delegation and impact preview depend on the Backend; accessibility audit outstanding; independent acceptance pending, `RBAC-030` included; uncommitted. Evidence: `D:\School-ERP\Reports\RBAC\Frontend\RBAC-FE-BATCH-003\`.
+
+### RBAC consolidated remediation (`RBAC-FE-REMEDIATION-001`, 25 December 2026)
+
+`RBAC-FE-REMEDIATION-001`: corrections to the consolidated findings of the three RBAC Frontend batches: institution-zone dates, server-decided revocation, module warnings, School duty rules, customised role copy, counts and fail-closed locks, work-contact read-back, member suspend/restore and removal preview, audit filters, record-scoped delegation and usability fixes. 13 of 18 findings corrected, 1 partial, 3 retained by decision, 1 deferred. Developer-verified (focused Backend, component and browser tests on disposable databases); no migration; independently verified afterwards (below); uncommitted when written. Evidence: `D:\School-ERP\Reports\RBAC\Frontend\RBAC-FE-REMEDIATION-001\`.
+
+Suspension refuses access per request and does not end sign-in sessions. Product Owner decision, 25 December 2026: keep this; restoring a member does not require a new sign-in.
+
+### RBAC final independent verification (`RBAC-FE-INDEPENDENT-004`, 25 December 2026)
+
+`RBAC-FE-INDEPENDENT-004` (Antigravity, 25 December 2026): **PASS WITH DOCUMENTED DEFERRALS**. `CON-001` to `CON-004` independently closed; no Critical or High defect. Of 18 findings: 13 closed, 1 partially closed (`CON-018`), 3 retained by decision (`CON-006`, `012`, `016`), 1 deferred dependency (`CON-015`). **Full CI and Recovery CI are pending** until development resumes on the other laptop; no activity is marked Completed (`RISK-RBAC-005`). Evidence: `D:\School-ERP\Assessment\reports\RBAC-FE-INDEPENDENT-004\` (outside the repository).
+
+| Finding | Subject | Final disposition | Note |
+|---|---|---|---|
+| `CON-001` | Institution-zone day boundaries | Closed | Times are still displayed in IST |
+| `CON-002` | Revoke/Cancel follows server authority | Closed |  |
+| `CON-003` | Unavailable-module warning | Closed | Invitation dialog not browser-exercised |
+| `CON-004` | School-scoped duty rules | Closed |  |
+| `CON-005` | Customised role copy keeps provenance | Closed |  |
+| `CON-006` | Unsubscribed grants stored, blocked at runtime | Retained by decision | Runtime enforcement intact |
+| `CON-007` | Acting-authority read failure reported | Closed (code) | No failure-injection test |
+| `CON-008` | Active assignment counts | Closed |  |
+| `CON-009` | Lapsed holders excluded | Closed (code) | No failure-injection test |
+| `CON-010` | Fail closed when holders unknown | Closed |  |
+| `CON-011` | Work-contact read-back | Closed |  |
+| `CON-012` | No whole-role delegation | Retained by decision | Time-limited role assignment |
+| `CON-013` | Suspend, restore, removal preview | Closed, with limits | No transfer operation |
+| `CON-014` | Audit actor and date filters | Closed |  |
+| `CON-015` | Designation, Examination, Attendance, Results | Deferred dependency | Future modules |
+| `CON-016` | No role-assignment reason column | Retained by decision |  |
+| `CON-017` | Campus, department, year delegation scopes | Closed, partial browser evidence | Only academic year exercised |
+| `CON-018` | Tests and visual polish | Partially closed | Phone icon rail redesign deferred |
+
+Independent activity status: `PASS` for `RBAC-001` to `004`, `006` to `013`, `015`, `017` to `020`, `022` to `024`, `026`, `027`, `029`; `PARTIAL` for `014` (marks, attendance, results), `016` (permission-level delegation only), `021` (no transfer), `025` (decided storage policy; invitation warning unexercised), `028` (phone icon rail); `DEPENDENCY` for `005`; `030` ready for Product Owner acceptance. `PASS` is independent verification, not Product Owner sign-off.
+
+Remaining evidence gaps: campus and department delegation in a browser; live wall-clock expiry; invitation-dialog warning; accessibility (WCAG) audit; failure-injection tests for `CON-007` and `CON-009`.
+
 ## L. Maintenance Metadata
 - **Last Updated:** 2026-12-17 | **Last Activity:** `TRUST-015`–`019` accepted and activated (`0037`–`0041`), Database and Backend milestone closed for development scope; `SIGNIN-VERIFY-0041` (separate runtime exercise); independent School and Trust Foundation assessment reported (separate exercise). Previous: `PRODUCT-SCOPE-REVISION-001` (15 December: 19-activity scope, planned `TRUST-015`–`019`, deferred `TRUST-020`–`022`); before that: `PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001` (`FOUNDATION-REGRESSION-REMEDIATION-001` accepted for continued development: `DEF-P3-001`, `OBS-P3-001`, `OBS-P3-002`, `QA-P3-002`, `QA-P2-001C`) | **Baseline:** `397de05` + uncommitted | **Workstream:** Trust Foundation
 

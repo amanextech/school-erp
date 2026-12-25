@@ -79,6 +79,11 @@ const MESSAGES: Record<string, string> = {
     "A School-level action cannot override or weaken a mandatory Trust-level approval policy.",
   REDELEGATION_FORBIDDEN:
     "Onward re-delegation from delegated authority is not permitted. Only independent authority can be delegated.",
+  PRINCIPAL_AUTHORITY:
+    "The Principal does not hold this permission, so nobody can exercise it on their behalf.",
+  RECORD_RESTRICTION_FAIL_CLOSED:
+    "A record restriction applies to you, so this School-wide operation is not available.",
+  SELF_GRANT: "You cannot change your own record access.",
   RESERVED_GOVERNANCE:
     "Reserved governance permissions cannot be granted, copied, or delegated through this workflow.",
   RESOURCE_RESTRICTION_FAIL_CLOSED:

@@ -1,6 +1,6 @@
 "use client";
 
-/** Pieces shared by delegation screens: names, states, IST day boundaries and early revocation. */
+/** Pieces shared by delegation screens: names, states, early revocation. */
 
 import { useState } from "react";
 
@@ -58,10 +58,6 @@ export function DelegationState({ delegation }: { delegation: Delegation }) {
   );
 }
 
-/** The first and last moment of an institutional (IST) calendar date. India has no daylight saving. */
-export const startOfDayIST = (date: string) => `${date}T00:00:00+05:30`;
-export const endOfDayIST = (date: string) => `${date}T23:59:59+05:30`;
-
 export function RevokeDelegationDialog({
   delegation,
   holder,
@@ -69,9 +65,12 @@ export function RevokeDelegationDialog({
   onClose,
   onDone,
   onConflict,
+  effect,
 }: {
   delegation: Delegation;
   holder: string;
+  /** What stops on revocation; approval delegations use the default wording. */
+  effect?: string;
   revoke: (expectedRowVersion: number, reason: string) => Promise<ApiResult<Delegation>>;
   onClose: () => void;
   onDone: () => void;
@@ -99,7 +98,7 @@ export function RevokeDelegationDialog({
       onClose={onClose}
     >
       <p className="text-sm text-secondary">
-        {holder} stops being able to decide requests under this delegation at once. Decisions already made are kept.
+        {effect ?? `${holder} stops being able to decide requests under this delegation at once. Decisions already made are kept.`}
       </p>
       <ActionError failure={action.failure} forbidden="You do not have permission to revoke this delegation." />
       <FormField label="Reason" error={error}>

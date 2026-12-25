@@ -35,6 +35,8 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId, assisted
   const canViewNumbering = hasPerm("numbering.view");
   const canViewBulkData = canViewAcademic || canViewCampuses;
 
+  const canAdminTeaching = ["teaching_assignment.view", "teaching_assignment.manage", "role.manage", "student_relationship.manage"]
+    .some(hasPerm);
   const base = `/trusts/${orgId}`;
   const schoolProfileHref = `${base}/schools/${primarySchoolId}`;
   const campusesHref = `${base}/schools/${primarySchoolId}/campuses`;
@@ -53,9 +55,13 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId, assisted
   const isBulkData = inSection("bulk-data");
   const isRollover = inSection("academic-rollover");
   const isReadiness = inSection("readiness");
+  const isMyTeaching = pathname.startsWith(`${base}/schools/`) && pathname.includes("/my-classes");
+  const isTeachingAdmin = inSection("teaching");
   const isStudents = pathname.startsWith(`${base}/schools/`) && pathname.includes("/students");
-  const isSchools = (pathname === `${base}/schools` || pathname.startsWith(`${base}/schools/`)) && !isCampuses && !isTemplates && !isAcademic && !isRegulatory && !isAffiliations && !isDocuments && !isCommittees && !isBranding && !isSettings && !isNumbering && !isBulkData && !isRollover && !isReadiness && !isStudents;
+  const isSchools = (pathname === `${base}/schools` || pathname.startsWith(`${base}/schools/`)) && !isCampuses && !isTemplates && !isAcademic && !isRegulatory && !isAffiliations && !isDocuments && !isCommittees && !isBranding && !isSettings && !isNumbering && !isBulkData && !isRollover && !isReadiness && !isStudents && !isMyTeaching && !isTeachingAdmin;
   const isStaff = pathname.startsWith(`${base}/staff`);
+  const isDelegations = pathname.startsWith(`${base}/delegations`);
+  const isHistory = pathname.startsWith(`${base}/access-history`);
   const isRoles = pathname.startsWith(`${base}/roles`);
   const isAssignments = pathname.startsWith(`${base}/assignments`);
   const isApprovals = pathname.startsWith(`${base}/approvals`);
@@ -78,6 +84,12 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId, assisted
       : []),
     ...(canViewRoles
       ? [{ href: `${base}/assignments`, label: "Role Assignments", icon: "checklist" as const, tone: "indigo" as const, current: isAssignments }]
+      : []),
+    ...(canViewRoles
+      ? [{ href: `${base}/delegations`, label: "Delegation", icon: "operators" as const, tone: "green" as const, current: isDelegations }]
+      : []),
+    ...(hasPerm("audit.view")
+      ? [{ href: `${base}/access-history`, label: "Access History", icon: "audit" as const, tone: "brown" as const, current: isHistory }]
       : []),
     ...(assisted && hasPerm("account_recovery.manage")
       ? [{ href: `${base}/recovery-cases`, label: "Account Recovery", icon: "support" as const, tone: "green" as const, current: pathname.startsWith(`${base}/recovery-cases`) }]
@@ -124,6 +136,12 @@ export function buildSchoolNav({ orgId, membership, pathname, schoolId, assisted
           : []),
         ...(canViewStudents
           ? [{ href: `${base}/schools/${primarySchoolId}/students`, label: "Students", icon: "account" as const, tone: "teal" as const, current: isStudents }]
+          : []),
+        ...(primarySchoolId !== undefined
+          ? [{ href: `${base}/schools/${primarySchoolId}/my-classes`, label: "My Teaching", icon: "account" as const, tone: "green" as const, current: isMyTeaching }]
+          : []),
+        ...(canAdminTeaching
+          ? [{ href: `${base}/schools/${primarySchoolId}/teaching`, label: "Teaching Access", icon: "checklist" as const, tone: "indigo" as const, current: isTeachingAdmin }]
           : []),
         ...(canViewBranding
           ? [{ href: `${base}/schools/${primarySchoolId}/branding`, label: "School Branding", icon: "overview" as const, tone: "purple" as const, current: isBranding }]

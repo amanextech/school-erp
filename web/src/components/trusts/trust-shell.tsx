@@ -102,7 +102,8 @@ export function TrustShell({ children }: { children: ReactNode }) {
       membership &&
       membership.membership_status === "ACTIVE" &&
       !canViewOrg &&
-      canViewAnySchool
+      // A teacher's School workspace may carry no role permission at all (RBAC-014-R2).
+      (canViewAnySchool || isSchoolWorkspace)
     ) {
       return {
         ok: true as const,
@@ -124,7 +125,7 @@ export function TrustShell({ children }: { children: ReactNode }) {
       };
     }
     return getOrganization(id);
-  }, `trust-${trustId}-${canViewOrg}-${canViewAnySchool}-${membership?.membership_status ?? "none"}`);
+  }, `trust-${trustId}-${canViewOrg}-${canViewAnySchool}-${isSchoolWorkspace}-${membership?.membership_status ?? "none"}`);
   const school = useResource(
     () => schoolId && can("school.view", schoolId)
       ? getSchool(id, schoolId)

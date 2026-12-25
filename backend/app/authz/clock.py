@@ -721,3 +721,14 @@ def assignment_overlaps(starts_at: datetime, ends_at: datetime | None) -> tuple:
 def assignment_in_force(marks: Marks) -> tuple:
     """The two conditions every grant of authority must meet."""
     return assignment_started(marks), assignment_unexpired(marks)
+
+
+def assignment_state(item, marks: Marks) -> str:
+    """What an assignment row is now, for display. Grants nothing."""
+    if item.status != "ACTIVE":
+        return item.status
+    if marks.ended_through is not None and item.ends_at is not None and item.ends_at <= marks.ended_through:
+        return "EXPIRED"
+    if marks.started_through is None:
+        return "UNVERIFIED_TIME"
+    return "SCHEDULED" if item.starts_at > marks.started_through else "ACTIVE"

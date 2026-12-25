@@ -45,7 +45,7 @@ export function PanelTabs<Id extends string>({
   }
 
   return (
-    <div role="tablist" aria-label={label} className="grid grid-cols-2 gap-x-1 border-b border-line sm:flex sm:flex-wrap">
+    <div role="tablist" aria-label={label} className="flex gap-x-1 overflow-x-auto border-b border-line sm:flex-wrap sm:overflow-x-visible">
       {tabs.map((item, index) => {
         const selected = item.id === value;
         return (
@@ -62,7 +62,7 @@ export function PanelTabs<Id extends string>({
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(item.id)}
             onKeyDown={(event) => onKeyDown(event, index)}
-            className={`border-b-2 px-3 py-2.5 text-left text-sm font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indicator sm:whitespace-nowrap ${
+            className={`border-b-2 px-3 py-2.5 text-left text-sm font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indicator shrink-0 whitespace-nowrap ${
               selected ? "border-indicator text-heading" : "border-transparent text-secondary hover:text-heading"
             }`}
           >

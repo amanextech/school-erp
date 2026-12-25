@@ -414,6 +414,8 @@ class PermissionOut(BaseModel):
     general_delegation: Literal["ELIGIBLE", "REQUIRES_ACCESS_ADMIN_MANAGE", "PROHIBITED"]
     acting_authority_eligible: bool
     approval_delegation: Literal["UNDER_APPROVAL_POLICY", "NOT_APPLICABLE"]
+    #: Record scopes (Campus, department, academic year) the server enforces for this permission.
+    resource_scopes: list[str] = []
 
 
 class PermissionListOut(BaseModel):
@@ -506,6 +508,11 @@ class RoleCopyIn(BaseModel):
     school_id: int | None = Field(default=None, ge=1)
 
 
+class RoleCustomCopyIn(RoleCopyIn):
+    #: Omitted: the source role's permissions unchanged.
+    permissions: list[str] | None = None
+
+
 class RoleImpactPreviewIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -568,6 +575,18 @@ class RoleAssignmentOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     row_version: int
+    #: ACTIVE, SCHEDULED, EXPIRED, REVOKED or UNVERIFIED_TIME; set by the list read.
+    effective_state: str | None = None
+
+
+class MembershipRemovalImpactOut(BaseModel):
+    membership_id: int
+    school_id: int | None
+    role_assignments: int
+    personal_additions: int
+    delegations: int
+    teaching_assignments: int
+    blockers: list[str]
 
 
 class RoleAssignmentListOut(BaseModel):

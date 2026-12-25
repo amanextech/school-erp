@@ -392,6 +392,8 @@ export type RelationshipType = (typeof RELATIONSHIP_TYPES)[number][0];
 export type GuardianVerification = "UNVERIFIED" | "VERIFIED" | "REJECTED";
 
 export interface Guardian {
+  /** WITHHOLD keeps this contact from teachers and others without guardian management (RBAC-014). */
+  contact_restriction?: "NONE" | "WITHHOLD";
   id: number;
   student_id: number;
   person: RelatedPerson;

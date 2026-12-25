@@ -48,12 +48,13 @@ describe("Roles and permissions", () => {
     navigation.params = { roleId: "11" };
     renderInTrust(<RoleDetail />);
     await userEvent.click(await screen.findByRole("checkbox", { name: /View roles/ }));
-    // First click runs impact preview instead of immediately mutating the role.
+    // Saving runs the server's impact preview and asks before anything changes.
     await userEvent.click(screen.getByRole("button", { name: "Save role" }));
-    expect(await screen.findByText("Impact preview (not saved yet)")).toBeTruthy();
-    expect(screen.getByText(/Adding \(1\):/)).toBeTruthy();
-    // Second click confirms and submits the PATCH.
-    await userEvent.click(screen.getByRole("button", { name: "Save role" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(/Adding \(1\):/)).toBeTruthy();
+    expect(dialog.getByText(/People affected:/).parentElement?.textContent).toContain("clerk@example.test");
+    expect(api.writes().some((w) => w.method === "PATCH")).toBe(false);
+    await userEvent.click(dialog.getByRole("button", { name: "Apply changes" }));
     expect(await screen.findByText("Role saved.")).toBeTruthy();
     const patchCall = api.writes().find((w) => w.method === "PATCH");
     expect(patchCall?.body).toEqual({
@@ -92,6 +93,105 @@ describe("Roles and permissions", () => {
     expect(await screen.findByText(/built in and cannot be edited/)).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("button", { name: /Save|Deactivate/ })).toBeNull();
+  });
+
+  it("asks for the owning School before creating a School-owned role", async () => {
+    const api = mockApi();
+    renderInTrust(<NewRole />);
+    await userEvent.type(await screen.findByLabelText("Role name"), "School Clerk");
+    await userEvent.selectOptions(screen.getByLabelText("Role scope"), "SCHOOL");
+    await userEvent.click(screen.getByRole("button", { name: "Create role" }));
+    expect(screen.getByText("Choose the School that owns this role.")).toBeTruthy();
+    // Whole-Trust permissions are not offered to a School-owned role.
+    expect(screen.queryByRole("checkbox", { name: /Change organization details/ })).toBeNull();
+    expect(api.writes()).toHaveLength(0);
+  });
+
+  it("locks protected permissions and leaves sensitive ones out of group selection", async () => {
+    const api = mockApi();
+    const [view, manage, members] = api.data.permissions;
+    manage.protected_governance = true;
+    members.sensitive_data = true;
+    api.data.sodRules = [
+      {
+        id: 1,
+        rule_code: "R1",
+        display_name: "Keep these apart",
+        severity: "MANDATORY",
+        status: "ACTIVE",
+        permission_a_code: view.code,
+        permission_b_code: members.code,
+      },
+    ];
+    renderInTrust(<NewRole />);
+    const locked = await screen.findByRole("checkbox", { name: /Change organization details/ });
+    expect(locked).toHaveProperty("disabled", true);
+    await userEvent.click(screen.getByRole("button", { name: "Select ordinary Staff members" }));
+    expect(screen.getByRole("checkbox", { name: /View members/ })).toHaveProperty("checked", false);
+    await userEvent.click(screen.getByRole("button", { name: "Select ordinary Trust profile" }));
+    expect(screen.getByRole("checkbox", { name: /View the organization/ })).toHaveProperty("checked", true);
+    expect(locked).toHaveProperty("checked", false);
+    expect(screen.queryByText(/Mandatory separation of duties/)).toBeNull();
+    await userEvent.click(screen.getByRole("checkbox", { name: /View members/ }));
+    expect(screen.getByText(/Mandatory separation of duties: Keep these apart/)).toBeTruthy();
+  });
+
+  it("lets a template copy be changed before saving, showing the difference", async () => {
+    const api = mockApi();
+    renderInTrust(<RoleList />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Role Templates (1)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Copy to custom role" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /View members/ }));
+    expect(screen.getByText(/Removing \(1\):/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Create custom role" }));
+    await vi.waitFor(() => expect(api.writes()).toHaveLength(1));
+    expect(api.writes()[0].body).toMatchObject({ permissions: ["organization.view"] });
+  });
+
+  it("copies an unchanged role with provenance, and creates one when changed", async () => {
+    const api = mockApi();
+    navigation.params = { roleId: "11" };
+    renderInTrust(<RoleDetail />);
+    await userEvent.click(await screen.findByRole("button", { name: "Copy role" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Create custom role" }));
+    await vi.waitFor(() => expect(api.writes()).toHaveLength(1));
+    expect(api.writes()[0].path).toContain("/roles/11/copy");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Copy role" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /View members/ }));
+    expect(screen.getByText(/copied from that role, with your changes to its permissions/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Create custom role" }));
+    await vi.waitFor(() => expect(api.writes()).toHaveLength(2));
+    expect(api.writes()[1].path).toContain("/roles/11/copy");
+    expect(api.writes()[1].body).toMatchObject({ permissions: ["organization.view"] });
+  });
+
+  it("shows who holds a role and its recorded changes, protecting the Principal", async () => {
+    const api = mockApi();
+    api.data.assignments[1].is_governing_principal = true;
+    navigation.params = { roleId: "11" };
+    renderInTrust(<RoleDetail />);
+    const people = within(await screen.findByRole("table", { name: "People with this role" }));
+    expect(people.getByText("clerk@example.test")).toBeTruthy();
+    expect(screen.getByText("Protected responsibility.")).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: /View members/ })).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("button", { name: "Deactivate role" })).toBeNull();
+    expect(api.calls.some((c) => c.path.includes("authorization-audit"))).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Show history" }));
+    expect(await screen.findByText("Permissions changed")).toBeTruthy();
+  });
+
+  it("keeps the change history open when a save reloads the role", async () => {
+    const api = mockApi();
+    navigation.params = { roleId: "11" };
+    renderInTrust(<RoleDetail />);
+    await userEvent.click(await screen.findByRole("button", { name: "Show history" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /View members/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Save role" }));
+    await userEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply changes" }));
+    const historyCalls = () => api.calls.filter((c) => c.path.includes("authorization-audit")).length;
+    await vi.waitFor(() => expect(historyCalls()).toBe(2));
+    expect(screen.getByRole("button", { name: "Hide history" })).toBeTruthy();
   });
 
   it("lists assignments and never offers the protected role", async () => {
