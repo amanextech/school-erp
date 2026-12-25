@@ -40,6 +40,13 @@ type SessionValue = {
   signOut: () => Promise<ApiResult<{ status: string }>>;
 };
 
+/**
+ * PERF-FIX-001: after a focus refresh has been answered, further focus events within this
+ * time ask nothing. It only limits what returning to the tab re-reads: the server checks
+ * every request, a 401 or 403 is acted on at once, and sign-out reaches other tabs directly.
+ */
+export const FOCUS_REFRESH_COOLDOWN_MS = 10_000;
+
 /** Tells the other tabs of this browser that the person signed out. Carries no data. */
 const AUTH_CHANNEL = "veenakshara-auth";
 
@@ -60,9 +67,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const ended = useSyncExternalStore(sessionState.subscribe, sessionState.isEnded, () => false);
   const [signedOutByUser, setSignedOutByUser] = useState(false);
   const last = useRef<Me | null>(null);
+  /** Whether the latest /auth/me was really answered (not kept through a dropped connection). */
+  const answered = useRef(false);
+  const focus = useRef({ busy: false, again: false, answeredAt: Number.NEGATIVE_INFINITY });
 
   const { resource, reload, retry } = useResource(async () => {
     const result = await getMe();
+    answered.current = result.ok;
     if (result.ok) {
       last.current = result.data;
       rememberSession(result.data.session.id);
@@ -93,9 +104,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!sessionState.isEnded()) void reload();
     };
     // Coming back to the tab also notices a sign-in completed in another one.
+    // Focus events that arrive together share one request. One that arrives while it is on
+    // its way is tried once more only if that request was not answered.
     const onFocus = async () => {
-      if (!sessionState.isEnded()) return refresh();
-      if ((await getMe()).ok) tryAgain();
+      const state = focus.current;
+      if (state.busy) {
+        state.again = true;
+        return;
+      }
+      const ended = sessionState.isEnded();
+      if (!ended && performance.now() - state.answeredAt < FOCUS_REFRESH_COOLDOWN_MS) return;
+      state.busy = true;
+      try {
+        if (ended) {
+          if ((await getMe()).ok) tryAgain();
+          return;
+        }
+        await reload();
+        if (answered.current) state.answeredAt = performance.now();
+      } finally {
+        const again = state.again;
+        state.again = false;
+        state.busy = false;
+        if (again && !ended && !answered.current) void onFocus();
+      }
     };
     const unsubscribe = onAccessMayHaveChanged(refresh);
     window.addEventListener("focus", onFocus);

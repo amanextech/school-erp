@@ -78,7 +78,11 @@ Do not interpret shared component reuse as authorization to change an approved d
 | All API calls go through `request()` and one client module per backend area. No ad-hoc `fetch`. | `web/src/lib/api/client.ts`, `web/src/lib/api/*.ts` (`auth`, `organizations`, `legal`, `platform`, `platform-legal`, …) |
 | Current-user data comes only from `useSession()`. Pages never call `getMe()` and never fetch the session on their own. | `web/src/lib/session.tsx` |
 | Screen data loads through `useResource`: one request per mount (a remount reuses the identical in-flight request), an explicit `reload()` after a change, and stale data dropped when the key changes. | `web/src/lib/use-resource.ts` |
-| After a successful non-GET request or a `403`, `request()` signals that access may have changed and the session reloads. Do not cache roles, permissions or tenant data anywhere else. | `client.ts` `accessMayHaveChanged` |
+| `request()` signals that access may have changed after a `403`, and after every successful non-GET request except those marked `readOnly` or matching the routine allow-list. The session then reloads and the active workspace is reselected. A path is added to the allow-list only when the server operation cannot change any role, grant, delegation, membership, session or other access right; an unlisted or new path refreshes. | `client.ts` `accessMayHaveChanged`, `isRoutineMutation` |
+| The active workspace is also reselected when `/auth/me` reports different memberships or permissions. | `web/src/lib/workspace.tsx` |
+| Returning to the window re-reads the session: simultaneous focus events share one request; after an answered refresh, further focus events within 10 seconds ask nothing; a failed refresh starts no cooldown. | `web/src/lib/session.tsx` `FOCUS_REFRESH_COOLDOWN_MS` |
+| Do not cache roles, permissions or tenant data anywhere else. The only shared client data is deployment capabilities and legal status: memory only, at most 5 minutes, failures never kept, legal status tied to the user and session and cleared when the session ends. | `web/src/lib/shared-data.tsx` |
+| A change made by someone else reaches an open screen on a refusal, a workspace switch, a reload or a return to the window, not on the next routine save. The server authorizes every request; the client state only shapes what is shown. | |
 | API timestamps are UTC. Format them only with `formatDate` / `formatDateTime`, never with `toLocale*` in a page. | `web/src/lib/format.ts` |
 | Pages gate themselves. Layouts always render `{children}`. | `components/platform/gate.tsx` (`PlatformArea`), `components/auth/entry.tsx` (`PlatformEntry`), `components/trusts/require.tsx` |
 | Return navigation from legal pages uses the safe `from` helper. | `web/src/lib/legal-return.ts` |
@@ -131,7 +135,7 @@ Do not interpret shared component reuse as authorization to change an approved d
 ## 4. Session reliability (REL-001, must remain intact)
 
 - **Backend:** session validation is a read-only transaction. The activity update is a separate best-effort transaction, at most once per `touch_interval`, guarded by `status = ACTIVE`, and skipped on conflict.
-- **Frontend:** `useResource` never sends two identical in-flight mount requests. The session is fetched only by `SessionProvider`.
+- **Frontend:** `useResource` never sends two identical in-flight mount requests. The session is fetched only by `SessionProvider`, which follows the refresh rules in section 2.
 - **Never:**
   - put a database write back into a mandatory session-read transaction;
   - add page-level session fetching or duplicate `/auth/me` calls;

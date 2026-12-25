@@ -9,9 +9,12 @@ activity touch must issue no write.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import event
+from sqlalchemy import event, select
 
+from app.authz.models import OrganizationMembership, Role, RoleAssignment
+from app.authz.permissions import SUPER_ADMIN_ROLE_CODE
 from tests import org_support as sup
 from tests.org_support import Sessions
 from tests.test_security_foundation_001 import _client_as
@@ -77,3 +80,56 @@ def test_listing_cost_does_not_grow_with_rows(sessions: Sessions) -> None:
     schools = len(_measure(owner, "/api/v1/platform/schools?limit=100", sessions))
     print(f"PERF-002 organizations: 1 org -> {one} statements, 9 orgs -> {many}; schools page -> {schools}")
     assert many == one
+
+
+def _join(sessions: Sessions, user_id: int, organization_id: int) -> None:
+    """Make an existing account an organization-wide administrator of another institution."""
+    with sessions.kw["info"]["migrator"]() as s, s.begin():
+        role_id = s.scalar(
+            select(Role.id).where(
+                Role.organization_id == organization_id, Role.role_code == SUPER_ADMIN_ROLE_CODE
+            )
+        )
+        membership = OrganizationMembership(
+            organization_id=organization_id, user_id=user_id, membership_status="ACTIVE"
+        )
+        s.add(membership)
+        s.flush()
+        s.add(
+            RoleAssignment(
+                organization_id=organization_id,
+                membership_id=membership.id,
+                role_id=role_id,
+                scope_type="TENANT",
+                starts_at=datetime.now(UTC).replace(tzinfo=None) - timedelta(minutes=5),
+                status="ACTIVE",
+            )
+        )
+
+
+def test_institutional_sign_in_cost_per_membership(sessions: Sessions) -> None:
+    """PERF-FIX-001: an institutional account's reads resolve access once per membership.
+
+    The cost therefore grows with memberships (a known, recorded limitation, not a fixed
+    budget). This fails if the cost of one membership grows, or growth stops being linear.
+    """
+    tenants = [sup.make_tenant(sessions, f"Member Trust {index}") for index in range(3)]
+    user_id = tenants[0].admin.user_id
+    client = _client_as(sessions, user_id)
+
+    per_membership = {"/api/v1/auth/me": 10, "/api/v1/auth/workspaces": 14}
+    seen: dict[str, list[int]] = {path: [] for path in per_membership}
+    for count in (1, 2, 3):
+        if count > 1:
+            _join(sessions, user_id, tenants[count - 1].organization.id)
+        assert len(client.get("/api/v1/auth/me").json()["memberships"]) == count
+        for path in per_membership:
+            statements = _measure(client, path, sessions)
+            assert not {"UPDATE", "INSERT", "DELETE"} & set(statements), (path, statements)
+            seen[path].append(len(statements))
+    print(f"PERF-FIX-001 statements for 1, 2, 3 memberships: {seen}")
+
+    for path, (one, two, three) in seen.items():
+        assert two - one == three - two, (path, seen[path])
+        assert two - one <= per_membership[path], (path, seen[path])
+        assert one <= 8 + per_membership[path], (path, seen[path])

@@ -1,16 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 
 import { ActionError, useAction } from "@/components/api-states";
 import { Button, Checkbox, Notice, linkClass } from "@/design-system";
-import {
-  confirmAccountLegalAcceptances,
-  getAccountLegalStatus,
-  type LegalAcceptanceIn,
-} from "@/lib/api/legal";
-import { useResource } from "@/lib/use-resource";
+import { confirmAccountLegalAcceptances, type LegalAcceptanceIn } from "@/lib/api/legal";
+import { useSession } from "@/lib/session";
+import { useLegalStatusStore, useShared } from "@/lib/shared-data";
 
 import { findLegalDocumentByCode } from "./legal-catalog";
 
@@ -19,7 +17,12 @@ import { findLegalDocumentByCode } from "./legal-catalog";
  * unconfirmed or materially updated (PRIVACY-AND-DATA-PROTECTION.md §4.2).
  */
 export function LegalStatusBanner() {
-  const { resource, reload } = useResource(() => getAccountLegalStatus(), "account-legal-status");
+  const { status } = useSession();
+  // The answer belongs to one account and sign-in; another never sees it.
+  const account = status.state === "ready" ? `${status.me.user.id}:${status.me.session.id}` : "";
+  const store = useLegalStatusStore();
+  // Moving between screens asks again only once the held answer has gone stale.
+  const resource = useShared(store, account, usePathname());
   const [checked, setChecked] = useState<Record<number, boolean>>({});
   const [confirmedOnce, setConfirmedOnce] = useState(false);
   const { pending, failure, run, clear } = useAction();
@@ -50,7 +53,7 @@ export function LegalStatusBanner() {
     if (res?.ok) {
       setChecked({});
       setConfirmedOnce(true);
-      await reload();
+      await store.reload(account);
     }
   }
 

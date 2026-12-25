@@ -6,9 +6,10 @@
  * none does, no code or assisted method is offered; password sign-in never depends on it.
  */
 
-import { getCapabilities } from "./api/auth";
+import { useCallback } from "react";
+
 import { assistedRecoveryEnabled } from "./api/recovery-cases";
-import { useResource } from "./use-resource";
+import { useCapabilitiesStore, useShared } from "./shared-data";
 
 export interface Capabilities {
   loading: boolean;
@@ -23,7 +24,9 @@ export interface Capabilities {
 }
 
 export function useCapabilities(): Capabilities {
-  const { resource, retry } = useResource(getCapabilities, "auth-capabilities");
+  const store = useCapabilitiesStore();
+  const resource = useShared(store, "deployment");
+  const retry = useCallback(() => void store.reload("deployment"), [store]);
   const data = resource.state === "ready" ? resource.data : null;
   return {
     loading: resource.state === "loading",

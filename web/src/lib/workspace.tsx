@@ -293,53 +293,73 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const retry = useCallback(() => void bootstrap(), [bootstrap]);
 
   // Refresh the active workspace's server-issued permissions after any authorization change
-  // or 403 refusal, preventing stale workspaceInfo.permissions from overriding /auth/me.
+  // or 403 refusal, or when /auth/me reports different ones, preventing stale
+  // workspaceInfo.permissions from overriding /auth/me.
   // Uses a single-flight ref guard and generation counter so concurrent events never loop
   // or overwrite a newer workspace selection.
+  const refreshActive = useCallback(() => {
+    const current = activeRef.current;
+    if (current.state !== "ready" || refreshInFlight.current) return;
+    const run = generation.current;
+    const target = current.active;
+    const all = current.workspaces;
+    refreshInFlight.current = true;
+    setRefreshing(true);
+    void selectWorkspace(target)
+      .then((result) => {
+        if (run !== generation.current || sessionState.isEnded()) return;
+        if (!result.ok) {
+          if (result.kind === "forbidden" || result.kind === "not_found") {
+            workspaceContext.clear();
+            const rest = all.filter((w) => !sameWorkspace(w, target));
+            setStatus(
+              rest.length
+                ? { state: "choose", workspaces: rest, notice: ACCESS_LOST }
+                : { state: "failed", failure: result },
+            );
+          }
+          return;
+        }
+        const granted = result.data;
+        const changed = workspaceContext.refresh({
+          token: granted.context_token,
+          organizationId: granted.organization_id,
+          scopeType: granted.scope_type,
+          schoolId: granted.school_id,
+          permissions: granted.permissions,
+        });
+        if (changed) {
+          const info = workspaceContext.current()!;
+          setStatus({ state: "ready", workspaces: all, active: target, info });
+        }
+      })
+      .finally(() => {
+        refreshInFlight.current = false;
+        setRefreshing(false);
+      });
+  }, [setStatus]);
+
   useEffect(() => {
     if (!institutional) return;
-    return onAccessMayHaveChanged(() => {
-      const current = activeRef.current;
-      if (current.state !== "ready" || refreshInFlight.current) return;
-      const run = generation.current;
-      const target = current.active;
-      const all = current.workspaces;
-      refreshInFlight.current = true;
-      setRefreshing(true);
-      void selectWorkspace(target)
-        .then((result) => {
-          if (run !== generation.current || sessionState.isEnded()) return;
-          if (!result.ok) {
-            if (result.kind === "forbidden" || result.kind === "not_found") {
-              workspaceContext.clear();
-              const rest = all.filter((w) => !sameWorkspace(w, target));
-              setStatus(
-                rest.length
-                  ? { state: "choose", workspaces: rest, notice: ACCESS_LOST }
-                  : { state: "failed", failure: result },
-              );
-            }
-            return;
-          }
-          const granted = result.data;
-          const changed = workspaceContext.refresh({
-            token: granted.context_token,
-            organizationId: granted.organization_id,
-            scopeType: granted.scope_type,
-            schoolId: granted.school_id,
-            permissions: granted.permissions,
-          });
-          if (changed) {
-            const info = workspaceContext.current()!;
-            setStatus({ state: "ready", workspaces: all, active: target, info });
-          }
-        })
-        .finally(() => {
-          refreshInFlight.current = false;
-          setRefreshing(false);
-        });
-    });
-  }, [institutional, setStatus]);
+    return onAccessMayHaveChanged(refreshActive);
+  }, [institutional, refreshActive]);
+
+  // PERF-FIX-001: routine changes no longer reselect the workspace, so a change made by
+  // someone else is picked up when a later /auth/me (e.g. on returning to the tab) differs.
+  const access = JSON.stringify(
+    me?.memberships.map((m) => [
+      m.organization_id,
+      m.membership_status,
+      m.tenant_permissions,
+      m.school_permissions,
+    ]) ?? null,
+  );
+  const seenAccess = useRef({ sessionKey, access });
+  useEffect(() => {
+    const before = seenAccess.current;
+    seenAccess.current = { sessionKey, access };
+    if (institutional && before.sessionKey === sessionKey && before.access !== access) refreshActive();
+  }, [institutional, sessionKey, access, refreshActive]);
 
   const value = useMemo(
     () => ({ status, busy, refreshing, choose, chooseAgain, retry }),

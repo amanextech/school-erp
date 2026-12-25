@@ -319,6 +319,28 @@ SMS proves possession of a number only. Mitigation (`AUTH-BATCH-001-R1`): SMS of
 
 No safe delivery channel exists for such accounts, so no assisted recovery was built and no administrative bypass added. **`AUTH-022` AC-07 is outstanding and depends on `AUTH-034`**, which implements the approved design (`DEC-AUTH-034-ASSISTED-RECOVERY`).
 
+### `RISK-UAT-001` — Platform sign-in sends nothing when a Turnstile site key is built in without `-Turnstile` (25 December 2026, OPEN: investigate before UAT)
+
+With a local Turnstile site key in the web build and the E2E stack started without `-Turnstile` (bot check not enforced by the server), `dashboard-workspaces.spec.ts` fails at Platform Owner sign-in: "Sign in" becomes enabled and is clicked, and no sign-in request is sent. Reproduced on `310c4c0` without `PERF-FIX-001`, so it is not caused by that change. The spec passes without the key, and passes with `-Turnstile` (Cloudflare test keys). **Not established:** the cause, whether a person can hit it, and whether a UAT configuration with a real site key is affected. The key in the developer's local `.env.local` is itself a Cloudflare test key, the same one the harness uses with `-Turnstile`, so no real site key has been exercised. **Before UAT:** find the cause and verify Platform and institutional sign-in with the UAT key configuration.
+
+### `RISK-PERF-001` — Deferred performance findings (25 December 2026, OPEN: accepted with deferral by the Product Owner)
+
+`PERF-FIX-001` was accepted with these items deferred. Finding numbers are from `PERF-ASSESSMENT-001`.
+
+| Item | What remains |
+|---|---|
+| `P1-01` | Request waterfall on cold entry to Trust and School screens |
+| `P1-03` | Loading state flashes on every revisit; `useResource` discards data |
+| `P1-04` | `/auth/me` and `/auth/workspaces` grow per membership (11/16/21 and 16/27/38 SQL statements for one, two and three organizations). Measured and held by a query-budget test; not batched |
+| `P2-03` | Two sequential calls to obtain the CSRF token before a session's first change |
+| `P2-04` | No per-request memoization of `resolve()` |
+| `P3-01` to `P3-04` | Inactive `useResource` objects, connection pool size for the pilot, duplicate sidebar code, unused `web/public/` files |
+| Found during the work | A campus save re-reads campuses twice and assignments four times |
+| Found during the work | `/dashboard` appears to mount two legal banners (read in code, not observed) |
+| Found during the work | A workspace refresh requested while one is in flight is dropped |
+
+No improvement in elapsed time was demonstrated on localhost; the measured gain is fewer requests. Local timings are not production measurements.
+
 ## Part II — Incident register (preserved source)
 
 ## Incident register

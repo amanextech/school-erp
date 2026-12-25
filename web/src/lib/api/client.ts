@@ -100,6 +100,31 @@ export function onAccessMayHaveChanged(listener: () => void) {
   };
 }
 
+/**
+ * PERF-FIX-001: changes to institutional records that cannot alter anyone's roles,
+ * permissions, memberships, delegations, session or account, so a successful one needs
+ * no re-read of /auth/me and no new workspace context. This is an allow-list: a path not
+ * named here, including every new endpoint, still refreshes. A refusal (403) always does,
+ * whatever the path. Add to it only after checking what the server does for that route.
+ */
+const SCHOOL = String.raw`/organizations/\d+/schools/\d+`;
+const ROUTINE_MUTATIONS = [
+  String.raw`/organizations/\d+/campuses(/\d+)?`,
+  String.raw`/organizations/\d+/campuses/\d+/(buildings|floors|facilities)(/.+)?`,
+  String.raw`${SCHOOL}/(students|related-persons|student-duplicate-cases|student-imports)(/.+)?`,
+  String.raw`${SCHOOL}/student-duplicate-checks`,
+  String.raw`${SCHOOL}/(academic-departments|teaching-mediums|subjects|capacity-plans|working-patterns|shifts)(/.+)?`,
+  String.raw`${SCHOOL}/academic-configs(/.+)?`,
+  String.raw`${SCHOOL}/academic-years/\d+/(terms|calendar-entries)(/\d+)?`,
+  String.raw`${SCHOOL}/documents(/.+)?`,
+  String.raw`/organizations/\d+/(trust-documents|trust-templates|trust-branding)(/.+)?`,
+].map((pattern) => new RegExp(`^${pattern}$`));
+
+export const isRoutineMutation = (path: string) => {
+  const route = path.split("?")[0];
+  return ROUTINE_MUTATIONS.some((pattern) => pattern.test(route));
+};
+
 export const sessionState = {
   end: () => {
     forgetCsrfToken();
@@ -527,7 +552,7 @@ export async function request<T>(
     // Do not let workspace context refresh trigger itself recursively.
     if (!result.ok && result.kind === "forbidden") {
       accessMayHaveChanged();
-    } else if (result.ok && method !== "GET" && !options.readOnly) {
+    } else if (result.ok && method !== "GET" && !options.readOnly && !isRoutineMutation(path)) {
       accessMayHaveChanged();
     }
   }

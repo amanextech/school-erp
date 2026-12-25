@@ -540,3 +540,10 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 
 - [`CI-CD-INSTRUCTIONS.md`](../CI-CD-INSTRUCTIONS.md) is the authoritative policy, with the failure register (`CIF-001` to `CIF-007`).
 - Documentation only; committed and pushed on the Product Owner's instruction (25 December 2026).
+
+## `PERF-FIX-001` — Application performance remediation (25 December 2026)
+
+- Routine record saves no longer re-read `/auth/me` or reselect the workspace; capabilities and legal status are shared between screens; focus refreshes are deduplicated. No API, dependency or migration change. Developer-verified; accepted with documented deferrals by the Product Owner (25 December 2026); no separate independent assessment of the change. Hosted Full CI and Recovery CI run on the checkpoint commit.
+- `dashboard-workspaces.spec.ts` passes on the changed code with `-Turnstile`. Without it, with a local Turnstile site key, it fails at Platform Owner sign-in on the baseline too; cause open.
+- Open before UAT: `RISK-UAT-001`. Deferred findings: `RISK-PERF-001` ([risk register](../FOUNDATION-RISKS-AND-INCIDENTS.md)).
+- Evidence: `D:\School-ERP\Reports\Performance\PERF-FIX-001-REPORT.md`.
