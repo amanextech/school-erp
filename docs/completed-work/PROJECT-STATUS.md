@@ -1,6 +1,6 @@
 # VEENAKSHARA — Current Project Status
 
-> **`PERF-FIX-001` (25 December 2026):** performance remediation accepted by the Product Owner with documented deferrals (`RISK-PERF-001`). Before UAT: investigate the Turnstile sign-in configuration (`RISK-UAT-001`). See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md).
+> **`PERF-FIX-001` (25 December 2026):** performance remediation accepted by the Product Owner with documented deferrals (`RISK-PERF-001`). Before UAT: investigate the Turnstile sign-in configuration (`RISK-UAT-001`). Committed as `653594b`; Fast CI passed, Full CI and Recovery CI not run. See [MILESTONE-REGISTER.md](MILESTONE-REGISTER.md).
 >
 > **`SCH-014` accepted as Completed by the Product Owner (24 December 2026); `RISK-SF-010` closed.** Full CI #7 (run `51575368088`: 3,034 Backend database tests and 1,157 Frontend tests passed) and Recovery CI #3 (run `51575373296`) both succeeded on attempt 1 on commit `fb962a4`. Full CI #6 on `3221484` failed on a flaky privacy assertion that predates `SCH-014` and stays on record; `CI-REMEDIATION-001` corrected the test only. The Excel tracker is updated by the Product Owner. The two entries below describe the state before acceptance.
 
