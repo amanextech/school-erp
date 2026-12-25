@@ -36,7 +36,7 @@ export default defineConfig({
     actionTimeout: 15_000,
   },
   projects: [
-    { name: "desktop", testMatch: /(auth|auth-pass-003|assisted-recovery|security|trust|veenakshara|legal-footer|dashboard-workspaces|platform-login|group-b|privacy-fe03-fe04|platform-completion|workspaces|legal-entity|governance-register|trust-documents|trust-templates|trust-branding|trust-acceptance|campuses|campus-assignments|school-ist|academics|academic-structure|progression|curriculum|lifecycle|compliance|committees-branding|planning|working-time|school-settings|school-operations|school-readiness-bulk-r1|students|student-registers|rbac-fe-001-r1|rbac-fe-batch-001|rbac-fe-batch-002|rbac-fe-batch-003|rbac-fe-remediation-001|approval-delegation|perf-navigation)\.spec\.ts/, use: { viewport: { width: 1280, height: 860 } } },
+    { name: "desktop", testMatch: /(auth|auth-pass-003|assisted-recovery|security|trust|veenakshara|legal-footer|dashboard-workspaces|platform-login|group-b|privacy-fe03-fe04|platform-completion|workspaces|legal-entity|governance-register|trust-documents|trust-templates|trust-branding|trust-acceptance|campuses|campus-assignments|school-ist|academics|academic-structure|progression|curriculum|lifecycle|compliance|committees-branding|planning|working-time|school-settings|school-operations|school-readiness-bulk-r1|students|student-registers|rbac-fe-001-r1|rbac-fe-batch-001|rbac-fe-batch-002|rbac-fe-batch-003|rbac-fe-remediation-001|rbac-fe-final-closure-001|approval-delegation|perf-navigation)\.spec\.ts/, use: { viewport: { width: 1280, height: 860 } } },
     {
       name: "mobile",
       testMatch: /responsive\.spec\.ts/,

@@ -161,6 +161,16 @@ Independent activity status: `PASS` for `RBAC-001` to `004`, `006` to `013`, `01
 
 Remaining evidence gaps: campus and department delegation in a browser; live wall-clock expiry; invitation-dialog warning; accessibility (WCAG) audit; failure-injection tests for `CON-007` and `CON-009`.
 
+### RBAC final closure (`RBAC-FE-FINAL-CLOSURE-001`, 25 December 2026)
+
+**Scope reconciliation (Product Owner, `DEC-RBAC-FE-CLOSURE-001`, [architecture register](../ARCHITECTURE-DECISIONS.md)):** designation integration (`005`) and the staff-transfer workflow (`021`) pass to Employee Management; Examination, Attendance and Results record access (`014`) and future subscribable modules (`025`) are accepted with those modules; `016` stays individual-permission delegation plus time-limited role assignments; the phone icon rail (`028`) is a separate shell activity. Nothing transferred is implemented.
+
+**Invitation subscription warning (`025`):** the browser check left open by `RBAC-FE-INDEPENDENT-004` found a defect. In a Trust-wide invitation the dialog read the Trust's entitlement, not the chosen School's. Corrected in `access-forms.tsx`; no contract, Backend or enforcement change. `web/e2e/rbac-fe-final-closure-001.spec.ts` failed before the first correction and passed after it on a disposable stack: warning for an unsubscribed School, none for a subscribed one, and after acceptance the Student list at the unsubscribed School is refused with `ENTITLEMENT_REQUIRED`.
+
+**Role-assignment dialog (`025`):** reproduced afterwards by component test: a user who may give roles only at certain Schools never had the chosen School's entitlement read, and both dialogs could show the Trust's answer before a School was chosen. Both now follow one rule in the warning component. `web/tests/components/subscription-warning.test.tsx` covers both dialogs and runs in CI (4 of its 6 cases fail on the original file). The browser spec was not rerun after this second change. Developer-verified; **independent verification of the corrections is pending**.
+
+**Independent results carried forward** (`RBAC-FE-INDEPENDENT-004`, evidence now under `D:\School-ERP\Reports\Assessment-Worktree-Evidence\`): as tabled above. **Still outstanding:** Full CI, Recovery CI, Product Owner acceptance, accessibility (WCAG) audit, campus and department delegation in a browser, live expiry transition, failure-injection tests for `CON-007` and `CON-009`. No activity is marked Completed. Readiness per activity and evidence: `D:\School-ERP\Reports\RBAC\Frontend\RBAC-FE-FINAL-CLOSURE-001\`.
+
 ## L. Maintenance Metadata
 - **Last Updated:** 2026-12-17 | **Last Activity:** `TRUST-015`–`019` accepted and activated (`0037`–`0041`), Database and Backend milestone closed for development scope; `SIGNIN-VERIFY-0041` (separate runtime exercise); independent School and Trust Foundation assessment reported (separate exercise). Previous: `PRODUCT-SCOPE-REVISION-001` (15 December: 19-activity scope, planned `TRUST-015`–`019`, deferred `TRUST-020`–`022`); before that: `PRE-COMMIT-DOCUMENTATION-RECONCILIATION-001` (`FOUNDATION-REGRESSION-REMEDIATION-001` accepted for continued development: `DEF-P3-001`, `OBS-P3-001`, `OBS-P3-002`, `QA-P3-002`, `QA-P2-001C`) | **Baseline:** `397de05` + uncommitted | **Workstream:** Trust Foundation
 

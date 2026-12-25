@@ -322,6 +322,8 @@ export function InviteDialog({
           <UnavailableModules
             organizationId={organizationId}
             schoolId={schoolId}
+            scope={scope}
+            allowed={allowed}
             role={role}
             permissions={staff.permissions}
           />
@@ -365,16 +367,25 @@ export function InviteDialog({
 function UnavailableModules({
   organizationId,
   schoolId,
+  scope,
+  allowed,
   role,
   permissions,
 }: {
   organizationId: number;
+  /** The School the dialog was opened for, if any; otherwise the dialog's own choice decides. */
   schoolId?: number;
+  scope: Scope;
+  allowed: Allowed;
   role?: Role;
   permissions: Permission[];
 }) {
-  const { getModule } = useEntitlements(organizationId, schoolId);
-  if (!role) return null;
+  // The warning is about the School the role is being given at, not the page the dialog opened from.
+  const forSchool = schoolId !== undefined || scopeType(scope, allowed) === "SCHOOL";
+  const target = schoolId ?? (forSchool ? Number(scope.schoolId) || undefined : undefined);
+  const { getModule } = useEntitlements(organizationId, target);
+  // There is nothing to warn about until that School is chosen.
+  if (!role || (forSchool && target === undefined)) return null;
   const off = permissions.filter(
     (p) => role.permissions.includes(p.code) && getModule(p.module_code)?.write_allowed === false,
   );
@@ -501,7 +512,9 @@ export function AssignRoleDialog({
       <RoleSelect roles={choices} value={roleId} onChange={setRoleId} error={errors.role} />
       <UnavailableModules
         organizationId={organizationId}
-        schoolId={schoolId ?? (scope.type === "SCHOOL" ? Number(scope.schoolId) || undefined : undefined)}
+        schoolId={schoolId}
+        scope={scope}
+        allowed={allowed}
         role={role}
         permissions={permissions}
       />

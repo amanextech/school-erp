@@ -837,6 +837,8 @@ No deferred or excluded capability may be implemented without separate authoriza
 
 **Scope extension (23 December 2026, APPROVED by the Product Owner, `RBAC-014-R2-S1`):** teaching assignments (Class Teacher and Subject Teacher per academic year, class, section and subject) and, in later separately authorized stages, assignment-based and configurable record-level viewing under `RBAC-014`. This narrows the "teacher allocation" exclusion above to this record of responsibility. Timetabling, workload balancing, substitution, attendance and examination processing remain excluded.
 
+**RBAC scope reconciliation (25 December 2026, APPROVED, `DEC-RBAC-FE-CLOSURE-001`):** designation integration and the staff-transfer workflow pass to the future Employee Management module; Examination, Attendance and Results record-level authorization, and each future subscribable module's entitlement integration, are accepted with those modules; the phone icon rail redesign is a separate shell activity. None of these is implemented. Detail: [architecture register](ARCHITECTURE-DECISIONS.md#dec-rbac-fe-closure-001--rbac-final-scope-reconciliation-25-december-2026-approved-by-the-product-owner-recorded-under-rbac-fe-final-closure-001).
+
 ## Pilot and shared safeguards
 
 The [roadmap](IMPLEMENTATION-ROADMAP.md#pilot-qualification) defines the three-school synthetic pilot and release gates. The [architecture register](ARCHITECTURE-DECISIONS.md) records the tenant and school boundaries, student privacy and open technical decisions. The [automation charter](AUTOMATION-PRINCIPLES.md) specifies retry safety and the approvals and exceptions inbox.

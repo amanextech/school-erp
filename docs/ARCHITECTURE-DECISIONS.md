@@ -972,3 +972,18 @@ Supersedes `DEC-AUTH-BATCH-003-PROPOSALS`, and the earlier rule that moved an SM
 - With no channel named, recovery uses the verified email.
 - Mobile invitations are limited to school-scope staff roles.
 - Mail stays in MIME form, accepting a Sent Items copy under retention controls.
+
+## DEC-RBAC-FE-CLOSURE-001 — RBAC final scope reconciliation (25 December 2026, APPROVED by the Product Owner; recorded under `RBAC-FE-FINAL-CLOSURE-001`)
+
+These decisions say which module owns what remains. They change no code, permission, schema or security rule, and nothing transferred below is implemented. Original criterion texts are those of the Product Owner's tracker.
+
+| Activity | Decision | Remains in RBAC scope | Transferred to |
+|---|---|---|---|
+| `RBAC-005` Designation separation | Designation integration belongs to the future Employee Management module | Job designations stay separate from authorization roles | Employee Management: "Changing an employee's designation does not automatically grant or revoke application permissions" is verified there, against real designations |
+| `RBAC-014` Institution and record-level authorization | Examination, Attendance and Results integration is delivered and verified with those modules | Existing institutional, student, guardian, teaching and historical access controls; the approved teacher access policies (`DEC-RBAC-014-R2`) | Examinations, Attendance and Results modules: each enforces and verifies scope on its own records |
+| `RBAC-016` Temporary delegation | Approved mechanisms are individual-permission delegation and time-limited role assignments; whole-role temporary delegation is not required (restates `DEC-RBAC-BE-CLOSURE-001`) | Duration, scope, revocation, overlap, authorization ceilings, audit | None |
+| `RBAC-021` Authorization lifecycle | The dedicated staff-transfer workflow belongs to Employee Management | Suspension, restoration, removal, access invalidation, preserved history; institution-level membership suspension stays distinct from global account suspension | Employee Management: the transfer workflow integrates with these lifecycle controls; former institutional access does not follow the employee to another School |
+| `RBAC-025` Subscription integration | Each future subscribable module integrates with the entitlement controls as part of its own acceptance | Existing entitlement enforcement and unavailable-module indicators | Each future subscribable module |
+| `RBAC-028` Individual access interface | The phone icon rail redesign is a separate shared-shell usability activity | Existing responsive access management | Shared-shell usability activity (not yet numbered) |
+
+"Employee Management" is the Product Owner's name for the future module; the product module table lists employee records under `MOD-10` HR Management.
