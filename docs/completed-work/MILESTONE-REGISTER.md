@@ -534,4 +534,9 @@ Backend and Database work under explicit Product Owner assignments. Agents perfo
 
 - Full CI #8 (run 51649718517, commit `9895498`, 19:06-19:31 UTC on 24 December) **failed**: 42 tests in the six database shards. Recovery CI #4 passed on the same commit.
 - Causes: tests took business dates from the runner's clock while the application uses the institution's timezone; the access-boundary harness lacked `invited_email` and a recovery case; one cleanup test expected a database error that is now answered as a generic 500.
-- Corrections are test-only (`backend/tests/business_date.py` and a guard test). No application or migration change. Result of the new CI runs: pending.
+- Corrections are test-only (`backend/tests/business_date.py` and a guard test). No application or migration change. Commit `4ec0abc`: Full CI #9 (51715948491) and Recovery CI #5 (51715952246) passed on attempt 1.
+
+## `GOV-CICD-001` — Development, testing and CI/CD governance (25 December 2026)
+
+- [`CI-CD-INSTRUCTIONS.md`](../CI-CD-INSTRUCTIONS.md) is the authoritative policy, with the failure register (`CIF-001` to `CIF-007`).
+- Documentation only; committed and pushed on the Product Owner's instruction (25 December 2026).

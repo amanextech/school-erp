@@ -12,6 +12,10 @@
 
 **Authority:** Approved product requirements and governance for the School ERP repository (`D:\School-ERP\Main` and its `Student` worktree). Applies to **Antigravity**, **Claude**, and any other coding agent. Read at the start of **every assignment**, including documentation-only work. This is a living document; changes require Product Owner approval.
 
+## Mandatory CI/CD and testing policy (`GOV-CICD-001`, 25 December 2026)
+
+**Every agent must read and follow [`docs/CI-CD-INSTRUCTIONS.md`](docs/CI-CD-INSTRUCTIONS.md) before implementing functionality, writing or changing tests, preparing commits, starting CI, or doing any deployment-related work.** It is the single authoritative policy for developer testing (including the 10-minute budget), the CI procedure, the CI failure register and deployment gates, and it applies to every worktree and every agent. Where this file differs on developer-testing scope or CI procedure, that document governs; where a rule here is stricter, the stricter rule applies. Every CI failure is recorded in its register.
+
 ## Single-stream development — Product Owner decision, 20 December 2026 (`LAPTOP-SWITCH-001`)
 
 This section governs where any older text in this file differs. Setup, ports and commands: [`docs/PARALLEL-WORKSTREAMS.md`](docs/PARALLEL-WORKSTREAMS.md) (the file name is historical). It supersedes the two-workstream model of `INT-12` (19 December 2026), which remains in Git history.
@@ -36,7 +40,7 @@ This section governs where any older text in this file differs. Setup, ports and
 4. `docs/ARCHITECTURE-DECISIONS.md`.
 5. `docs/AUTOMATION-PRINCIPLES.md`.
 6. `docs/IMPLEMENTATION-ROADMAP.md`.
-7. `docs/CI-CD-FOUNDATION.md` when working on code, dependencies, testing or CI/CD.
+7. `docs/CI-CD-INSTRUCTIONS.md` (mandatory, see above), and `docs/CI-CD-FOUNDATION.md` for how the workflows are built.
 8. `docs/ENGINEERING-STANDARDS.md` before writing or changing code (design system, backend conventions, session reliability, performance).
 9. Any closer-scope `AGENTS.md` (e.g., `web/AGENTS.md`) before editing files under that directory. Preserve and follow those instructions where consistent with approved product decisions.
 
@@ -95,6 +99,8 @@ Work delivered under earlier allocations stays valid; historical records of who 
 - Reuse valid verification evidence, and keep the permanent engineering knowledge base (`docs/completed-work/`) current.
 
 ### Testing efficiency policy (mandatory)
+The scope, approval and time-budget rules in [`docs/CI-CD-INSTRUCTIONS.md` §2](docs/CI-CD-INSTRUCTIONS.md#2-developer-testing-policy) apply together with the points below.
+
 1. **Focused testing is the default.** Run the smallest sufficient set of tests that verifies the changed functionality and its affected dependencies (targeted unit, integration, component and browser tests). Do not run an entire regression suite after every change.
 2. **Full regression needs explicit Product Owner authorization.** This covers a full backend, frontend or browser suite. It applies even when a source file changed after an earlier full run, a test assertion was corrected, an isolated test failed, a configuration issue was resolved, or an agent believes another run would add confidence. If broader regression is technically necessary, explain which changes require it, why focused verification is insufficient, which suite must run and which risks would otherwise remain unverified, then wait for authorization. Never silently reduce necessary security verification: report the limitation if broader verification is not authorized. Full regression is a controlled milestone and release-qualification activity, not a routine development step.
 3. **Impact-based selection.** Consider the changed source files, direct and indirect dependencies, shared services, API contracts, authentication and authorization boundaries, database constraints and relevant regression coverage. The selection must be technically sufficient, not merely small. For an expensive focused selection, report its scope and rationale before running it.

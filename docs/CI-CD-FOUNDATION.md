@@ -2,6 +2,8 @@
 
 > **Documentation synchronization — 10 December 2026.** This package updates the uploaded documentation using the FOUNDATION-RCA-001, FOUNDATION-RCA-002 and GIT-AUDIT-001 reports supplied in this conversation. Verification results are **agent-reported**, not independently reproduced for this document edit. Claude GIT-RECON-001 and GIT-FINAL-FIX-001 have since completed (10 December 2026) and the foundation checkpoint was authorized for `main` (GIT-CHECKPOINT-001); hosted CI qualification and production release are still not approved. No live repository, database or Git state was changed while preparing this package.
 
+> **Policy (`GOV-CICD-001`, 25 December 2026):** the mandatory developer-testing, CI and deployment rules and the CI failure register are in [`CI-CD-INSTRUCTIONS.md`](CI-CD-INSTRUCTIONS.md). This document describes how the workflows are built.
+
 This document describes the GitHub Actions CI foundation for `amanextech/school-erp`.
 No automated merging or deployment is configured.
 
@@ -79,6 +81,8 @@ The following versions are recorded in the approved CI foundation documentation.
 - Recovery CI: 30 minutes (not yet measured)
 
 ## 8. Running Equivalent Checks Locally
+
+These are the commands, not the routine. A full local test run needs Product Owner approval ([`CI-CD-INSTRUCTIONS.md` §2](CI-CD-INSTRUCTIONS.md#2-developer-testing-policy)); GitHub runs the comprehensive regression.
 
 ### Frontend (from `D:\School-ERP\web`)
 ```powershell

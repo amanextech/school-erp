@@ -32,6 +32,7 @@ This directory (`docs/completed-work/`) is the permanent, authoritative engineer
 | `docs/IMPLEMENTATION-ROADMAP.md` | Planned module sequence and dependencies. |
 | `docs/FOUNDATION-API-REFERENCE.md` | Detailed Auth and Trust REST API reference. |
 | `docs/FOUNDATION-RISKS-AND-INCIDENTS.md` | Open technical risk register and immutable historical incident records (`INC-001`). |
+| `docs/CI-CD-INSTRUCTIONS.md` | Mandatory CI/CD and developer-testing policy; CI failure and root-cause register. |
 | `docs/CI-CD-FOUNDATION.md` | Fast CI / Full CI workflows and toolchain baselines. |
 | `docs/BRAND-GUIDELINES.md` | VEENAKSHARA product identity: name, approved logo artwork, colours, logo/emblem/favicon usage and the application-bar convention. |
 | `docs/CP004-INTEGRATED-DATA-DESIGN.md` | Historical and proposed logical data-design reference (74 candidate entities; not a migration mandate). |
